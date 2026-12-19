@@ -130,7 +130,99 @@
   let members: S["Member"][] = $state([]),
     invites: S["Invitation"][] = $state([]),
     integrations: S["Integration"][] = $state([]);
+  let totals = $state<S["Totals"]>(),
+    charges = $state<S["Charge"][]>([]),
+    chargeId = $state(""),
+    provider = $state("openai"),
+    reference = $state(""),
+    amount = $state(0);
+  let charge = $derived(charges.find((c) => c.id === chargeId) ?? charges[0]);
+  const costLabels = {
+    ru: [
+      "Расходы",
+      "Оценка",
+      "По счетам",
+      "Для лимита",
+      "Токены входа и выхода",
+      "Звонок",
+      "Поставщик",
+      "Оператор связи",
+      "Код строки счёта",
+      "Сумма в микроевро",
+      "Проверить",
+      "Записать без возможности отмены",
+      "Получено отчётов",
+      "За всё время",
+    ],
+    en: [
+      "Costs",
+      "Estimate",
+      "Invoiced",
+      "Budget usage",
+      "Input and output tokens",
+      "Call",
+      "Provider",
+      "Carrier",
+      "Invoice line ID",
+      "Amount in microeuros",
+      "Preview",
+      "Record permanently",
+      "Receipts",
+      "All time",
+    ],
+    it: [
+      "Costi",
+      "Stima",
+      "Fatturato",
+      "Uso del budget",
+      "Token in entrata e uscita",
+      "Chiamata",
+      "Fornitore",
+      "Operatore",
+      "ID riga fattura",
+      "Importo in microeuro",
+      "Anteprima",
+      "Registra definitivamente",
+      "Ricevute",
+      "Totale storico",
+    ],
+  };
+  let bill = $derived(costLabels[locale]);
+  let invoice = $derived({
+    id: charge?.id,
+    provider,
+    reference,
+    amount,
+    currency: "EUR",
+  });
+  let billPreview = $state<{ request: S["Invoice"]; plan: S["InvoicePlan"] }>();
+  function reviewInvoice() {
+    const request = { ...invoice };
+    run(async () => {
+      billPreview = {
+        request,
+        plan: await api("admin/charges/preview", "POST", request),
+      };
+    });
+  }
+  function recordInvoice() {
+    if (
+      !billPreview ||
+      JSON.stringify(invoice) !== JSON.stringify(billPreview.request) ||
+      !confirm(t[50])
+    )
+      return;
+    const body = { ...billPreview.request, proof: billPreview.plan.proof };
+    billPreview = undefined;
+    run(async () => {
+      await api("admin/charges", "POST", body);
+      reference = "";
+      amount = 0;
+      await refresh();
+    });
+  }
   const panels = [
+    "charges",
     "access",
     "numbers",
     "integrations",
@@ -361,6 +453,7 @@
       if (e !== 401) throw e;
     });
     if (me?.workspace) {
+      totals = await api("costs");
       connection = await api("oauth/request");
       grant = await api("mcp");
       if (!grant?.active) accessKey = "";
@@ -382,6 +475,7 @@
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
       health = await api("admin/health");
+      charges = await api("admin/charges");
       usage = await api("admin/usage");
       audit = await api("admin/audit");
     }
@@ -420,6 +514,14 @@
     if (!preparing) run(refresh);
   });
 </script>
+
+{#snippet expenses(c: S["Totals"])}
+  <p>
+    {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
+    · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
+  </p>
+  <small>{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}</small>
+{/snippet}
 
 <header>
   <strong><span>◖)))</span> Call Secretary</strong>
@@ -675,6 +777,10 @@
       {/if}
     {:else if page === 13 && a}
       <h1>{t[13]}</h1>
+      {#if totals}<article>
+          <h2>{bill[0]} · {bill[13]}</h2>
+          {@render expenses(totals)}
+        </article>{/if}
       <article>
         <h2>{t[53]}</h2>
         <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
@@ -837,6 +943,7 @@
             onclick={() => {
               panel = section;
               pendingSip = undefined;
+              billPreview = undefined;
               if (section === "asterisk") {
                 routes = [];
                 run(loadSip);
@@ -844,7 +951,12 @@
               issued = "";
               cancelled = false;
               reason = "";
-            }}>{section === "asterisk" ? "Asterisk" : labels[section]}</button
+            }}
+            >{section === "asterisk"
+              ? "Asterisk"
+              : section === "charges"
+                ? bill[0]
+                : labels[section]}</button
           >
         {/each}
       </nav>
@@ -913,6 +1025,63 @@
             </div>
           {:else}<p>{labels.empty}</p>{/each}
         </article>
+      {:else if panel === "charges"}
+        {#if charge}
+          <article data-charge={charge.invoiced}>
+            <label
+              >{bill[5]}<select bind:value={chargeId}
+                >{#each charges as c}<option value={c.id}
+                    >{date(c.started)} · {c.id.slice(0, 8)}</option
+                  >{/each}</select
+              ></label
+            >
+            <p style="overflow-wrap:anywhere">{charge.id} · {charge.rate}</p>
+            {@render expenses(charge)}
+            <label
+              >{bill[6]}<select bind:value={provider}
+                ><option value="openai">OpenAI</option><option value="carrier"
+                  >{bill[7]}</option
+                ></select
+              ></label
+            >
+            <label
+              >{bill[8]}<input
+                data-invoice="reference"
+                maxlength="128"
+                bind:value={reference}
+              /></label
+            >
+            <label
+              >{bill[9]}<input
+                data-invoice="amount"
+                type="number"
+                min="1"
+                max="1000000000"
+                bind:value={amount}
+              /></label
+            >
+            <button
+              data-invoice="preview"
+              disabled={busy ||
+                reference.length < 8 ||
+                !Number.isInteger(amount) ||
+                amount < 1 ||
+                !!(provider === "carrier" ? charge.carrier : charge.openai)}
+              onclick={reviewInvoice}>{bill[10]}</button
+            >
+            {#if billPreview && JSON.stringify(invoice) === JSON.stringify(billPreview.request)}
+              <p>
+                {bill[2]} · {billPreview.plan.invoiced} µEUR · {bill[3]} · {billPreview
+                  .plan.budget} µEUR
+              </p>
+              <button
+                data-invoice="apply"
+                disabled={busy}
+                onclick={recordInvoice}>{bill[11]}</button
+              >
+            {/if}
+          </article>
+        {:else}<p>{labels.empty}</p>{/if}
       {:else if panel === "numbers"}
         <article>
           <h2>{t[35]}</h2>

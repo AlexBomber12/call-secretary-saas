@@ -274,6 +274,21 @@ select_value("[data-config=target]", "tariff")
 click("[data-config=preview]")
 wait("document.querySelector('[data-config=hold]')?.innerText.includes('341')")
 print("PASS operator key preview invalidation, apply, reload and tariff quote")
+click("[data-panel=charges]")
+wait("document.querySelector('[data-charge]')!==null")
+assert not js("document.body.innerText.includes('marker-42')")
+js("""for(const [k,v] of [['reference','receipt-demo-001'],['amount','405']]){
+ const el=document.querySelector('[data-invoice='+k+']'); el.value=v; el.dispatchEvent(new Event('input',{bubbles:true}))
+}""")
+click("[data-invoice=preview]")
+wait("!!document.querySelector('[data-invoice=apply]')")
+js("window.confirm=()=>true")
+click("[data-invoice=apply]")
+wait("document.querySelector('[data-charge]')?.dataset.charge==='405'")
+reload_page()
+click("[data-panel=charges]")
+wait("document.querySelector('[data-charge]')?.dataset.charge==='405'")
+print("PASS operator invoice preview, confirmation and reload without message content")
 for width in (360, 1280):
     request(
         "Emulation.setDeviceMetricsOverride",
@@ -282,7 +297,7 @@ for width in (360, 1280):
         deviceScaleFactor=1,
         mobile=False,
     )
-    for panel in ("access", "numbers", "integrations", "audit"):
+    for panel in ("access", "numbers", "integrations", "charges", "audit"):
         click("[data-panel=" + panel + "]")
         assert js("document.documentElement.scrollWidth") <= width
 print(
