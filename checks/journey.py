@@ -153,7 +153,7 @@ if __name__ == "__main__":
                 try:
                     t.result()
                 except WrongAudio as e:
-                    assert abs(e.args[1] - (40 + 2 * (112 - idx))) <= 1
+                    assert e.args[1] == 40 + 2 * (112 - idx)
                 else:
                     raise AssertionError("swap missed")
             print("PASS swapped media rejected twice", flush=True)

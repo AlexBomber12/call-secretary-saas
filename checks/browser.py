@@ -171,7 +171,25 @@ for i in [1, 2]:
     click("article button")
 step = 7
 wait("document.querySelector('article small')?.innerText.includes('active')")
-call(1, n=42)
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(1) as pool:
+    task = pool.submit(call, 1, None, 42)
+    for _ in range(50):
+        if requests.get("http://peer:8000/connections").json() == 1:
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("missing media")
+    subprocess.run(["nginx", "-c", "/tmp/nginx.conf", "-s", "quit"], check=True)
+    for _ in range(40):
+        if not Path("/run/nginx/nginx.pid").exists():
+            break
+        time.sleep(0.02)
+    assert not task.done()
+    subprocess.run(["nginx", "-c", "/tmp/nginx.conf"], check=True)
+    task.result()
+    print("PASS web restart during RTP")
 time.sleep(0.8)
 js(
     """var q=document.querySelector('form input');q.value='marker-42';q.dispatchEvent(new Event('input',{bubbles:true}))"""

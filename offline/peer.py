@@ -227,7 +227,10 @@ async def audio(r):
                 or crossings < 39
             ):
                 continue
-            n = (crossings - 39) // 2
+            crossings += int(samples[-1] < 0 <= samples[0])
+            if crossings % 2:
+                continue
+            n = (crossings - 40) // 2
             if not 0 <= n < 120:
                 continue
             done = True

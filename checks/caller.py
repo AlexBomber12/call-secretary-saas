@@ -155,6 +155,8 @@ def call(line, code=None, n=None, gate=None, port=None):
         assert len(media) >= 800, ("missing return PCM", len(media))
         block = media[-800:]
         freq = sum(a < 128 <= b for a, b in zip(block, block[1:]))
-        if abs(freq - 40 - 2 * n) > 1:
+        # Complete the period. Adjacent markers must never share a decision boundary.
+        freq += int(block[-1] < 128 <= block[0])
+        if freq != 40 + 2 * n:
             raise WrongAudio("return frequency", freq, n)
         return first
