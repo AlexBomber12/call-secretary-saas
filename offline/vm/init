@@ -45,7 +45,9 @@ sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -t
 echo PASS SIPp denied conflicting destination
 export FULL=no
 if [ '@MODE@' = full ];then export FULL=yes; fi
-if [ '@MODE@' = browser ]; then
+if [ '@MODE@' = identity ]; then
+ python3 -u /checks/mail_flow.py
+elif [ '@MODE@' = browser ]; then
  python3 -u /checks/browser.py
 else
  python3 -u /checks/journey.py
