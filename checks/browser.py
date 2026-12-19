@@ -302,6 +302,7 @@ for _ in range(40):
 assert box[-1]["email"]==address
 assert box[-1]["code"] not in js("document.body.innerText")
 fill("[data-email=code]",box[-1]["code"])
+assert js("document.querySelector('[data-email=code]').checkValidity()")
 click("[data-email=verify]")
 click("main > button")
 wait("document.body.innerText.includes('+390600002')")
