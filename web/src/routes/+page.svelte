@@ -203,7 +203,7 @@
   {:else}
     <nav>
       {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
-            class={{light:page!==n}}
+            class={{ light: page !== n }}
             onclick={() => {
               page = n;
               detail = undefined;

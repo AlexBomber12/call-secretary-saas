@@ -1,5 +1,6 @@
 import json
-schemas={}
+
+schemas = {}
 for row in """Me pending:b workspace:b admin:b
 Assistant name language summary voice greeting enabled:b days:i version:i
 Call id:u started outcome summary:n
@@ -22,19 +23,38 @@ Status ok:b?
 Claim claimed:b
 Number id:u did state ver:i registered:n
 Audit id:u action created""".splitlines():
- n,*fields=row.split()
- p={};required=[]
- for f in fields:
-  k,_,t=f.rstrip('?').partition(':')
-  p[k]=dict(type={'i':'integer','b':'boolean','n':['string','null'],'a':['array','null']}.get(t,'string'))
-  if t=='u':p[k]['format']='uuid'
-  if t=='a':p[k]['items']=dict(type='string')
-  if not f.endswith('?'):required.append(k)
- schemas[n]=dict(type='object',properties=p,required=required)
+    n, *fields = row.split()
+    p = {}
+    required = []
+    for f in fields:
+        k, _, t = f.rstrip("?").partition(":")
+        p[k] = dict(
+            type={
+                "i": "integer",
+                "b": "boolean",
+                "n": ["string", "null"],
+                "a": ["array", "null"],
+            }.get(t, "string")
+        )
+        if t == "u":
+            p[k]["format"] = "uuid"
+        if t == "a":
+            p[k]["items"] = dict(type="string")
+        if not f.endswith("?"):
+            required.append(k)
+    schemas[n] = dict(type="object", properties=p, required=required)
+
+
 def content(n):
- ref={'$ref':'#/components/schemas/'+n.removesuffix('[]')}
- return {'application/json':{'schema':dict(type='array',items=ref) if n.endswith('[]') else ref}}
-paths={}
+    ref = {"$ref": "#/components/schemas/" + n.removesuffix("[]")}
+    return {
+        "application/json": {
+            "schema": dict(type="array", items=ref) if n.endswith("[]") else ref
+        }
+    }
+
+
+paths = {}
 for row in """post auth/start URL Start
 get auth/callback
 post logout
@@ -61,23 +81,51 @@ post admin/lines/{id}/transition Status Transition
 get admin/health Health
 get admin/usage Usage
 get admin/audit Audit[]""".splitlines():
- m,path,*body=row.split()
- params=[]
- def param(name,where='header',required=True):
-  params.append({'name':name,'in':where,'required':required,'schema':{'type':'string'}})
- if '{id}' in path:param('id','path')
- if m!='get':param('X-CSRF')
- if path.startswith('admin') and m!='get':param('Idempotency-Key')
- if path in ['calls','export']:
-  param('X-Search',required=False);param('X-Cursor',required=False)
- res={'default':dict(description='Error',content=content('Error'))}
- if path=='auth/callback':
-  param('code','query');param('state','query')
-  res['303']=dict(description='Browser redirect')
- else:res['200']=dict(description='Success',content=content(body[0] if body else 'Status'))
- op=dict(parameters=params,responses=res)
- if len(body)>1:op['requestBody']=dict(content=content(body[1]),required=True)
- paths.setdefault('/'+path,{})[m]=op
-with open('openapi.json','w',encoding='utf8',newline='\n') as f:
- json.dump(dict(openapi='3.1.0',info=dict(title='Family Secretary',version='1.0.0'),servers=[dict(url='/api/v1')],paths=paths,components=dict(schemas=schemas)),f,indent=2)
- f.write('\n')
+    m, path, *body = row.split()
+    params = []
+
+    def param(name, where="header", required=True):
+        params.append(
+            {
+                "name": name,
+                "in": where,
+                "required": required,
+                "schema": {"type": "string"},
+            }
+        )
+
+    if "{id}" in path:
+        param("id", "path")
+    if m != "get":
+        param("X-CSRF")
+    if path.startswith("admin") and m != "get":
+        param("Idempotency-Key")
+    if path in ["calls", "export"]:
+        param("X-Search", required=False)
+        param("X-Cursor", required=False)
+    res = {"default": dict(description="Error", content=content("Error"))}
+    if path == "auth/callback":
+        param("code", "query")
+        param("state", "query")
+        res["303"] = dict(description="Browser redirect")
+    else:
+        res["200"] = dict(
+            description="Success", content=content(body[0] if body else "Status")
+        )
+    op = dict(parameters=params, responses=res)
+    if len(body) > 1:
+        op["requestBody"] = dict(content=content(body[1]), required=True)
+    paths.setdefault("/" + path, {})[m] = op
+with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
+    json.dump(
+        dict(
+            openapi="3.1.0",
+            info=dict(title="Family Secretary", version="1.0.0"),
+            servers=[dict(url="/api/v1")],
+            paths=paths,
+            components=dict(schemas=schemas),
+        ),
+        f,
+        indent=2,
+    )
+    f.write("\n")

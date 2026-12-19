@@ -6,6 +6,7 @@ RUN cargo build --features sandbox --locked --release
 
 FROM debian:bookworm-slim AS runtime
 COPY --from=compile /app/target/release/api /app/target/release/voice /bin/
+RUN mkdir /ledger && chown 65534:65534 /ledger
 USER 65534:65534
 
 FROM postgres:17.12-alpine AS db

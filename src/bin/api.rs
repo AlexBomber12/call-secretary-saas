@@ -11,12 +11,23 @@ use serde_json::{Value as V, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
+#[path = "../privacy.rs"]
+mod privacy;
 #[path = "../worker.rs"]
 mod worker;
 #[tokio::main]
 async fn main() -> Result<()> {
     let p = pool().await?;
     tokio::spawn(worker::run(p.clone()));
+    let maintenance = p.clone();
+    tokio::spawn(async move {
+        loop {
+            if privacy::expire(&maintenance).await.is_err() {
+                eprintln!("expiry_failed")
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await
+        }
+    });
     axum::serve(
         tokio::net::TcpListener::bind("0.0.0.0:8080").await?,
         Router::new()
@@ -206,6 +217,7 @@ async fn route(
             w,
             &browser
         );
+        privacy::record("claim", w).await?;
         tx.commit().await?;
         return Ok(cookie(reply(json!({"claimed":true})), &k));
     }
@@ -270,6 +282,9 @@ async fn route(
             }
             ("POST", ["admin", "lines", id, "transition"]) => {
                 let next = field(&v, "state")?;
+                if !matches!(next, "active" | "available" | "suspended" | "retired") {
+                    bail!("422")
+                }
                 field(&v, "reason")?;
                 if exec!(
                     "update lines set state=$2 where id=$1 and ver=$3 and ((state='active' and $2='suspended') or (state='suspended' and $2='active') or (state='quarantine' and ($2='retired' or ($2='available' and $4))))",
@@ -281,6 +296,7 @@ async fn route(
                 {
                     bail!("409")
                 }
+                privacy::record("transition", uuid(id)?).await?;
             }
             ("GET", ["admin", "audit"]) => {
                 out = val!(
@@ -396,6 +412,7 @@ async fn route(
                 {
                     bail!("404")
                 }
+                privacy::record("delete", uuid(id)?).await?;
             }
             ("POST", ["telegram", "link"]) => {
                 let t = token();
@@ -434,6 +451,15 @@ async fn route(
                     );
                     exec!("delete from challenges");
                 }
+                privacy::record(
+                    if verb == "POST" {
+                        "disconnect"
+                    } else {
+                        "revoke"
+                    },
+                    w,
+                )
+                .await?;
                 exec!("update bindings set revoked=now(),link=null where revoked is null");
                 exec!(
                     "update jobs set state='blocked',fence=null where ws=$1 and kind='send' and state in ('pending','running')",

@@ -1,73 +1,160 @@
-import socket,time,struct,math,secrets,re,subprocess
+import socket, time, struct, math, secrets, re, subprocess
 from contextlib import closing
+
+
 def ulaw(x):
- v=min(abs(x)+132,32767)
- e=max(0,v.bit_length()-8)
- return ((e<<4)|((v>>(e+3))&15))^(127 if x<0 else 255)
+    v = min(abs(x) + 132, 32767)
+    e = max(0, v.bit_length() - 8)
+    return ((e << 4) | ((v >> (e + 3)) & 15)) ^ (127 if x < 0 else 255)
+
+
 def tone(n):
- return bytes(ulaw(int(11000*math.sin(2*math.pi*(400+n*20)*i/8000))) for i in range(800))
+    return bytes(
+        ulaw(int(11000 * math.sin(2 * math.pi * (400 + n * 20) * i / 8000)))
+        for i in range(800)
+    )
+
+
 def speech(n):
- wav=subprocess.check_output(['espeak-ng','--stdout','-s','340','marker '+str(n)])[44:]
- return bytes(ulaw(struct.unpack_from('<h',wav,2*(i*22050//8000))[0]) for i in range(len(wav)*4000//22050))
-class WrongAudio(AssertionError):pass
-def call(line,code=None,n=None,gate=None,port=None):
- ip='127.0.0.1'
- target=(ip,5060)
- dest=f'sip:+39060000{line}@{ip}'
- port=port or 5060+line
- tag=secrets.token_hex(8)
- cid=secrets.token_hex(12)
- with closing(socket.socket(socket.AF_INET,socket.SOCK_DGRAM)) as sip,closing(socket.socket(socket.AF_INET,socket.SOCK_DGRAM)) as rtp:
-  sip.bind((ip,port));rtp.bind((ip,0));sip.settimeout(4)
-  def send(method,to,body='',uri=dest):
-   msg=[f'{method} {uri} SIP/2.0',f'Via: SIP/2.0/UDP {ip}:{port};branch=z9hG4bK{secrets.token_hex(10)}','Max-Forwards: 70',f'From: Anonymous <sip:anonymous@anonymous.invalid>;tag={tag}',f'To: {to}',f'Call-ID: {cid}',f'CSeq: {2 if method=="BYE" else 1} {method}',f'Contact: <sip:anonymous@{ip}:{port}>']
-   if body:msg.append('Content-Type: application/sdp')
-   sip.sendto(('\r\n'.join(msg+[f'Content-Length: {len(body)}','',body])).encode(),target)
-  sound=speech(n) if n!=None else b''
-  if gate:gate.wait(timeout=10)
-  send('INVITE','<'+dest+'>','\r\n'.join(['v=0',f'o=test 1 1 IN IP4 {ip}','s=test',f'c=IN IP4 {ip}','t=0 0',f'm=audio {rtp.getsockname()[1]} RTP/AVP 0 101','a=rtpmap:0 PCMU/8000','a=rtpmap:101 telephone-event/8000','a=fmtp:101 0-16','a=sendrecv','']))
-  while True:
-   msg=sip.recv(8192).decode()
-   if cid in msg and '1 INVITE' in msg and not msg.startswith('SIP/2.0 1'):break
-  assert msg.startswith('SIP/2.0 200'),msg[:14]
-  to=re.search('(?im)^To: (.*)',msg)[1].strip()
-  uri=re.search('(?im)^Contact: <([^>]+)',msg)[1]
-  send('ACK',to,uri=uri)
-  addr=(ip,int(re.search('m=audio (\\d+)',msg)[1]))
-  start=time.monotonic()
-  packet=0
-  ts=20000
-  media=bytearray()
-  first=None
-  rtp.setblocking(False)
-  def frame(pt,body,t):
-   nonlocal packet,first
-   rtp.sendto(struct.pack('!BBHII',128,pt,packet,t,777+line)+body,addr)
-   packet+=1
-   time.sleep(max(0,start+.02*packet-time.monotonic()))
-   try:
-    while True:
-     x=rtp.recv(4096)
-     if x[1]&127==0:
-      media.extend(x[12:])
-      if first is None and any(b not in (255,127) for b in x[12:]):first=time.monotonic()-start
-   except BlockingIOError:pass
-  for i in range(17):frame(0,b'\xff'*160,ts);ts+=160
-  if code:
-   for digit in code:
-    for j in range(8):
-     frame(229 if j==0 else 101,struct.pack('!BBH',int(digit),138 if j>=5 else 10,min(j+1,6)*160),ts)
-    ts+=1280
-    for _ in range(4):frame(0,b'\xff'*160,ts);ts+=160
-   time.sleep(.15)
-  else:
-   data=(tone(n)*5+sound+b'\xff'*3200) if n!=None else b'\xff'*24000
-   for pos in range(0,len(data)-159,160):frame(0,data[pos:pos+160],ts);ts+=160
-  send('BYE',to,uri=uri)
-  if code:return
-  if n==None:return first
-  assert len(media)>=800,('missing return PCM',len(media))
-  block=media[-800:]
-  freq=sum(a<128<=b for a,b in zip(block,block[1:]))
-  if abs(freq-40-2*n)>1:raise WrongAudio('return frequency',freq,n)
-  return first
+    wav = subprocess.check_output(
+        ["espeak-ng", "--stdout", "-s", "340", "marker " + str(n)]
+    )[44:]
+    return bytes(
+        ulaw(struct.unpack_from("<h", wav, 2 * (i * 22050 // 8000))[0])
+        for i in range(len(wav) * 4000 // 22050)
+    )
+
+
+class WrongAudio(AssertionError):
+    pass
+
+
+def call(line, code=None, n=None, gate=None, port=None):
+    ip = "127.0.0.1"
+    target = (ip, 5060)
+    dest = f"sip:+39060000{line}@{ip}"
+    port = port or 5060 + line
+    tag = secrets.token_hex(8)
+    cid = secrets.token_hex(12)
+    with (
+        closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as sip,
+        closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as rtp,
+    ):
+        sip.bind((ip, port))
+        rtp.bind((ip, 0))
+        sip.settimeout(4)
+
+        def send(method, to, body="", uri=dest):
+            msg = [
+                f"{method} {uri} SIP/2.0",
+                f"Via: SIP/2.0/UDP {ip}:{port};branch=z9hG4bK{secrets.token_hex(10)}",
+                "Max-Forwards: 70",
+                f"From: Anonymous <sip:anonymous@anonymous.invalid>;tag={tag}",
+                f"To: {to}",
+                f"Call-ID: {cid}",
+                f"CSeq: {2 if method == 'BYE' else 1} {method}",
+                f"Contact: <sip:anonymous@{ip}:{port}>",
+            ]
+            if body:
+                msg.append("Content-Type: application/sdp")
+            sip.sendto(
+                (
+                    "\r\n".join(msg + [f"Content-Length: {len(body)}", "", body])
+                ).encode(),
+                target,
+            )
+
+        sound = speech(n) if n != None else b""
+        if gate:
+            gate.wait(timeout=10)
+        send(
+            "INVITE",
+            "<" + dest + ">",
+            "\r\n".join(
+                [
+                    "v=0",
+                    f"o=test 1 1 IN IP4 {ip}",
+                    "s=test",
+                    f"c=IN IP4 {ip}",
+                    "t=0 0",
+                    f"m=audio {rtp.getsockname()[1]} RTP/AVP 0 101",
+                    "a=rtpmap:0 PCMU/8000",
+                    "a=rtpmap:101 telephone-event/8000",
+                    "a=fmtp:101 0-16",
+                    "a=sendrecv",
+                    "",
+                ]
+            ),
+        )
+        while True:
+            msg = sip.recv(8192).decode()
+            if cid in msg and "1 INVITE" in msg and not msg.startswith("SIP/2.0 1"):
+                break
+        assert msg.startswith("SIP/2.0 200"), msg[:14]
+        to = re.search("(?im)^To: (.*)", msg)[1].strip()
+        uri = re.search("(?im)^Contact: <([^>]+)", msg)[1]
+        send("ACK", to, uri=uri)
+        addr = (ip, int(re.search("m=audio (\\d+)", msg)[1]))
+        start = time.monotonic()
+        packet = 0
+        ts = 20000
+        media = bytearray()
+        first = None
+        rtp.setblocking(False)
+
+        def frame(pt, body, t):
+            nonlocal packet, first
+            rtp.sendto(
+                struct.pack("!BBHII", 128, pt, packet, t, 777 + line) + body, addr
+            )
+            packet += 1
+            time.sleep(max(0, start + 0.02 * packet - time.monotonic()))
+            try:
+                while True:
+                    x = rtp.recv(4096)
+                    if x[1] & 127 == 0:
+                        media.extend(x[12:])
+                        if first is None and any(b not in (255, 127) for b in x[12:]):
+                            first = time.monotonic() - start
+            except BlockingIOError:
+                pass
+
+        for i in range(17):
+            frame(0, b"\xff" * 160, ts)
+            ts += 160
+        if code:
+            for digit in code:
+                for j in range(8):
+                    frame(
+                        229 if j == 0 else 101,
+                        struct.pack(
+                            "!BBH",
+                            int(digit),
+                            138 if j >= 5 else 10,
+                            min(j + 1, 6) * 160,
+                        ),
+                        ts,
+                    )
+                ts += 1280
+                for _ in range(4):
+                    frame(0, b"\xff" * 160, ts)
+                    ts += 160
+            time.sleep(0.15)
+        else:
+            data = (
+                (tone(n) * 5 + sound + b"\xff" * 3200) if n != None else b"\xff" * 24000
+            )
+            for pos in range(0, len(data) - 159, 160):
+                frame(0, data[pos : pos + 160], ts)
+                ts += 160
+        send("BYE", to, uri=uri)
+        if code:
+            return
+        if n == None:
+            return first
+        assert len(media) >= 800, ("missing return PCM", len(media))
+        block = media[-800:]
+        freq = sum(a < 128 <= b for a, b in zip(block, block[1:]))
+        if abs(freq - 40 - 2 * n) > 1:
+            raise WrongAudio("return frequency", freq, n)
+        return first

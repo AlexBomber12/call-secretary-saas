@@ -28,6 +28,7 @@ services:
       <<: *common
       DATABASE_URL: postgres://cs_voice:${VOICE_PASSWORD:?}@postgres/family_test
   api:
+    volumes: [ledger:/ledger]
     build: {context: ., target: runtime}
     command: ["/bin/api"]
     depends_on:
@@ -62,3 +63,4 @@ networks:
 volumes:
   family:
   spool:
+  ledger:

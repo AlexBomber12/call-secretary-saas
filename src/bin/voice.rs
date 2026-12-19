@@ -84,8 +84,8 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     let id: Uuid = serde_json::from_value(v["id"].clone())?;
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)?
-        .as_secs();
-    ensure!(now.abs_diff(v["time"].as_u64().unwrap_or_default()) <= 5);
+        .as_millis() as u64;
+    ensure!(now.abs_diff(v["time"].as_u64().unwrap_or_default()) <= 650);
     if v["event"] == true {
         sqlx::query("insert into events select $1,now(),'gateway' where not exists(select from seen where id=$1) on conflict do nothing").bind(id).execute(p).await?;
         s.write_all(b"OK").await?;
@@ -134,6 +134,13 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         c.f=Some(sqlx::query_scalar("insert into slots(id,ws,hold,rate) values($1,$2,$3,'synthetic-v1') returning fence").bind(id).bind(w).bind(hold).fetch_one(&mut *t).await?);
         c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(v["caller"].as_str()).fetch_one(&mut *t).await?;
     }
+    ensure!(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_millis()
+            .abs_diff(v["time"].as_u64().unwrap_or_default() as u128)
+            < 650
+    );
     t.commit().await?;
     map.lock().unwrap().insert(id, c);
     s.write_all(b"OK").await?;
