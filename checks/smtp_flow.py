@@ -121,6 +121,21 @@ def exercise(op, member, start, advance, verify, inbox, latest):
             "-v",
             "ON_ERROR_STOP=1",
             "-c",
+            "update vault_values set sealed=set_byte(sealed,13,get_byte(sealed,13)#1) where target='smtp' and slot='B'",
+        ],
+        check=True,
+    )
+    assert post(op, path + "/test", version=1).json()["outcome"] == "blocked"
+    assert observed()["messages"] == 2 and state()["blocked"] == 1
+    print("PASS corrupted SMTP token stopped submission without fallback")
+
+    subprocess.run(
+        [
+            "psql",
+            "-Xq",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
             "update vault_slots set state='failed' where target='smtp' and slot='A'",
         ],
         check=True,
