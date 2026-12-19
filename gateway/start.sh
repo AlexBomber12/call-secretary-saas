@@ -17,8 +17,8 @@ if [ "${PBX_MODE:-}" = synthetic ]; then
   export SIP_FIXTURE="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   python3 /gateway/manage.py prepare
   echo '#include "family-managed.conf"' >> /etc/asterisk/pjsip.conf
-  python3 /offline/registrar.py &
-  python3 /gateway/manage.py serve &
+  (unset PBX_KEY CONTROL_KEY; exec python3 /offline/registrar.py) &
+  (unset CONTROL_KEY; exec python3 /gateway/manage.py serve) &
   unset SIP_FIXTURE PBX_KEY
 fi
 exec asterisk -f -q

@@ -37,8 +37,9 @@ def respond(packet,sock):
                         status="200 OK"
                         expires=headers.get("expires","120")
                         fields.extend(["Contact: "+headers["contact"]+";expires="+expires,"Expires: "+expires])
-                        with Path("/tmp/registrar-confirmed").open("a") as out:
-                            out.write(f"{user} {i} {slot} {expires}\n")
+                        receipt=Path("/tmp/registrar-confirmed")
+                        recent=receipt.read_text().splitlines()[-31:] if receipt.exists() else []
+                        receipt.write_text("\n".join([*recent,f"{user} {i} {slot} {expires}"])+"\n")
     return ("\r\n".join(["SIP/2.0 "+status,*fields,"Content-Length: 0","",""])).encode()
 
 while True:

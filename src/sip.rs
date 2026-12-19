@@ -60,7 +60,10 @@ pub async fn list(t: &mut Tx) -> Result<V> {
         .await?;
     let status = gateway(None).await.unwrap_or_default();
     for r in &mut rows {
-        r["healthy"] = json!(matches_head(&status, r));
+        let ingress = field(r, "ingress")?;
+        let supported = matches!(ingress, "line1" | "line2" | "line3")
+            && r["did"] == format!("+39060000{}", &ingress[4..]);
+        r["healthy"] = json!(supported && matches_head(&status, r));
         r["registered"] = json!(r["healthy"] == true && r["active"] != 0);
     }
     Ok(V::Array(rows))
@@ -170,7 +173,11 @@ pub async fn worker(p: PgPool) {
 async fn step(p: &PgPool) -> Result<()> {
     let Some(row)=sqlx::query("update sip_changes set due=now()+interval '20 seconds',attempts=attempts+1 where id=(select id from sip_changes where outcome='pending' and due<=now() order by due limit 1 for update skip locked) returning *").fetch_optional(p).await? else{return Ok(())};
     let cmd = row.get::<V, _>("command");
-    let result = gateway(Some(cmd.clone())).await.unwrap_or_default();
+    let result = if row.get::<i32, _>("attempts") <= 3 {
+        gateway(Some(cmd.clone())).await.unwrap_or_default()
+    } else {
+        V::Null
+    };
     let status = match result["outcome"].as_str() {
         Some(s @ ("applied" | "reverted" | "restored" | "refused" | "blocked")) => s,
         _ if row.get::<i32, _>("attempts") < 3 => return Ok(()),

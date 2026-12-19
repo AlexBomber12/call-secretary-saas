@@ -114,3 +114,41 @@ with concurrent.futures.ThreadPoolExecutor(1) as pool:
     underway.result()
 assert finish(2,"applied")["active"]==1
 print("PASS member denied, active route protected and sibling RTP marker survived reload")
+
+# Construct crash boundaries in this disposable guest, without gateway fault switches.
+from pathlib import Path
+import uuid
+conf=Path("/etc/asterisk/family-managed.conf")
+journal=Path("/var/lib/cs-sip/state.json")
+stable=conf.read_bytes()
+def interrupted(epoch):
+    q=dict(id=str(uuid.uuid4()),line="line3",epoch=epoch,before=0,revision=1,action="apply",
+           deadline=int(time.time())-60,profile=dict(slot="A",revision=1,account="desk3",port=5070,transport="udp",host="sip.example.invalid"))
+    return q
+def seed(q):
+    sql(f"""begin;
+    update lines set state='maintenance' where id='{lines[3]}';
+    insert into sip_changes(id,line,epoch,actor,prior_state,active,command,outcome)
+    select '{q["id"]}','{lines[3]}',{q["epoch"]},id,'available',0,'{json.dumps(q)}','pending' from accounts where admin;
+    commit;""")
+conf.write_bytes(stable+b"; out of band edit\n")
+seed(interrupted(1))
+assert finish(3,"blocked")["state"]=="maintenance"
+assert not status(3)["healthy"]
+assert post(op,"admin/sip/reconcile",line=lines[3],epoch=99).status_code==409
+conf.write_bytes(stable)
+assert post(op,"admin/sip/reconcile",line=lines[3],epoch=1).ok
+assert finish(3,"refused")["state"]=="available"
+assert "cs-line3-" not in registrations()
+q=interrupted(2)
+state=json.loads(journal.read_text())
+state["pending"]=q
+journal.write_text(json.dumps(state))
+conf.write_text("; interrupted write\n")
+seed(q)
+assert finish(3,"restored")["active"]==0
+assert conf.read_bytes()==stable
+assert "pending" not in json.loads(journal.read_text())
+assert "cs-line3-" not in registrations()
+assert status(1)["registered"] and status(2)["registered"]
+print("PASS drift fenced, stale reconciliation denied, expired intent refused, interrupted journal restored")
