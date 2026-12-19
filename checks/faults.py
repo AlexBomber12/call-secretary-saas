@@ -155,9 +155,21 @@ sql(
 with cf.ThreadPoolExecutor(2) as pool:
     winners = [x for x in pool.map(attempt, [1, 2]) if x]
 assert len(winners) == 1
+from alert import observe
+
+
+def monitor():
+    return observe(
+        op.get(BASE + "admin/health").json(),
+        op.get(BASE + "admin/usage").json(),
+        Path("/tmp/alerts"),
+    )
+
+
 winners[0][0].close()
 sql("delete from slots where rate='fixture'")
 time.sleep(0.6)
+assert not monitor()["hold"]
 print("PASS last reservation race")
 # Stop API before a new call, revoke while the peer delays the summary.
 os.kill(api, signal.SIGKILL)
@@ -199,6 +211,23 @@ assert len(capture()) == before + 2
 assert s.get(BASE + "calls").json()[0]["summary"] == "marker-104 / desk1"
 assert s.delete(BASE + "telegram/link", headers=headers).ok
 print("PASS killed worker after remote acceptance, no resend")
+pad = 1000000 - 341 - int(sql("select sum(spent+hold) from slots"))
+sql(
+    f"insert into slots(id,ws,hold,rate,state) select gen_random_uuid(),ws,{pad},'fixture','closed' from assignments join lines on line=lines.id where did='+390600003'"
+)
+call(1, n=105)
+check(lambda: requests.get("http://peer:8000/accepted").json() == 1)
+assert monitor()["hold"]
+ap.kill()
+ap.wait()
+sql("update jobs set due=now()-interval '1 second' where state='running'")
+ap = start("api")
+check(lambda: count("jobs where kind='summary' and state='unknown'") == 1)
+denied(route(2))
+assert count("slots where state='closed' and hold=341") == 1
+sql("delete from slots where rate='fixture'")
+assert requests.get("http://peer:8000/accepted").json() == 1
+print("PASS ambiguous summary held at one-call cap through restart")
 # Three occupied slots, expire only C while fencing off its worker.
 a, av = connect(1)
 b, bv = connect(2)
@@ -271,6 +300,59 @@ assert replacement.get(BASE + "calls").json() == []
 assert replacement.get(BASE + "line").json()["state"] == "pending"
 assert not replacement.get(BASE + "line").json()["linked"]
 print("PASS quarantine and clean manual reassignment")
+# Missing digits, lockout, expiry, fresh replacement, replay under the new owner.
+prior = count("calls")
+
+
+def enter(code):
+    sock, _ = connect(2)
+    if code:
+        sock.sendall(b"".join(bytes([3, 0, 1, int(d) + 48]) for d in code))
+    time.sleep(0.15)
+    sock.close()
+
+
+def verified():
+    return replacement.get(BASE + "line").json()["verified"]
+
+
+code = post(replacement, "line/challenges").json()["code"]
+assert post(replacement, "line/challenges").status_code == 429
+enter(None)
+assert not verified()
+wrong = f"{(int(code) + 1) % 1000000:06}"
+for _ in range(3):
+    enter(wrong)
+enter(code)
+assert not verified() and count("challenges where attempts=0") == 1
+sql("update challenges set expires=now()-interval '1 second'")
+second = post(replacement, "line/challenges").json()["code"]
+sql("update challenges set expires=now()-interval '1 second'")
+enter(second)
+assert not verified()
+third = post(replacement, "line/challenges").json()["code"]
+enter(third)
+assert verified()
+assert post(replacement, "line/confirm", forwarded=False).ok
+enter(third)
+assert not verified() and count("calls") == prior
+print("PASS pending missing, lockout, expiry, replacement, replay")
+# Synthetic activation follows the same second call.
+fresh = post(replacement, "line/challenges").json()["code"]
+enter(fresh)
+assert post(replacement, "line/confirm", forwarded=True).ok
+frozen, fm = connect(2)
+time.sleep(0.4)
+os.kill(voice, signal.SIGSTOP)
+try:
+    sql("update slots set lease=now()-interval '1 second' where id='%s'" % fm["id"])
+    assert count("slots where state='active' and lease<now()") == 1
+finally:
+    os.kill(voice, signal.SIGCONT)
+check(lambda: count("slots where state='blocked'") == 2)
+denied(route(2))
+frozen.close()
+print("PASS frozen worker expired, slot blocked")
 
 
 # Simulate a voice-only DB partition. The TCP media channel must close before lease expiry.
@@ -292,7 +374,7 @@ try:
 finally:
     sql("alter role cs_voice login")
 print("PASS voice-only DB partition cutoff", time.monotonic() - start_time)
-check(lambda: count("slots where state='blocked'") == 2, 12)
+check(lambda: count("slots where state='blocked'") == 3, 12)
 denied(route(1))
 ap.kill()
 ap.wait()

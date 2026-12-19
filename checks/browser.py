@@ -5,9 +5,12 @@ from journey import login, post
 from caller import call
 
 assert os.environ["VM_ONLY"] == "ramfs" and os.listdir("/sys/class/net") == ["lo"]
-op = login(0)
-assert post(op, "admin/lines", did="+390600001", ingress="line1", secret_ref="sim1").ok
-invite = post(op, "admin/invitations", email="u1@example.invalid").json()["invite"]
+if os.environ.get("FULL") != "yes":
+    op = login(0)
+    assert post(
+        op, "admin/lines", did="+390600001", ingress="line1", secret_ref="sim1"
+    ).ok
+    invite = post(op, "admin/invitations", email="u1@example.invalid").json()["invite"]
 subprocess.run(
     "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout /tmp/key -out /tmp/cert 2>/dev/null",
     shell=True,
@@ -108,6 +111,43 @@ for width in [360, 1280]:
         assert js("document.documentElement.scrollWidth") <= width
         assert js("document.documentElement.lang") == lang
 print("PASS browser languages x widths")
+if os.environ.get("FULL") == "yes":
+    import re
+
+    pairs = subprocess.check_output(
+        [
+            "psql",
+            "-XAt",
+            "-c",
+            "select right(did,1),substring(sub,2) from assignments a join accounts u using(ws) join lines l on l.id=a.line order by did",
+        ],
+        text=True,
+    ).splitlines()
+    assert len(pairs) == 3
+    for pair in pairs:
+        i, identity = map(int, pair.split("|"))
+        step = 10 + i
+        click("form button")
+        click(f"p:nth-of-type({identity + 1}) a")
+        wait('document.querySelectorAll(".message").length===30')
+        js('document.querySelector("main>button:last-of-type").click()')
+        wait('document.querySelectorAll(".message").length>30')
+        rendered = js(
+            'Array.from(document.querySelectorAll(".message"),e=>e.innerText)'
+        )
+        actual = [
+            (int(n), int(d))
+            for text in rendered
+            for n, d in re.findall(r"marker-(\d+) / desk(\d+)", text)
+        ]
+        own = [(n, i) for n in reversed(range(i - 1, 100, 3))]
+        assert actual[: len(own)] == own
+        assert len(rendered) == len(own) + {1: 2, 2: 1, 3: 0}[i]
+        click("header button")
+        wait('!!document.querySelector("input[type=password]")')
+    print("PASS 100 positive markers rendered in three private browser inboxes")
+    chrome.terminate()
+    raise SystemExit(0)
 step = 1
 js(
     f"""var inp=document.querySelector('input');inp.value='{invite}';inp.dispatchEvent(new Event('input',{{bubbles:true}}))"""

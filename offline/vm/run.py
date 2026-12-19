@@ -27,7 +27,7 @@ args = [
     "-kernel",
     str(D / "kernel"),
     "-initrd",
-    str(D / "ram"),
+    str(D / ("ram-" + sys.argv[1])),
     "-append",
     "console=ttyS0 quiet panic=-1",
     "-no-reboot",
@@ -50,7 +50,7 @@ for line in log.splitlines():
             "LAB PASS",
             "Asterisk 2",
             " SIPp v",
-            "PostgreSQL ",
+            "postgres (PostgreSQL)",
         )
     ):
         print(line)

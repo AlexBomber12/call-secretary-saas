@@ -174,6 +174,10 @@ if __name__ == "__main__":
                 if j % 5 == 0:
                     print("triples", j + 1, flush=True)
             time.sleep(1)
+            print(
+                "PASS first 20 matched SIP fixture windows; return p50 seconds",
+                sorted(times[:20])[9],
+            )
             captured = requests.get("http://peer:8000/capture").json()[caps:]
             assert len(captured) == 100, len(captured)
             for i, s in owners.items():

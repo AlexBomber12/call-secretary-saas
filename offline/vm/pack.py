@@ -24,11 +24,11 @@ def entry(n, mode=0o100755, data=b""):
 
 
 if __name__ == "__main__":
-    with (D / "base24").open("wb") as f:
+    with (D / ("base24-" + sys.argv[1])).open("wb") as f:
         for n in "proc dev sys tmp run data var etc usr bin sbin lib root home".split():
             entry(n, 0o40755)
         for path in (
-            (D / ("listweb" if sys.argv[1] == "browser" else "list24"))
+            (D / ("listweb" if sys.argv[1] in ("browser", "full") else "list24"))
             .read_text()
             .splitlines()
         ):
@@ -61,7 +61,7 @@ if __name__ == "__main__":
             "etc/hosts",
             data="127.0.0.1 localhost postgres api voice asterisk peer web\n",
         )
-with (D / "app").open("wb") as f:
+with (D / ("app-" + sys.argv[1])).open("wb") as f:
     entry(
         "init",
         data=Path("offline/vm/init")
@@ -78,7 +78,7 @@ with (D / "app").open("wb") as f:
         for p in Path(folder).glob("*"):
             if p.is_file():
                 entry(p.as_posix(), data=p.read_bytes().replace(b"\r\n", b"\n"))
-    if sys.argv[1] == "browser":
+    if sys.argv[1] in ("browser", "full"):
         root = Path("web/build")
         assert (root / "index.html").exists()
         entry("www", 0o40755)
@@ -91,7 +91,7 @@ with (D / "app").open("wb") as f:
     entry("TRAILER!!!", 0)
 import shutil
 
-with (D / "ram").open("wb") as f:
+with (D / ("ram-" + sys.argv[1])).open("wb") as f:
     for n in ("base24", "app"):
-        with (D / n).open("rb") as src:
+        with (D / (n + "-" + sys.argv[1])).open("rb") as src:
             shutil.copyfileobj(src, f)

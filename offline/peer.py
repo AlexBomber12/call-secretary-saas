@@ -99,9 +99,20 @@ async def issue(r):
     )
 
 
+accepted = []
+
+
+@routes.get("/accepted")
+async def accepted_count(r):
+    return web.json_response(len(accepted))
+
+
 @routes.post("/responses")
 async def summary(r):
     b = await r.json()
+    if b["input"].startswith("marker-105 "):
+        accepted.append(1)
+        await asyncio.sleep(6)
     if b["input"].startswith("marker-101 "):
         await asyncio.sleep(1.5)
     return web.json_response({"output": [{"content": [{"text": b["input"][:2000]}]}]})

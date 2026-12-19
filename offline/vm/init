@@ -45,7 +45,11 @@ else
 fi
 if [ "$FULL" = yes ]; then
  test "$(psql -Atc "select count(*),sum(spent),sum(hold),count(distinct ws) from slots join usage_events using(id)")" = '103|35123|0|3'
+ test "$(psql -Atc "select count(*) from slots s join calls c using(ws,id) join usage_events e using(id) where s.spent=e.units and s.hold=0")" = 103
+ test "$(psql -Atf /checks/overlap.sql)" = 33
+ echo PASS 33 overlapping intervals across three workspaces
  echo PASS 103 unique usage entries including 3 controls
+ python3 -u /checks/browser.py
 fi
 if [ '@MODE@' = faults ];then python3 -u /checks/faults.py;fi
 if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
