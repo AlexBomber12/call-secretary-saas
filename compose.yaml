@@ -40,6 +40,7 @@ services:
       postgres: {condition: service_healthy}
     environment:
       <<: *common
+      LAB_VAULT_KEY: ${VOICE_ROOT:?}
       DATABASE_URL: postgres://cs_voice:${VOICE_PASSWORD:?}@postgres/family_test
   api:
     networks: [default,checkpoints]
@@ -55,6 +56,7 @@ services:
       BOT_WEBHOOK: ${BOT_WEBHOOK:?}
       MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
       CHECKPOINT_URL: postgres://cs_checkpoint:${CHECKPOINT_PASSWORD:?}@witness/checkpoint_test
+      LAB_VAULT_KEY: ${API_ROOT:?}
       DATABASE_URL: postgres://cs_api:${API_PASSWORD:?}@postgres/family_test
   web:
     build: {context: ., target: web}

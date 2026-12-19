@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 pub mod profiles;
 pub mod providers;
+pub mod vault;
 pub type Tx = Transaction<'static, Postgres>;
 pub fn env(k: &str) -> String {
     std::env::var(k).expect("missing configuration")

@@ -57,7 +57,7 @@ async def keys(r):
 @routes.post("/token")
 async def issue(r):
     b = await r.post()
-    slots_seen.add(b["client_secret"])
+    record_slot(b["client_secret"])
     q = codes.pop(b["code"], None)
     if (
         not q
@@ -110,7 +110,7 @@ async def accepted_count(r):
 
 @routes.post("/responses")
 async def summary(r):
-    slots_seen.add(r.headers.get("x-lab-slot", "missing"))
+    record_slot(r.headers.get("x-lab-slot", "missing"))
     b = await r.json()
     if b["input"].startswith("marker-105 "):
         accepted.append(1)
@@ -122,7 +122,7 @@ async def summary(r):
 
 @routes.post("/sendMessage")
 async def send(r):
-    slots_seen.add(r.headers.get("x-lab-slot", "missing"))
+    record_slot(r.headers.get("x-lab-slot", "missing"))
     b = await r.json()
     captures.append(b)
     if b["chat_id"] == 998:
@@ -149,6 +149,10 @@ async def negative(r):
 connections = set()
 slots_seen = set()
 
+def record_slot(value):
+    # The optional fourth component is disposable key material. Never expose it.
+    slots_seen.add("-".join(value.split("-",3)[:3]))
+
 @routes.get("/lab-slots")
 async def slots(r):
     return web.json_response(sorted(slots_seen))
@@ -171,7 +175,7 @@ async def scenario(r):
 
 @routes.get("/realtime")
 async def audio(r):
-    slots_seen.add(r.headers.get("x-lab-slot", "missing"))
+    record_slot(r.headers.get("x-lab-slot", "missing"))
     ws = web.WebSocketResponse(max_msg_size=65536)
     mode = scenarios.pop(0) if scenarios else ""
     if mode == "timeout":

@@ -35,6 +35,7 @@ fn sec(n: u64) -> Duration {
 #[tokio::main]
 async fn main() -> Result<()> {
     let p = pool().await?;
+    vault::start(&p, true).await?;
     let map: Pending = Default::default();
     let ctl = TcpListener::bind("0.0.0.0:9091").await?;
     let media = TcpListener::bind("0.0.0.0:9092").await?;

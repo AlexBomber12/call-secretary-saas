@@ -10,6 +10,8 @@ Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
 Invitation id:u email expires
 Integration provider mode
+Slot target slot generation:i state
+Rotation target slot version:i generation:i
 Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
 Apply target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
 Preview proof hold:i registration version:i
@@ -97,6 +99,8 @@ get admin/members Member[]
 post admin/members/{id}/access Status Access
 get admin/integrations Integration[]
 get admin/config Profile[]
+get admin/vault Slot[]
+post admin/vault Status Rotation
 post admin/config/preview Preview Profile
 post admin/config Preview Apply
 get admin/invitations Invitation[]

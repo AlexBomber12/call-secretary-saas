@@ -29,6 +29,7 @@ env.update(
             "API_PASSWORD",
             "VOICE_PASSWORD",
             "CONTROL_KEY",
+            "API_ROOT", "VOICE_ROOT",
             "BOT_WEBHOOK",
             "MCP_FIXTURE_KEY",
         ]

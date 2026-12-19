@@ -1189,6 +1189,88 @@
         }
       }
     },
+    "/admin/vault": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Slot"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rotation"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/admin/config/preview": {
       "post": {
         "parameters": [
@@ -1877,6 +1959,52 @@
         "required": [
           "provider",
           "mode"
+        ]
+      },
+      "Slot": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "slot",
+          "generation",
+          "state"
+        ]
+      },
+      "Rotation": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "generation": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "slot",
+          "version",
+          "generation"
         ]
       },
       "Profile": {

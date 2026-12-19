@@ -1,5 +1,5 @@
 use super::*;
-use anyhow::{anyhow, bail};
+use anyhow::anyhow;
 use serde_json::{Value as V, json};
 use sqlx::Row;
 
@@ -39,36 +39,6 @@ pub async fn reservation(t: &mut Tx) -> Result<(i64, String)> {
         )
     });
     Ok((rate(&v)?, format!("synthetic-v{}", version + 1)))
-}
-
-pub async fn credential(p: &PgPool, target: &str) -> Result<String> {
-    let query = match target {
-        "realtime" => {
-            "select settings->>'slot' from voice_profiles where target=$1 order by version desc limit 1"
-        }
-        "google" | "responses" | "telegram" => {
-            "select settings->>'slot' from provider_profiles where target=$1 order by version desc limit 1"
-        }
-        _ => bail!("provider"),
-    };
-    let slot = sqlx::query_scalar::<_, String>(query)
-        .bind(target)
-        .fetch_optional(p)
-        .await?
-        .unwrap_or_else(|| "A".into());
-    ensure!(matches!(slot.as_str(), "A" | "B"));
-    if sandbox() {
-        return Ok(format!("fixture-{target}-{slot}"));
-    }
-    let key = tokio::fs::read_to_string(format!("/run/secrets/{target}-{slot}")).await?;
-    let key = key.trim_end();
-    ensure!(
-        (16..=512).contains(&key.len())
-            && key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_:.=".contains(&b))
-    );
-    Ok(key.into())
 }
 
 fn text<'a>(v: &'a V, k: &str) -> Result<&'a str> {
@@ -144,6 +114,7 @@ pub async fn plan(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V> {
                     && matches!(target, "google" | "telegram" | "responses" | "realtime"),
                 "422"
             );
+            binding = json!(vault::lock(t, target, text(&v, "slot")?).await?);
         }
     }
     let current: i64 = sqlx::query_scalar(

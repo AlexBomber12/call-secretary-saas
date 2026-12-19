@@ -32,7 +32,8 @@ def start(proc, errors=subprocess.DEVNULL):
     return subprocess.Popen(
         [proc],
         env={
-            **os.environ,
+            **{k:v for k,v in os.environ.items() if k not in ("API_ROOT","VOICE_ROOT")},
+            "LAB_VAULT_KEY":os.environ[proc.upper()+"_ROOT"],
             "DATABASE_URL": f"postgres://cs_{proc}@postgres/family_test",
         },
         stdout=subprocess.DEVNULL,

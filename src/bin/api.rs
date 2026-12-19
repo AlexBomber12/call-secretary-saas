@@ -25,6 +25,7 @@ mod worker;
 async fn main() -> Result<()> {
     let p = pool().await?;
     checkpoint::init(&p).await?;
+    vault::start(&p, false).await?;
     tokio::spawn(worker::run(p.clone()));
     if sandbox() && std::env::var_os("MCP_FIXTURE_KEY").is_some() {
         tokio::spawn(personal::deliver(p.clone()));
@@ -272,12 +273,19 @@ async fn route(
                 bail!("409")
             }
             if path != "admin/config"
+                && path != "admin/vault"
                 && !matches!(parts.as_slice(), ["admin", "members", _, "access"])
             {
                 exec!("insert into audit(actor,action) values($1,$2)", uid, path);
             }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "vault"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(s) order by target,slot),'[]') from vault_slots s"
+                )
+            }
+            ("POST", ["admin", "vault"]) => vault::request(&mut tx, uid, &v).await?,
             ("GET", ["admin", "config"]) => {
                 out = val!(
                     "select coalesce(jsonb_agg(settings || jsonb_build_object('version',version) order by target),'[]') from (select distinct on (target) target,settings,version from provider_profiles order by target,version desc)p"

@@ -10,6 +10,7 @@ sandbox=[]
 
 [dependencies]
 anyhow="1"
+ring="0.17"
 axum="0.8"
 tokio={version="1",features=["full"]}
 sqlx={version="0.8",default-features=false,features=["runtime-tokio","postgres","uuid","json","migrate","macros"]}
