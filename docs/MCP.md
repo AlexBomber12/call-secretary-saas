@@ -4,7 +4,15 @@ Owner-approved scope extension to v1.1. A signed-in member may explicitly author
 
 Start with sandbox-only Streamable HTTP, one revocable grant per workspace, and signed event delivery to a single local test peer. No real outbound calls, third-party webhook destinations, external messaging, paid model work or account sharing. An outbound task is a private draft. Changing one cannot dial a number. Active tasks, events and credentials must remain isolated across member suspension, disconnect, credential rotation and backup recovery.
 
-## Member walkthrough
+## Connection through an app
+
+In the browser lab, an app starts discovery at the protected resource `/api/v1/mcp/rpc`. Sign in with the intended personal account, review the client and requested access, then approve or deny. The client receives a short-lived authorization code and trades it with its S256 verifier. No manual token entry is needed. The website can revoke access under My AI. Approval replaces any prior connection and subscriptions for the workspace. Denial leaves them alone. Grant only to a trusted app because the permission includes reading every retained message and writing drafts.
+
+The [OpenAI Apps authentication guide](https://developers.openai.com/apps-sdk/build/auth/) informs this single-client implementation. The fixture accepts only the local client document and exact local redirect. There is no arbitrary metadata fetch or dynamic registration. The code names the intended ChatGPT client and callback for future qualification. Hosted discovery, compatibility with the actual redirect and scopes, and active event delivery to ChatGPT have **not** been tested. There is no public app URL to install yet.
+
+A pending request lasts ten minutes. The form proof depends on the browser login and a separate HttpOnly request cookie. Codes expire in 90 seconds. Bearers have a 15-minute ceiling and require the exact resource. Refresh rotates within a fixed 24-hour authorization window. Replaying a spent refresh token revokes that grant. Clients must serialize refresh and request fresh consent on failure. Never log authorization queries or redirect URLs. Run `python checks/run.py mcp browser` with the lab prepared to exercise protocol and browser separately.
+
+## Manual lab client
 
 In the synthetic website sign in as an enrolled member, open Settings and find My AI · MCP. Read the scope, opt in and press Create key. Copy the key once to a local test client. Do not paste it into chat, web forms, shell history, screenshots, tracked files or a remote client. The website does not persist the clear value. Losing it requires revocation and a fresh grant. Access ends after 24 hours or earlier on revocation, suspension or line disconnect. Signing out of the web session is separate from disconnecting an authorized client. A copy already retrieved by a client cannot be recalled.
 
@@ -27,4 +35,4 @@ Run `python3 checks/run.py mcp` after the [VM preparation](LAB.md). The disposab
 
 ## Release boundary
 
-This is a protocol rehearsal with synthetic identities and a private receiver. Hosted ChatGPT authorization, OAuth discovery and per-client consent, production key custody and rotation, public HTTPS delivery with validated destinations, retry operations and end-to-end wake-up of a hosted AI remain unverified. A callback accepted by a local receiver is no evidence that a new hosted execution began. Before enabling any of these, require a separate security review and live authorization. Real outbound calls remain outside the approved scope.
+This is a protocol rehearsal with synthetic identities and a private receiver. Hosted ChatGPT discovery and authorization, production key custody and rotation, public HTTPS delivery with validated destinations, retry operations and end-to-end wake-up of a hosted AI remain unverified. A callback accepted by a local receiver is no evidence that a new hosted execution began. Before enabling any of these, require a separate security review and live authorization. Real outbound calls remain outside the approved scope.

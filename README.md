@@ -8,6 +8,8 @@ For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It us
 
 For the operator panel, member-authorized AI access and signed local events see the [operator guide](docs/OPERATOR.md), [MCP guide](docs/MCP.md) and [regression record](docs/AI-CHECKS.md).
 
+See [pilot checks and limitations](docs/PILOT-CLOSEOUT.md) for the personal OAuth connection, measured usage, invoice review, login email transport and locked installation rehearsal.
+
 See [member and operator scenarios](docs/SCENARIOS.md) for what works offline and what remains before pilot use. [Provider control checks](docs/CONTROL-CHECKS.md) cover key selection, pause, SIP drafts and tariffs.
 
 For the synthetic mailbox, code login, role-specific encrypted storage and key rotation see [Identity and vault](docs/IDENTITY-VAULT.md). No live email transport is enabled.

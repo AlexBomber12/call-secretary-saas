@@ -13,7 +13,9 @@ Use [the isolated lab](LAB.md). In the site terminal started by `python3 offline
 
 The login endpoints accept the usual same-origin CSRF-protected requests. The start response is neutral even when suppressed. A separate HttpOnly challenge cookie binds verification to the browser. Resend at most once per minute and five times in a one-hour window. Five failed guesses consume the challenge. A successful verification consumes it before creating a fresh session. Registration still checks the invitation and inventory at claim. The mailbox issuer is separate from OIDC. No automatic account linking. Operators and existing Google identities must use their original login. Migration 008 requires distinct lowercased addresses. Reconcile pre-existing duplicates privately before any upgrade. Do not merge identities automatically.
 
-The delivery sink is synthetic and fixed to the internal peer. A real mail service, sender verification, bounce handling, delivery monitoring and production abuse controls are pending. The release binary refuses startup. No credentials or message contents should appear in telemetry.
+The sandbox always sends to the internal peer. The shared request builder implements the [Postmark Email API](https://postmarkapp.com/developer/api/email-api) as a reference transport. The fixture checks the synthetic server token, sender, recipient, transactional stream, disabled tracking and one text code. A positive acknowledgement needs success status, zero ErrorCode and a MessageID. Other outcomes emit a generic diagnostic without automatic retries. A successful provider acknowledgement would not prove arrival in the mailbox.
+
+The inactive HTTPS branch expects MAIL_FROM and a mounted /run/secrets/mail-token. The lab accepts only example.invalid, never loads these settings and cannot select a live destination. This choice of protocol does not select a vendor for the owner. Service approval, sender verification, secret custody, bounce handling, delivery monitoring and production abuse controls are pending. The release binary refuses startup. No credentials or message contents should appear in telemetry.
 
 ## Storage, rotation and recovery
 

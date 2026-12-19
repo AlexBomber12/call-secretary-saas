@@ -22,3 +22,11 @@ Use Management → Integrations. Choose the service or line, inspect the current
 * Rates use integer micro-EUR per thousand synthetic units. The lab bounds are 24,000 input, 24,000 output, 12,000 context, 8,000 transcription and 4,000 summary units plus one fixed charge. The baseline rates are 3, 8, 2, 4, 5 and 1. Rate version synthetic-v1 is the default. Profile revision 1 produces synthetic-v2. Each reservation preserves its rate and original amount. Over-budget or invalid quotes fail. Do not use this exercise as pricing evidence for paid calls or carrier billing.
 
 If a change conflicts with a more recent update, reload and verify the current member or line before deciding again. Never edit database rows to bypass a hold. See [SERVER prerequisites](SERVER.md) before considering installation.
+
+## Cost review
+
+In Settings, a member sees lifetime totals for their workspace. The operator's Costs panel covers the 100 latest closed slots, without the caller, member address, workspace ID or messages. Identify the slot by its full UUID. Use only a synthetic invoice line assigned to that slot. Never guess from a timestamp. Select OpenAI or carrier, enter an opaque line ID of 8 to 128 ASCII letters, digits, dots, underscores or hyphens and the amount in integer microeuros. One EUR is 1,000,000 microeuros. Check the preview and confirm the exact slot, provider and amount. Reopen to verify the result. Changes require a new preview. Duplicate lines and a second invoice for the same provider and slot are rejected.
+
+A receipt counts reported input and output tokens from Realtime or Responses. Missing reports leave those units unknown. Zero reported units does not imply free service. Rates and estimates remain unchanged. Admission uses the larger of the reservation plus settled estimate and the combined invoice amount per slot, by original UTC start day and month. Separate categories, missing usage, taxes, credits and automatic vendor matching still need qualification. There is no automatic debit, refund or invoice import.
+
+The operator entry is permanent in the lab. If mistaken, stop further reconciliation and retain the history. Do not edit the database or use the second provider to compensate. Corrections, older history navigation, retention and independent evidence linking a provider item to a call are required before real billing.

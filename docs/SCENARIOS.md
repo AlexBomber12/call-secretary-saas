@@ -13,7 +13,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Caller leaves a message while two others call | PASS offline | T05, separate negative control |
 | Member searches, reads, exports and deletes personal content | PASS offline | T06, T09 and T14 |
 | Member links Telegram, revokes it or loses an acknowledgement | PASS offline | T08, synthetic receiver |
-| Member adds an app in ChatGPT, authorizes and reads all own messages without copying a token | Partial | Local MCP tools only. Hosted OAuth, discovery, consent and client test pending |
+| Member adds an app in ChatGPT, authorizes and reads all own messages without copying a token | Partial | Local OAuth discovery, consent, refresh and scoped MCP tools tested. Hosted app pending |
 | Member receives ChatGPT updates after a new message | Partial | Signed lab receiver only |
 | Member asks ChatGPT to create, edit or cancel an outgoing task | Partial | Scoped MCP drafts tested. No real dialing |
 | Operator invites, suspends or restores a member without reading content | PASS offline | Operator browser and fault suites |
@@ -22,7 +22,8 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Operator pauses new calls, summaries or Telegram independently | PASS offline | C05, running work may finish |
 | Operator sets up SIP for an inactive line | Partial | C02, S01–S04. Real Asterisk reload and rollback on synthetic SIP only |
 | Operator changes the reservation tariff for future calls | PASS offline | C03, synthetic EUR accounting only |
-| Operator reconciles actual model and carrier bills | BLOCKED | No independently enforced live usage bounds or provider settlement |
+| Member reviews personal usage and operator reconciles a synthetic invoice | PASS offline | B01, estimates, observed tokens, manual line items and budget |
+| Operator reconciles actual model and carrier bills | BLOCKED | No live provider settlement or independently enforced usage bounds |
 | Operator restores after a crash without replaying private notifications | PASS offline | T07–T10, T14 |
 | Operator activates a real family line and rolls it back | BLOCKED | L01 partial, L00–L04 pending separate authorization |
 
@@ -32,7 +33,7 @@ The family can rehearse enrollment, calls, inbox and operational recovery locall
 
 The intended ChatGPT experience is a single app connection and personal authorization, without copying a key or setting up a separate client. A member must see which workspace and permissions are granted and be able to disconnect. Acceptance requires a real client test covering two accounts, scoped read and write, events, consent denial and revocation. Keep the answering assistant separate from the member's ChatGPT connection.
 
-[Email code login](IDENTITY-VAULT.md) is an alternative at first enrollment. Existing Google identities continue using Google. No automatic linking, recovery by mailbox or operator sign-in with a code. Real delivery awaits a mail transport, abuse controls and a separate authorized pilot.
+[Email code login](IDENTITY-VAULT.md) is an alternative at first enrollment. Existing Google identities continue using Google. No automatic linking, recovery by mailbox or operator sign-in with a code. Real delivery awaits vendor qualification, abuse controls and a separate authorized pilot.
 
 ## Controls acceptance
 
