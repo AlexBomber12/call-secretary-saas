@@ -50,7 +50,7 @@ fn tools() -> V {
         ),
     ];
     json!({"tools":specs.iter().map(|(name,description,props,required)|json!({
-        "name":name,"description":description,
+        "name":name,"description":description,"securitySchemes":[{"type":"oauth2","scopes":["secretary"]}],"annotations":{"readOnlyHint":name.starts_with("list_")||*name=="get_message","openWorldHint":false,"destructiveHint":*name=="update_task"},
         "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}
     })).collect::<Vec<_>>()})
 }
@@ -123,7 +123,7 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
     };
     let auth = hash(key);
     let mut tx = pool.begin().await?;
-    let grant=sqlx::query("select g.ws,g.generation from ai_grants g join accounts u using(ws) where g.digest=$1 and g.expires>clock_timestamp() and not u.disabled for share of g")
+    let grant=sqlx::query("select g.ws,g.generation from ai_grants g join accounts u using(ws) where g.digest=$1 and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp()) and not u.disabled for share of g")
         .bind(&auth).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("401"))?;
     let w = grant.get("ws");
     let generation = grant.get("generation");

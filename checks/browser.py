@@ -340,4 +340,17 @@ wait("document.body.innerText.includes('+390600002')")
 reload_page()
 wait("document.body.innerText.includes('+390600002')")
 print("PASS browser email code, assignment and authenticated reload")
+step=19
+from urllib.parse import urlencode
+import secrets,base64,hashlib
+origin="https://localhost:8443"
+pkce=base64.urlsafe_b64encode(hashlib.sha256(secrets.token_bytes(40)).digest()).decode().rstrip("=")
+query=urlencode(dict(client_id=origin+"/oauth/client.json",redirect_uri=origin+"/connector_platform_oauth_redirect",
+ resource=origin+"/api/v1/mcp/rpc",scope="secretary",code_challenge_method="S256",code_challenge=pkce,state=secrets.token_urlsafe(),response_type="code"))
+request("Page.navigate",url=origin+"/api/v1/oauth/authorize?"+query)
+wait("document.querySelector('[data-oauth=deny]')!==null")
+click("[data-oauth=allow]")
+wait("location.pathname==='/connector_platform_oauth_redirect' && new URLSearchParams(location.search).has('code')")
+assert js("!location.href.includes('access_token')")
+print("PASS signed-in browser reviewed personal OAuth scope and returned only a code to the local client")
 chrome.terminate()

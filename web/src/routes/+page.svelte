@@ -84,6 +84,40 @@
     const timer = setInterval(() => (clock = Date.now()), 1000);
     return () => clearInterval(timer);
   });
+  let connection = $state<S["OAuthPending"]>();
+  const oauthText = {
+    ru: [
+      "Подключение ChatGPT · тестовый клиент",
+      "Разрешить этому приложению читать все ваши сохранённые сообщения и расшифровки, создавать, изменять и отменять черновики исходящих задач? Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Звонки не выполняются.",
+      "Разрешить",
+      "Отказать",
+    ],
+    en: [
+      "Connect ChatGPT · test client",
+      "Allow this client to read all your retained messages and transcripts and manage outbound drafts? This replaces your previous grant for 24 hours. Revoke in Settings. No calls will be placed.",
+      "Allow",
+      "Deny",
+    ],
+    it: [
+      "Collega ChatGPT · client di prova",
+      "Consenti al client di leggere tutti i tuoi messaggi e le trascrizioni conservati e gestire le bozze in uscita? Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Nessuna chiamata verrà effettuata.",
+      "Consenti",
+      "Nega",
+    ],
+  };
+  let authCopy = $derived(oauthText[locale]);
+  function decide(allow: boolean) {
+    run(async () =>
+      location.assign(
+        (
+          await api("oauth/consent", "POST", {
+            ticket: connection?.ticket,
+            allow,
+          })
+        ).url,
+      ),
+    );
+  }
   let me: S["Me"] | undefined = $state(),
     line: S["Line"] | undefined = $state(),
     a: S["Assistant"] | undefined = $state(),
@@ -327,6 +361,7 @@
       if (e !== 401) throw e;
     });
     if (me?.workspace) {
+      connection = await api("oauth/request");
       grant = await api("mcp");
       if (!grant?.active) accessKey = "";
       tasks = await api("tasks");
@@ -526,6 +561,23 @@
         {/if}
       </article>
     </div>
+  {:else if me.workspace && connection?.pending}
+    <article>
+      <h1>{authCopy[0]}</h1>
+      <strong>{connection.client}</strong>
+      {#if line}<p>{line.did}</p>{/if}
+      <p>{authCopy[1]}</p>
+      <div class="setting">
+        <button data-oauth="allow" disabled={busy} onclick={() => decide(true)}
+          >{authCopy[2]}</button
+        ><button
+          data-oauth="deny"
+          class="light"
+          disabled={busy}
+          onclick={() => decide(false)}>{authCopy[3]}</button
+        >
+      </div>
+    </article>
   {:else if me.pending}<h1>{t[2]}</h1>
     <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
   {:else}

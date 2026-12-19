@@ -15,6 +15,8 @@ use uuid::Uuid;
 mod checkpoint;
 #[path = "../mail.rs"]
 mod mail;
+#[path = "../oauth.rs"]
+mod oauth;
 #[path = "../personal.rs"]
 mod personal;
 #[path = "../privacy.rs"]
@@ -80,9 +82,13 @@ async fn handler(
     h: HeaderMap,
     b: Bytes,
 ) -> Response {
+    let mcp = uri.path() == "/api/v1/mcp/rpc" && sandbox();
     let mut r = route(p, uri, m, h, b)
         .await
         .unwrap_or_else(|e| err(e.to_string().parse().unwrap_or(503)));
+    if mcp && r.status() == StatusCode::UNAUTHORIZED {
+        r.headers_mut().insert("www-authenticate",format!("Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/api/v1/mcp/rpc\", scope=\"secretary\"",env("ORIGIN")).parse().unwrap());
+    }
     r.headers_mut()
         .insert("cache-control", "no-store".parse().unwrap());
     r
@@ -102,6 +108,12 @@ async fn route(
     h: HeaderMap,
     b: Bytes,
 ) -> Result<Response> {
+    if sandbox()
+        && m == Method::GET
+        && (uri.path().starts_with("/.well-known/") || uri.path() == "/oauth/client.json")
+    {
+        return oauth::metadata(uri.path());
+    }
     let Some(path) = uri.path().strip_prefix("/api/v1/") else {
         bail!("404")
     };
@@ -113,6 +125,25 @@ async fn route(
             .find_map(|x| x.trim().strip_prefix("__Host-cs="))
             .unwrap_or_default(),
     );
+    if sandbox() && path == "oauth/authorize" && verb == "GET" {
+        return oauth::authorize(&p, uri.query().unwrap_or_default().as_bytes()).await;
+    }
+    if sandbox() && path == "oauth/token" && verb == "POST" {
+        if header("content-type").split(';').next() != Some("application/x-www-form-urlencoded")
+            || h.contains_key("cookie")
+            || h.contains_key("authorization")
+        {
+            bail!("400")
+        }
+        return match oauth::exchange_code(&p, &b).await {
+            Err(e) if e.to_string() == "400" => Ok((
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({"error":"invalid_grant"})),
+            )
+                .into_response()),
+            other => other,
+        };
+    }
     let v: V = if b.is_empty() {
         json!({})
     } else {
@@ -430,6 +461,14 @@ async fn route(
         let w = ws.ok_or(anyhow::anyhow!("403"))?;
         scope(&mut tx, w).await?;
         match (verb, parts.as_slice()) {
+            ("GET", ["oauth", "request"]) | ("POST", ["oauth", "consent"]) if sandbox() => {
+                let ticket = header("cookie")
+                    .split(';')
+                    .find_map(|x| x.trim().strip_prefix("__Host-connect="))
+                    .unwrap_or_default();
+                out = oauth::consent(&mut tx, w, &browser, ticket, (verb == "POST").then_some(&v))
+                    .await?;
+            }
             ("GET", ["mcp"]) if sandbox() => {
                 out = val!(
                     "select jsonb_build_object('active',exists(select from ai_grants where ws=$1 and expires>now()),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",

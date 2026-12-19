@@ -25,6 +25,8 @@ Issued invite id:u
 Inventory did ingress secret_ref
 Transition state reason ver:i cancelled:b?
 Start invite?
+OAuthPending pending:b client ticket
+Decision ticket allow:b
 EmailStart email invite?
 EmailVerify code
 URL url
@@ -77,6 +79,8 @@ def content(n):
 
 paths = {}
 for row in """post auth/start URL Start
+get oauth/request OAuthPending
+post oauth/consent URL Decision
 post auth/email/start Status EmailStart
 post auth/email/verify Status EmailVerify
 get auth/callback
@@ -185,11 +189,13 @@ paths["/mcp/rpc"] = {
         },
     }
 }
+paths["/oauth/authorize"]={"get":{"parameters":[{"name":k,"in":"query","required":True,"schema":{"type":"string"}} for k in ("client_id","state","redirect_uri","code_challenge","code_challenge_method","resource","scope","response_type")],"responses":{"303":{"description":"Consent through website"},"400":{"description":"Invalid authorization request"}}}}
+paths["/oauth/token"]={"post":{"requestBody":{"required":True,"content":{"application/x-www-form-urlencoded":{"schema":{"type":"object","required":["grant_type","client_id","resource"],"properties":{k:{"type":"string"} for k in ("grant_type","client_id","resource","redirect_uri","code","code_verifier","refresh_token")}}}}},"responses":{"200":{"description":"Bearer and rotating refresh token"},"400":{"description":"Invalid grant"}}}}
 with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.4.0"),
+            info=dict(title="Family Secretary", version="1.5.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

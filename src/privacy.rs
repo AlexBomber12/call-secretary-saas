@@ -26,6 +26,7 @@ pub async fn expire(p: &PgPool) -> Result<()> {
         "delete from ai_subscriptions where expires<=now()",
         "delete from sessions where expires<now()",
         "delete from flows where expires<now()",
+        "delete from oauth_pending where expires<now()",
         "delete from mail_codes where issued<now()-interval '1 hour'",
         "delete from link_index where expires<now()",
         "delete from events where created<now()-interval '90 days'",
