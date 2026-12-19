@@ -8,6 +8,8 @@ For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It us
 
 For the operator panel, member-authorized AI access and signed local events see the [operator guide](docs/OPERATOR.md), [MCP guide](docs/MCP.md) and [regression record](docs/AI-CHECKS.md).
 
+See [member and operator scenarios](docs/SCENARIOS.md) for what works offline and what remains before pilot use. [Provider control checks](docs/CONTROL-CHECKS.md) cover key selection, pause, SIP drafts and tariffs.
+
 ## Start here
 
 1. Read [AGENTS.md](AGENTS.md) for engineering, isolation and evidence requirements.

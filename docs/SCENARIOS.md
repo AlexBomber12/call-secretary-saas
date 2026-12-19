@@ -18,9 +18,21 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Member asks ChatGPT to create, edit or cancel an outgoing task | Partial | Scoped MCP drafts tested. No real dialing |
 | Operator invites, suspends or restores a member without reading content | PASS offline | Operator browser and fault suites |
 | Operator manages inventory, quarantine and reassignment | PASS offline | T09, T16 |
-| Operator rotates provider keys, prepares SIP and changes a tariff | See controls below | C01–C04 |
+| Operator selects a prepared provider key and checks the audit trail | Partial | C01, C04. Live key custody and upstream acceptance remain unverified |
+| Operator pauses new calls, summaries or Telegram independently | PASS offline | C05, running work may finish |
+| Operator sets up SIP for an inactive line | Partial | C02. Registration preview only, no carrier interaction |
+| Operator changes the reservation tariff for future calls | PASS offline | C03, synthetic EUR accounting only |
+| Operator reconciles actual model and carrier bills | BLOCKED | No independently enforced live usage bounds or provider settlement |
 | Operator restores after a crash without replaying private notifications | PASS offline | T07–T10, T14 |
 | Operator activates a real family line and rolls it back | BLOCKED | L01 partial, L00–L04 pending separate authorization |
+
+## Release assessment
+
+The family can rehearse enrollment, calls, inbox and operational recovery locally. A family member cannot yet use the service from a real telephone or connect from ChatGPT. A release must first qualify ingress, credentials, data handling and accounting. Changing a lab setting does not remove these interlocks.
+
+The intended ChatGPT experience is a single app connection and personal authorization, without copying a key or setting up a separate client. A member must see which workspace and permissions are granted and be able to disconnect. Acceptance requires a real client test covering two accounts, scoped read and write, events, consent denial and revocation. Keep the answering assistant separate from the member's ChatGPT connection.
+
+Email-only login is a separate product decision. An invitation email address alone is not a credential. If added, require single-use short-lived verification, attempt and resend limits, neutral responses, session rotation and explicit linking of existing identities. Never merge accounts on matching addresses or use mailbox possession alone to grant operator privileges.
 
 ## Controls acceptance
 
@@ -31,3 +43,7 @@ C02. Prepare a PJSIP registration for one available or suspended line. Reject ac
 C03. Quote the existing six-component synthetic EUR reservation. At 24,000 input units, increasing its rate from 3 to 4 micro-EUR per thousand increases the original 341 to 365. New calls pin that revision. Previous reservations do not change. The pilot still needs real unit bounds.
 
 C04. Preview does not mutate audit, settings or jobs. Apply binds the exact preview and previous version. Concurrent writers have at most one winner. Recover by previewing the previous values as a new version. Preserve history. Additive migration 007 is independent of member data. Do not downgrade into a binary that silently uses default pricing or credentials after changing settings.
+
+C05. Realtime pause prevents a new voice admission. Responses and Telegram pause separately, without consuming queued attempts. Resume each independently and confirm the synthetic notification is accepted. Pausing Google is intentionally unavailable to keep the operator login path intact.
+
+See [control test results](CONTROL-CHECKS.md) and [operating instructions](OPERATOR.md).
