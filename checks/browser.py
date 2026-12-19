@@ -304,7 +304,7 @@ for width in (360, 1280):
         deviceScaleFactor=1,
         mobile=False,
     )
-    for panel in ("access", "numbers", "integrations", "charges", "audit"):
+    for panel in ("access", "numbers", "integrations", "mail", "charges", "audit"):
         click("[data-panel=" + panel + "]")
         assert js("document.documentElement.scrollWidth") <= width
 print(
@@ -336,6 +336,29 @@ click("[data-sip=confirm]")
 wait("document.querySelector('[data-outcome=reverted]')!==null")
 assert js("document.documentElement.scrollWidth")<=1280
 print("PASS operator SIP draft, effective preview, Asterisk registration, reload and rollback")
+step=19
+click("[data-panel=mail]")
+select_value("[data-mail=provider]", "proton")
+select_value("[data-mail=slot]", "B")
+click("[data-mail=rotate]")
+wait("document.querySelector('[data-mail=generation]')?.dataset.revision==='2'")
+click("[data-mail=check]")
+wait("!!document.querySelector('[data-mail=apply]')")
+select_value("[data-mail=slot]", "A")
+assert js("!document.querySelector('[data-mail=apply]')")
+select_value("[data-mail=slot]", "B")
+click("[data-mail=check]")
+click("[data-mail=apply]")
+wait("document.querySelector('[data-mail=active]')?.dataset.version==='1'")
+reload_page()
+js("window.confirm=()=>true")
+click("[data-panel=mail]")
+wait("document.querySelector('[data-mail=provider]')?.value==='proton'")
+assert not js("!!document.querySelector('[data-mail=rotate]')")
+click("[data-mail=test]")
+wait("document.querySelector('[data-mail=result]')?.dataset.outcome==='accepted'")
+assert not js("document.body.innerText.includes('fixture-smtp')")
+print("PASS operator SMTP staging, proof invalidation, activation, reload and test acceptance")
 step=17
 address="browser@example.invalid"
 inv=post(op,"admin/invitations",email=address).json()["invite"]
@@ -353,6 +376,7 @@ for _ in range(40):
     if box: break
     time.sleep(.1)
 assert box[-1]["email"]==address
+assert box[-1]["contract"]=="proton-smtp"
 assert box[-1]["code"] not in js("document.body.innerText")
 fill("[data-email=code]",box[-1]["code"])
 assert js("document.querySelector('[data-email=code]').checkValidity()")
