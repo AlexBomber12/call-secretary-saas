@@ -28,6 +28,61 @@
   };
   let locale: keyof typeof copy = $state("ru");
   let t = $derived(copy[locale]);
+  let mailStep = $state(0),
+    address = $state(""),
+    otp = $state(""),
+    retryAt = $state(0),
+    clock = $state(0);
+  const mailbox = {
+    ru: [
+      "Войти по email",
+      "Адрес почты",
+      "Получить код",
+      "Если адрес подходит, код придёт на почту. Введите его здесь в течение 5 минут. Для Google-аккаунта используйте Google.",
+      "Код из письма",
+      "Войти",
+      "Отправить снова",
+      "Назад",
+      "Код недействителен или истёк. Проверьте код или запросите новый.",
+    ],
+    it: [
+      "Accedi con email",
+      "Indirizzo email",
+      "Richiedi codice",
+      "Se l’indirizzo è abilitato, riceverai un codice. Inseriscilo qui entro 5 minuti. Per un account Google usa Google.",
+      "Codice ricevuto",
+      "Accedi",
+      "Invia di nuovo",
+      "Indietro",
+      "Codice non valido o scaduto. Verifica o richiedine un altro.",
+    ],
+    en: [
+      "Sign in with email",
+      "Email address",
+      "Send code",
+      "If eligible, you will receive a code. Enter it here within 5 minutes. For a Google account use Google.",
+      "Email code",
+      "Sign in",
+      "Resend",
+      "Back",
+      "Invalid or expired code. Check it or request another.",
+    ],
+  };
+  let mail = $derived(mailbox[locale]);
+  function sendCode() {
+    run(async () => {
+      await api("auth/email/start", "POST", { email: address, invite });
+      otp = "";
+      mailStep = 2;
+      clock = Date.now();
+      retryAt = clock + 60000;
+    });
+  }
+  $effect(() => {
+    if (mailStep !== 2) return;
+    const timer = setInterval(() => (clock = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
   let me: S["Me"] | undefined = $state(),
     line: S["Line"] | undefined = $state(),
     a: S["Assistant"] | undefined = $state(),
@@ -170,17 +225,19 @@
         detail = undefined;
       }
       error =
-        t[
-          e === 403
-            ? 40
-            : e === 409
-              ? 41
-              : e === 429
-                ? 43
-                : e instanceof TypeError
-                  ? 42
-                  : 48
-        ];
+        e === 403 && mailStep === 2
+          ? mail[8]
+          : t[
+              e === 403
+                ? 40
+                : e === 409
+                  ? 41
+                  : e === 429
+                    ? 43
+                    : e instanceof TypeError
+                      ? 42
+                      : 48
+            ];
     } finally {
       busy = false;
     }
@@ -298,6 +355,7 @@
         <form
           onsubmit={preventDefault(() =>
             run(async () => {
+              if (mailStep) return;
               location.assign(
                 (await api("auth/start", "POST", { invite })).url,
               );
@@ -312,8 +370,79 @@
             /></label
           >
           <p>{t[5]}</p>
-          <button disabled={busy}>{t[4]} →</button>
+          {#if !mailStep}<button disabled={busy}>{t[4]} →</button>{/if}
         </form>
+        {#if !mailStep}
+          <p>
+            <button
+              class="light"
+              data-email="open"
+              onclick={() => (mailStep = 1)}>{mail[0]}</button
+            >
+          </p>
+        {:else}
+          <form
+            onsubmit={preventDefault(() => {
+              if (mailStep === 1) {
+                sendCode();
+                return;
+              }
+              run(async () => {
+                await api("auth/email/verify", "POST", { code: otp });
+                otp = invite = address = "";
+                mailStep = 0;
+                await refresh();
+              });
+            })}
+          >
+            {#if mailStep === 1}
+              <label
+                >{mail[1]}<input
+                  data-email="address"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  bind:value={address}
+                /></label
+              >
+              <button data-email="start" disabled={busy}>{mail[2]}</button>
+            {:else}
+              <p>{mail[3]}</p>
+              <label
+                >{mail[4]}<input
+                  data-email="code"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="6"
+                  pattern="[0-9]{6}"
+                  required
+                  bind:value={otp}
+                /></label
+              >
+              <button data-email="verify" disabled={busy}>{mail[5]}</button>
+              <button
+                type="button"
+                class="light"
+                disabled={busy || clock < retryAt}
+                onclick={sendCode}
+                >{mail[6]}
+                {clock < retryAt
+                  ? Math.ceil((retryAt - clock) / 1000)
+                  : ""}</button
+              >
+            {/if}
+            <p>
+              <button
+                type="button"
+                class="light"
+                onclick={() => {
+                  mailStep--;
+                  otp = error = "";
+                }}>{mail[7]}</button
+              >
+            </p>
+          </form>
+        {/if}
       </article>
     </div>
   {:else if me.pending}<h1>{t[2]}</h1>

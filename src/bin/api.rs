@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 #[path = "../checkpoint.rs"]
 mod checkpoint;
+#[path = "../mail.rs"]
+mod mail;
 #[path = "../personal.rs"]
 mod personal;
 #[path = "../privacy.rs"]
@@ -147,6 +149,18 @@ async fn route(
     }
     if verb != "GET" && (header("origin") != env("ORIGIN") || header("x-csrf") != "1") {
         bail!("403")
+    }
+    if sandbox() && verb == "POST" {
+        if path == "auth/email/start" {
+            return mail::start(&p, &v).await;
+        }
+        if path == "auth/email/verify" {
+            let challenge = header("cookie")
+                .split(';')
+                .find_map(|x| x.trim().strip_prefix("__Host-mail="))
+                .unwrap_or_default();
+            return mail::verify(&p, &v, challenge).await;
+        }
     }
     if path == "auth/start" && verb == "POST" {
         let (key, state, pkce, nonce) = (token(), token(), token(), token());

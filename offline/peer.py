@@ -302,6 +302,20 @@ async def captured_events(r):
     return web.json_response(event_capture)
 
 
+mailbox = []
+
+@routes.post("/test-mail")
+async def receive_code(request):
+    msg = await request.json()
+    assert msg["email"].endswith("@example.invalid")
+    mailbox.append(msg)
+    del mailbox[:-32]
+    return web.json_response({"ok": True})
+
+@routes.get("/test-mail")
+async def mail_fixture(request):
+    return web.json_response(mailbox)
+
 webapp = web.Application()
 webapp.add_routes(routes)
 web.run_app(webapp, port=8000, access_log=None)

@@ -69,7 +69,7 @@ def inspect(snapshot, name, deleted, kept):
     assert psql(b"select count(*) from ai_grants") == (
         b"1" if name == "old_copy" else b"0"
     )
-    psql(b"""begin; update accounts set disabled=true; truncate sessions,flows,invites,challenges,link_index,ai_grants,ai_subscriptions,ai_events;
+    psql(b"""begin; update accounts set disabled=true; truncate sessions,flows,mail_codes,invites,challenges,link_index,ai_grants,ai_subscriptions,ai_events;
  update bindings set revoked=now(),link=null,confirmed=false;
  update lines set state='quarantine' where state!='retired';
  update jobs set state='blocked',fence=null;
@@ -131,6 +131,7 @@ def inspect(snapshot, name, deleted, kept):
         "invites",
         "challenges",
         "flows",
+        "mail_codes",
         "jobs where state!='blocked'",
         "lines where state='active'",
         "bindings where revoked is null",

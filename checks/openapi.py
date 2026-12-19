@@ -18,6 +18,8 @@ Issued invite id:u
 Inventory did ingress secret_ref
 Transition state reason ver:i cancelled:b?
 Start invite?
+EmailStart email invite?
+EmailVerify code
 URL url
 Challenge code
 Confirm forwarded:b
@@ -67,6 +69,8 @@ def content(n):
 
 paths = {}
 for row in """post auth/start URL Start
+post auth/email/start Status EmailStart
+post auth/email/verify Status EmailVerify
 get auth/callback
 post logout
 get me Me
@@ -171,7 +175,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.2.0"),
+            info=dict(title="Family Secretary", version="1.3.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

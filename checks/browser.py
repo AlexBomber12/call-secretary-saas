@@ -282,4 +282,30 @@ for width in (360, 1280):
 print(
     "PASS operator panel, suspension across reload, isolated integration view and mobile widths"
 )
+step = 17
+assert post(op,"admin/lines",did="+390600002",ingress="line2",secret_ref="sim2").ok
+address="browser@example.invalid"
+inv=post(op,"admin/invitations",email=address).json()["invite"]
+click("header button")
+def fill(selector,value):
+    wait("document.querySelector("+json.dumps(selector)+")!==null")
+    js(f"""var el=document.querySelector({json.dumps(selector)});el.value={json.dumps(value)};el.dispatchEvent(new Event('input',{{bubbles:true}}))""")
+fill("form input",inv)
+click("[data-email=open]")
+fill("[data-email=address]",address)
+click("[data-email=start]")
+wait("document.querySelector('[data-email=code]')!==null")
+for _ in range(40):
+    box=requests.get("http://peer:8000/test-mail").json()
+    if box: break
+    time.sleep(.1)
+assert box[-1]["email"]==address
+assert box[-1]["code"] not in js("document.body.innerText")
+fill("[data-email=code]",box[-1]["code"])
+click("[data-email=verify]")
+click("main > button")
+wait("document.body.innerText.includes('+390600002')")
+reload_page()
+wait("document.body.innerText.includes('+390600002')")
+print("PASS browser email code, assignment and authenticated reload")
 chrome.terminate()
