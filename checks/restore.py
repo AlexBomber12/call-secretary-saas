@@ -83,4 +83,16 @@ def inspect(snapshot, name, deleted, kept):
             psql(f"select count(*) from {table} where id='{deleted}'".encode()) == b"0"
         )
     assert psql(f"select count(*) from calls where id='{kept}'".encode()) == b"1"
+    assert (
+        psql(
+            b"select count(*) from utterances where body like 'marker-8 / %' or body like 'marker-103 / %'"
+        )
+        == b"0"
+    )
+    assert (
+        psql(
+            b"select count(*) from calls where summary like 'marker-8 / %' or summary like 'marker-103 / %'"
+        )
+        == b"0"
+    )
     print("PASS isolated encrypted restore", name, "tokens suppressed, gap denied")

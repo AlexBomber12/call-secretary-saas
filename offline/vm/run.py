@@ -1,7 +1,7 @@
 import os, subprocess, sys, shutil
 from pathlib import Path
 
-assert sys.argv[1:] in [["full"], ["faults"], ["quick"], ["browser"]]
+assert sys.argv[1:] in [["full"], ["faults"], ["quick"], ["browser"], ["limits"]]
 D = Path(os.environ["LAB_CACHE"]).resolve()
 for name in ["api", "voice"]:
     p = (

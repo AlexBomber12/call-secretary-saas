@@ -51,6 +51,7 @@ if [ "$FULL" = yes ]; then
  echo PASS 103 unique usage entries including 3 controls
  python3 -u /checks/browser.py
 fi
+if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
 if [ '@MODE@' = faults ];then python3 -u /checks/faults.py;fi
 if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
 echo LAB PASS

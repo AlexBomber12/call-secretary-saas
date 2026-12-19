@@ -71,6 +71,10 @@ def capture():
     return requests.get("http://peer:8000/capture").json()
 
 
+subprocess.run(
+    ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/checks/roles.sql"], check=True
+)
+print("PASS restrictive roles reused connection, missing scope and foreign writes")
 api = int(os.environ["API_PID"])
 voice = int(os.environ["VOICE_PID"])
 op = login(0)
@@ -171,6 +175,81 @@ sql("delete from slots where rate='fixture'")
 time.sleep(0.6)
 assert not monitor()["hold"]
 print("PASS last reservation race")
+# A disabled identity cannot use a previously valid session.
+sql(
+    "update accounts set disabled=true where ws=(select ws from assignments join lines on line=lines.id where did='+390600001')"
+)
+assert s.get(BASE + "me").status_code == 401
+denied(route(1))
+sql("update accounts set disabled=false where disabled")
+assert s.get(BASE + "me").ok
+assert op.get(BASE + "export").status_code == 403
+assert post(op, "export").status_code == 403
+assert holders[2].get(BASE + "calls", headers={"X-Search": "desk1"}).json() == []
+assert all("desk1" not in str(x) for x in post(holders[2], "export").json())
+assert all(
+    "marker-" not in op.get(BASE + "admin/" + p).text
+    for p in ["usage", "health", "audit", "lines"]
+)
+print("PASS disabled account, search, export, redacted admin")
+
+
+# A stalled Realtime service must end with partial outcome; never fabricate a report.
+def inject(mode):
+    requests.post("http://peer:8000/scenario/" + mode).raise_for_status()
+
+
+def wait_closed(sock):
+    sock.settimeout(8)
+    while sock.recv(8192):
+        pass
+    sock.close()
+
+
+destinations = count("bindings where revoked is null")
+inject("malicious")
+sock, meta = connect(1)
+check(lambda: count("utterances where id='%s'" % meta["id"]) == 1)
+sock.close()
+check(lambda: any("<b>attacker</b>" in x["text"] for x in capture()))
+assert all(
+    "parse_mode" not in x and x["chat_id"] == 1
+    for x in capture()
+    if "attacker" in x["text"]
+)
+assert count("bindings where revoked is null") == destinations
+assert count("lines where state='active'") == 3
+print("PASS untrusted instructions inert, no markup or change of destination")
+inject("timeout")
+sock, meta = connect(1)
+wait_closed(sock)
+check(lambda: count("calls where id='%s' and outcome='partial'" % meta["id"]) == 1)
+inject("barge")
+sock, meta = connect(1)
+sock.settimeout(2)
+raw = bytearray()
+until = time.monotonic() + 1
+while time.monotonic() < until:
+    try:
+        sock.settimeout(0.18)
+        b = sock.recv(8192)
+        if not b:
+            break
+        raw.extend(b)
+    except TimeoutError:
+        if raw:
+            break
+assert 323 <= len(raw) <= 3 * 323
+sock.close()
+check(lambda: count("slots where state='active'") == 0)
+inject("flood")
+sock, meta = connect(1)
+wait_closed(sock)
+check(lambda: count("calls where id='%s' and outcome='partial'" % meta["id"]) == 1)
+time.sleep(0.6)
+assert not monitor()["hold"]
+print("PASS upstream timeout, barge-in, bounded output overflow")
+
 # Stop API before a new call, revoke while the peer delays the summary.
 os.kill(api, signal.SIGKILL)
 call(1, n=101)
@@ -179,10 +258,13 @@ assert count("jobs where kind='summary' and state='pending'") == 1
 before = len(capture())
 ap = start("api")
 check(lambda: count("jobs where kind='summary' and state='running'") == 1)
+assert monitor()["hold"]
 assert s.delete(BASE + "telegram/link", headers=headers).ok
 bind(999)
 time.sleep(2)
 assert len(capture()) == before
+assert not monitor()["hold"]
+print("PASS local hold alert raised and cleared")
 assert s.get(BASE + "calls").json()[0]["summary"] == "marker-101 / desk1"
 call(1, n=102)
 check(lambda: len(capture()) == before + 1)
@@ -240,6 +322,12 @@ check(lambda: count("slots where state='blocked'") == 1)
 assert count("slots where state='active'") == 2
 assert count(f"slots where fence='{old}'") == 0
 assert count("calls where outcome='interrupted'") == 1
+assert (
+    sql(
+        f"update slots set state='closed' where id='{cv['id']}' and fence='{old}' and state='active' and lease>clock_timestamp()"
+    )
+    == "UPDATE 0"
+)
 denied(route(3))
 a.close()
 b.close()
@@ -283,6 +371,16 @@ print("PASS isolated suspend/resume", time.monotonic() - start_time)
 from restore import backup, inspect
 
 older = backup()
+expired = sql("select id from calls where summary like 'marker-8 / %' limit 1")
+assert expired
+sql(f"update calls set ended=now()-interval '31 days' where id='{expired}'")
+ap.kill()
+ap.wait()
+ap = start("api")
+check(lambda: count(f"calls where id='{expired}'") == 0)
+assert count(f"utterances where id='{expired}'") == 0
+assert count(f"jobs where id='{expired}'") == 0
+print("PASS retention removed content and dependent jobs")
 deleted = holders[2].get(BASE + "calls").json()[0]["id"]
 kept = s.get(BASE + "calls").json()[0]["id"]
 assert holders[2].delete(BASE + "calls/" + deleted, headers=headers).ok
@@ -300,6 +398,14 @@ assert replacement.get(BASE + "calls").json() == []
 assert replacement.get(BASE + "line").json()["state"] == "pending"
 assert not replacement.get(BASE + "line").json()["linked"]
 print("PASS quarantine and clean manual reassignment")
+bad_event = route(2, event=True)
+send(bad_event)
+send(bad_event)
+assert count("events where id='%s'" % bad_event["id"]) == 1
+send(route(2, event=True, id=deleted))
+assert count("events where id='%s'" % deleted) == 0
+assert replacement.get(BASE + "calls").json() == []
+print("PASS late gateway event replay deduplicated across reassignment")
 # Missing digits, lockout, expiry, fresh replacement, replay under the new owner.
 prior = count("calls")
 
@@ -341,6 +447,28 @@ print("PASS pending missing, lockout, expiry, replacement, replay")
 fresh = post(replacement, "line/challenges").json()["code"]
 enter(fresh)
 assert post(replacement, "line/confirm", forwarded=True).ok
+# Actual disconnect of the voice worker mid-stream. No claim of successful playback.
+with cf.ThreadPoolExecutor(1) as pool:
+    task = pool.submit(call, 2)
+    check(lambda: count("slots where state='active'") == 1)
+    time.sleep(0.5)
+    os.kill(voice, signal.SIGKILL)
+    assert task.result() is None
+dead = sql("select id from slots where state='active'")
+assert dead
+sql("update slots set lease=now()-interval '1 second' where id='%s'" % dead)
+voice = start("voice").pid
+check(lambda: count("slots where id='%s' and state='blocked'" % dead) == 1)
+assert count("calls where id='%s' and outcome='interrupted'" % dead) == 1
+# Exact process death and no external peers in this VM, allow the test line to resume. Hold remains.
+assert (
+    sql(
+        "update slots set state='closed' where id='%s' and state='blocked' and hold>0"
+        % dead
+    )
+    == "UPDATE 1"
+)
+print("PASS voice killed mid-stream, no playback observed, interrupted result")
 frozen, fm = connect(2)
 time.sleep(0.4)
 os.kill(voice, signal.SIGSTOP)
@@ -379,5 +507,16 @@ denied(route(1))
 ap.kill()
 ap.wait()
 os.kill(voice, signal.SIGKILL)
+before_bridge = call(2)
+assert before_bridge and before_bridge < 3
+print("PASS voice absent local playback", before_bridge)
 inspect(older, "old_copy", deleted, kept)
 inspect(backup(), "new_copy", deleted, kept)
+restarted = start("voice")
+time.sleep(0.6)
+assert restarted.poll() is None
+subprocess.run(["su", "postgres", "-c", "pg_ctl -D /data/pg -m fast stop"], check=True)
+latency = call(1)
+assert latency and latency < 3 and connections() == 0
+restarted.kill()
+print("PASS DB offline rejection, no AI and local playback", latency)

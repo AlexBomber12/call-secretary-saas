@@ -81,7 +81,21 @@ try:
         "asterisk",
     )
     if sys.argv[1] == "site":
-        input("https://localhost:8443 · Enter to destroy this disposable lab")
+        print("https://localhost:8443 · synthetic identities only")
+        while True:
+            action = input("verify or call or quit > ").strip()
+            if action == "quit":
+                break
+            if action in ("verify", "call"):
+                run(
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "acceptance",
+                    "python3",
+                    "/checks/manual.py",
+                    action,
+                )
     else:
         run("run", "--rm", "--no-deps", "acceptance")
 finally:
