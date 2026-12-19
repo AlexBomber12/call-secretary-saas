@@ -136,7 +136,7 @@
     provider = $state("openai"),
     reference = $state(""),
     amount = $state(0);
-  let charge = $derived(charges.find((c) => c.id === chargeId) ?? charges[0]);
+  let charge = $derived(charges.find((c) => c.id === chargeId));
   const costLabels = {
     ru: [
       "Расходы",
@@ -189,13 +189,18 @@
   };
   let bill = $derived(costLabels[locale]);
   let invoice = $derived({
-    id: charge?.id,
+    id: chargeId,
     provider,
     reference,
     amount,
     currency: "EUR",
   });
   let billPreview = $state<{ request: S["Invoice"]; plan: S["InvoicePlan"] }>();
+  function clearInvoice() {
+    reference = "";
+    amount = 0;
+    billPreview = undefined;
+  }
   function reviewInvoice() {
     const request = { ...invoice };
     run(async () => {
@@ -209,7 +214,9 @@
     if (
       !billPreview ||
       JSON.stringify(invoice) !== JSON.stringify(billPreview.request) ||
-      !confirm(t[50])
+      !confirm(
+        [t[50], chargeId, provider, reference, amount + " µEUR"].join("\n"),
+      )
     )
       return;
     const body = { ...billPreview.request, proof: billPreview.plan.proof };
@@ -476,6 +483,10 @@
       lines = await api("admin/lines");
       health = await api("admin/health");
       charges = await api("admin/charges");
+      if (!charges.some((c) => c.id === chargeId)) {
+        clearInvoice();
+        chargeId = charges[0]?.id ?? "";
+      }
       usage = await api("admin/usage");
       audit = await api("admin/audit");
     }
@@ -1029,7 +1040,10 @@
         {#if charge}
           <article data-charge={charge.invoiced}>
             <label
-              >{bill[5]}<select bind:value={chargeId}
+              >{bill[5]}<select
+                data-bill-call
+                onchange={clearInvoice}
+                bind:value={chargeId}
                 >{#each charges as c}<option value={c.id}
                     >{date(c.started)} · {c.id.slice(0, 8)}</option
                   >{/each}</select
@@ -1038,7 +1052,10 @@
             <p style="overflow-wrap:anywhere">{charge.id} · {charge.rate}</p>
             {@render expenses(charge)}
             <label
-              >{bill[6]}<select bind:value={provider}
+              >{bill[6]}<select
+                data-bill-provider
+                onchange={clearInvoice}
+                bind:value={provider}
                 ><option value="openai">OpenAI</option><option value="carrier"
                   >{bill[7]}</option
                 ></select

@@ -498,6 +498,16 @@ async fn route(
                     .bind(w)
                     .fetch_one(&mut *tx)
                     .await?;
+                if verb == "POST"
+                    && !sqlx::query_scalar::<_, bool>(
+                        "select exists(select from assignments where ws=$1 and ended is null)",
+                    )
+                    .bind(w)
+                    .fetch_one(&mut *tx)
+                    .await?
+                {
+                    bail!("403")
+                }
                 let removed = exec!("delete from ai_grants where ws=$1", w);
                 if removed > 0 {
                     privacy::record("ai_revoke", w).await?;

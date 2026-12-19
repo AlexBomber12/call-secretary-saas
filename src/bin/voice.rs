@@ -137,7 +137,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     };
     if row.get::<&str, _>("state") == "active" {
         let (hold, rate) = profiles::reservation(&mut t).await?;
-        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets").bind(w).bind(hold).fetch_one(&mut *t).await?;
+        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets where started>=date_trunc('month',now(),'UTC') or state in ('active','blocked')").bind(w).bind(hold).fetch_one(&mut *t).await?;
         ensure!(ok);
         c.f = Some(
             sqlx::query_scalar(
