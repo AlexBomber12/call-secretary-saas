@@ -1,5 +1,6 @@
 """Synthetic client, no Internet and no bearer output."""
 
+import subprocess
 import os, requests, secrets, hashlib, base64, urllib.parse as u
 from journey import BASE, ORIGIN, login, post
 
@@ -125,6 +126,8 @@ def renew(token):
     return exchange(grant_type="refresh_token", refresh_token=token["refresh_token"])
 
 
+subprocess.run(["psql","-Xq","-v","ON_ERROR_STOP=1","-c","update ai_grants set access_until=now()-interval '1 second'"],check=True)
+assert messages(t["access_token"]).status_code == 401
 new = renew(t).json()
 assert messages(t["access_token"]).status_code == 401
 assert messages(new["access_token"]).ok

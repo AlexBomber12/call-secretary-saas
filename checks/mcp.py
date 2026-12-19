@@ -189,6 +189,7 @@ subprocess.run(
 rpc(tb, "tools/list", status=401)
 tb = grant(b)
 assert post(b, "line/disconnect").ok
+assert post(b, "mcp", consent=True).status_code == 403
 rpc(tb, "tools/list", status=401)
 assert (
     subprocess.check_output(

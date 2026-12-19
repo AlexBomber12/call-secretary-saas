@@ -103,3 +103,17 @@ for _ in range(60):
     time.sleep(.1)
 assert sql("select count(*) from jobs where state='sent'")=="4"
 print("PASS paused admission and deferred summary and notification without consuming attempts")
+
+# A confirmed charge can exhaust a member's budget even when estimates alone fit.
+recent=op.get(BASE+"admin/charges").json()[0]
+bill=dict(id=recent["id"],provider="openai",amount=200000,reference="lab-budget-001",currency="EUR")
+plan=post(op,"admin/charges/preview",**bill).json()
+assert post(op,"admin/charges",**bill,proof=plan["proof"]).ok
+try:
+    send(dict(id=str(uuid.uuid4()),time=int(time.time()*1000),ingress="line1",did="+390600001"))
+except (ValueError,OSError):
+    pass
+else:
+    raise AssertionError("admitted above daily invoice limit")
+assert sql("select count(*) from slots")=="4"
+print("PASS confirmed invoice overage prevented a new reservation")
