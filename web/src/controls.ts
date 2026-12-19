@@ -1,5 +1,15 @@
 export const controls = {
   ru: {
+    rotate: "Заменить запасной ключ",
+    replace:
+      "Заменить содержимое запасного слота? Текущий ключ останется в работе. Для переключения проверьте и сохраните профиль.",
+    generation: "Версия ключа",
+    states: {
+      ready: "В хранилище",
+      pending: "Идёт замена",
+      failed: "Ошибка загрузки",
+      empty: "Пусто",
+    },
     pause: "Приостановить новые операции. Уже начатые могут завершиться.",
     title: "Настройки провайдеров",
     target: "Сервис или линия",
@@ -29,6 +39,16 @@ export const controls = {
     previous: "Сейчас",
   },
   it: {
+    rotate: "Sostituisci chiave di riserva",
+    replace:
+      "Sostituire la chiave di riserva? La chiave attiva resta in uso. Verifica e salva il profilo per cambiarla.",
+    generation: "Versione chiave",
+    states: {
+      ready: "In archivio",
+      pending: "In corso",
+      failed: "Errore",
+      empty: "Vuota",
+    },
     pause: "Sospendi nuove operazioni. Quelle in corso possono terminare.",
     title: "Impostazioni dei fornitori",
     target: "Servizio o linea",
@@ -58,6 +78,16 @@ export const controls = {
     previous: "Attuale",
   },
   en: {
+    rotate: "Replace standby key",
+    replace:
+      "Replace the standby key? The current key will remain in use. Review and save the profile to switch.",
+    generation: "Key revision",
+    states: {
+      ready: "Stored",
+      pending: "Replacing",
+      failed: "Import failed",
+      empty: "Empty",
+    },
     pause: "Pause new operations. Work already started may finish.",
     title: "Provider settings",
     target: "Service or line",

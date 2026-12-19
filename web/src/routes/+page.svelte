@@ -123,6 +123,29 @@
   let preview = $state<S["Preview"]>();
   let snapshot = $state("");
   let current = $derived(configs.find((c) => c.target === draft.target));
+  let vault = $state<S["Slot"][]>([]);
+  let selected = $derived(
+    vault.find((s) => s.target === draft.target && s.slot === draft.slot),
+  );
+  function rotate() {
+    if (!selected || !confirm(ui.replace)) return;
+    const { target, slot, generation } = selected;
+    const version = draft.version;
+    preview = undefined;
+    saved = false;
+    run(async () => {
+      await api("admin/vault", "POST", { target, slot, generation, version });
+      for (let i = 0; i < 12; i++) {
+        vault = await api("admin/vault");
+        if (
+          vault.find((s) => s.target === target && s.slot === slot)?.state !==
+          "pending"
+        )
+          break;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    });
+  }
   function editProfile(target: string) {
     saved = false;
     preview = undefined;
@@ -262,6 +285,7 @@
       invites = await api("admin/invitations");
       integrations = await api("admin/integrations");
       configs = await api("admin/config");
+      vault = await api("admin/vault");
       editProfile(draft.target);
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
@@ -865,6 +889,25 @@
                   ><option>A</option><option>B</option></select
                 ></label
               >
+              {#if selected}
+                <div class="setting">
+                  <strong
+                    data-config="generation"
+                    data-generation={selected.generation}
+                    >{ui.generation} · {selected.generation} · {ui.states[
+                      selected.state as keyof typeof ui.states
+                    ] ?? labels.unknown}</strong
+                  >
+                  {#if (current?.slot ?? "A") !== selected.slot}
+                    <button
+                      class="light"
+                      data-config="rotate"
+                      disabled={selected.state === "pending"}
+                      onclick={rotate}>{ui.rotate}</button
+                    >
+                  {/if}
+                </div>
+              {/if}
               {#if ["responses", "telegram", "realtime"].includes(draft.target)}
                 <label
                   ><input
@@ -907,8 +950,11 @@
                 </div>
               {/if}
             {/if}
-            <button data-config="preview" class="light" onclick={reviewProfile}
-              >{ui.preview}</button
+            <button
+              data-config="preview"
+              disabled={!!selected && selected.state !== "ready"}
+              class="light"
+              onclick={reviewProfile}>{ui.preview}</button
             >
             {#if preview && snapshot === JSON.stringify(draft)}
               <h3>
