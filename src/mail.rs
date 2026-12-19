@@ -3,6 +3,48 @@ use hmac::Mac;
 use rand::Rng;
 const ISS: &str = "urn:family:email";
 
+// The release and enrollment interlocks are independent of this transport.
+async fn deliver(email: &str, code: &str) -> Result<()> {
+    let (url, from, key) = if sandbox() {
+        (
+            "http://peer:8000/test-mail",
+            "secretary@example.invalid".to_owned(),
+            "local-test-mail".to_owned(),
+        )
+    } else {
+        (
+            "https://api.postmarkapp.com/email",
+            std::env::var("MAIL_FROM")?,
+            tokio::fs::read_to_string("/run/secrets/mail-token").await?,
+        )
+    };
+    for address in [email, from.as_str()] {
+        let Some((local, domain)) = address.split_once('@') else {
+            bail!("mailbox")
+        };
+        anyhow::ensure!(
+            !local.is_empty()
+                && local.len() <= 64
+                && local
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
+                && domain.contains('.')
+                && domain
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
+        );
+    }
+    anyhow::ensure!(!key.trim().is_empty());
+    let receipt=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build()?
+     .post(url).header("Accept","application/json").header("X-Postmark-Server-Token",key.trim())
+     .json(&json!({"From":from,"To":email,"Subject":"Call Secretary · Login","TextBody":format!("Call Secretary login code: {code}. Valid for 5 minutes. Never share this code."),"TrackOpens":false,"TrackLinks":"None","MessageStream":"outbound"}))
+     .send().await?.error_for_status()?.json::<V>().await?;
+    anyhow::ensure!(
+        receipt["ErrorCode"] == 0 && receipt["MessageID"].as_str().is_some_and(|s| !s.is_empty())
+    );
+    Ok(())
+}
+
 pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     let email = field(v, "email")?.trim().to_ascii_lowercase();
     let key = token();
@@ -31,19 +73,9 @@ pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     t.commit().await?;
     if inserted {
         tokio::spawn(async move {
-            let Ok(client) = reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(3))
-                .build()
-            else {
-                return;
-            };
-            let _ = client
-                .post("http://peer:8000/test-mail")
-                .json(&json!({"email":email,"code":code}))
-                .send()
-                .await;
+            if deliver(&email, &code).await.is_err() {
+                eprintln!("mail_unconfirmed");
+            }
         });
     }
     let mut r = reply(json!({"ok":true}));

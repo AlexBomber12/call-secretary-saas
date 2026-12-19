@@ -314,10 +314,17 @@ mailbox = []
 @routes.post("/test-mail")
 async def receive_code(request):
     msg = await request.json()
-    assert msg["email"].endswith("@example.invalid")
-    mailbox.append(msg)
+    import re
+    assert request.headers["X-Postmark-Server-Token"] == "local-test-mail"
+    assert request.headers["Accept"] == "application/json"
+    assert msg["From"] == "secretary@example.invalid"
+    assert msg["To"].endswith("@example.invalid")
+    assert msg["MessageStream"] == "outbound" and msg["Subject"]
+    assert msg["TrackOpens"] is False and msg["TrackLinks"] == "None"
+    code, = re.findall(r"\b[0-9]{6}\b", msg["TextBody"])
+    mailbox.append({"email": msg["To"], "code": code, "contract": "postmark-email"})
     del mailbox[:-32]
-    return web.json_response({"ok": True})
+    return web.json_response({"ErrorCode": 0, "MessageID": secrets.token_urlsafe()})
 
 @routes.get("/test-mail")
 async def mail_fixture(request):
