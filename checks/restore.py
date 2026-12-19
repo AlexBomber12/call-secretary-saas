@@ -70,6 +70,7 @@ def inspect(snapshot, name, deleted, kept):
         b"1" if name == "old_copy" else b"0"
     )
     psql(b"""begin; update accounts set disabled=true; truncate sessions,flows,mail_codes,vault_values,invites,challenges,link_index,ai_grants,ai_subscriptions,ai_events;
+ delete from sip_changes where outcome in ('pending','blocked');
  update vault_slots set state='failed';
  update bindings set revoked=now(),link=null,confirmed=false;
  update lines set state='quarantine' where state!='retired';
@@ -134,6 +135,7 @@ def inspect(snapshot, name, deleted, kept):
         "flows",
         "mail_codes",
         "vault_values",
+        "sip_changes where outcome in ('pending','blocked')",
         "vault_slots where state!='failed'",
         "jobs where state!='blocked'",
         "lines where state='active'",

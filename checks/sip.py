@@ -3,6 +3,12 @@ import os, subprocess, time, requests, concurrent.futures
 from journey import login, post, BASE
 assert os.environ["VM_ONLY"]=="ramfs" and os.listdir("/sys/class/net")==["lo"]
 op,other=login(0),login(0)
+import hmac,json
+def raw_control(cmd=None):
+    v=dict(nonce="lab",at=int(time.time()))
+    if cmd:v["command"]=cmd
+    raw=json.dumps(v).encode()
+    return requests.post("http://asterisk:9094/control",data=raw,headers={"X-Proof":hmac.digest(os.environ["PBX_KEY"].encode(),raw,"sha256").hex()},timeout=16).json()
 def cli(cmd):
     return subprocess.check_output(["asterisk","-rx",cmd],text=True,timeout=4)
 def registrations():
@@ -52,7 +58,7 @@ assert "cs-line1-v2" in registrations() and "Registered" in registrations()
 assert "desk1" in open("/tmp/registrar-confirmed").read()
 assert "password" not in op.get(BASE+"admin/sip").text
 print("PASS competing applies, PJSIP registration and independent synthetic registrar receipt")
-execute_second=True
+
 save(2,0)
 assert execute(2)["active"]==1
 save(1,2,5071)
@@ -69,3 +75,42 @@ assert "cs-line2-" not in registrations()
 assert "cs-line1-v2" in registrations()
 assert "line3" in cli("pjsip show endpoints")
 print("PASS explicit rollback to prior registration and baseline on separate lines")
+
+def sql(q):
+    return subprocess.check_output(["psql","-XAt","-v","ON_ERROR_STOP=1","-c",q],text=True).strip()
+# Replay a committed gateway receipt after loss of the acknowledgement at the API.
+command=json.loads(sql("select command from sip_changes where line='"+lines[2]+"' order by epoch desc limit 1"))
+receipt=open("/tmp/registrar-confirmed").read()
+assert raw_control(command)["outcome"]=="reverted"
+assert open("/tmp/registrar-confirmed").read()==receipt
+assert raw_control(dict(command,id="stale"))["outcome"]=="blocked"
+print("PASS duplicate gateway command returned stored receipt and older epoch was fenced")
+
+from caller import call
+inv=post(op,"admin/invitations",email="u1@example.invalid").json()["invite"]
+user=login(1,inv)
+assert post(user,"enrollment/claim").ok
+for c in user.cookies:c.secure=False
+for forwarded in (False,True):
+    call(1,code=post(user,"line/challenges").json()["code"])
+    assert post(user,"line/confirm",forwarded=forwarded).ok
+assert user.get(BASE+"admin/sip").status_code==403
+assert post(user,"admin/sip/preview").status_code==403
+s=status(1)
+assert post(op,"admin/sip/preview",line=lines[1],epoch=s["epoch"],version=s["draft"],action="rollback").status_code==409
+move=plan(2)
+with concurrent.futures.ThreadPoolExecutor(1) as pool:
+    underway=pool.submit(call,1,None,42)
+    for _ in range(80):
+        if requests.get("http://peer:8000/connections").json()==1:break
+        time.sleep(.025)
+    else:raise AssertionError("no concurrent media")
+    assert post(op,"admin/sip",**move).ok
+    for _ in range(80):
+        if "cs-line2-v1" in registrations():break
+        time.sleep(.025)
+    else:raise AssertionError("missing live reload")
+    assert not underway.done()
+    underway.result()
+assert finish(2,"applied")["active"]==1
+print("PASS member denied, active route protected and sibling RTP marker survived reload")

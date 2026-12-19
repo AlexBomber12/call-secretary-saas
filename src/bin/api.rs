@@ -19,6 +19,8 @@ mod mail;
 mod personal;
 #[path = "../privacy.rs"]
 mod privacy;
+#[path = "../sip.rs"]
+mod sip;
 #[path = "../worker.rs"]
 mod worker;
 #[tokio::main]
@@ -27,6 +29,9 @@ async fn main() -> Result<()> {
     checkpoint::init(&p).await?;
     vault::start(&p, false).await?;
     tokio::spawn(worker::run(p.clone()));
+    if sandbox() {
+        tokio::spawn(sip::worker(p.clone()));
+    }
     if sandbox() && std::env::var_os("MCP_FIXTURE_KEY").is_some() {
         tokio::spawn(personal::deliver(p.clone()));
     }
@@ -261,7 +266,7 @@ async fn route(
         if !admin {
             bail!("403")
         }
-        if verb != "GET" && path != "admin/config/preview" {
+        if verb != "GET" && !matches!(path, "admin/config/preview" | "admin/sip/preview") {
             let key = header("idempotency-key");
             if key.len() < 16
                 || exec!(
@@ -274,12 +279,20 @@ async fn route(
             }
             if path != "admin/config"
                 && path != "admin/vault"
+                && path != "admin/sip"
                 && !matches!(parts.as_slice(), ["admin", "members", _, "access"])
             {
                 exec!("insert into audit(actor,action) values($1,$2)", uid, path);
             }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "sip"]) if sandbox() => out = sip::list(&mut tx).await?,
+            ("POST", ["admin", "sip", "preview"]) | ("POST", ["admin", "sip"]) if sandbox() => {
+                out = sip::plan(&mut tx, uid, &v, path == "admin/sip").await?
+            }
+            ("POST", ["admin", "sip", "reconcile"]) if sandbox() => {
+                sip::reconcile(&mut tx, &v).await?
+            }
             ("GET", ["admin", "vault"]) => {
                 out = val!(
                     "select coalesce(jsonb_agg(to_jsonb(s) order by target,slot),'[]') from vault_slots s"
@@ -385,7 +398,7 @@ async fn route(
                 }
                 field(&v, "reason")?;
                 if exec!(
-                    "update lines set state=$2 where id=$1 and ver=$3 and ((state='active' and $2='suspended') or (state='suspended' and $2='active') or (state='quarantine' and ($2='retired' or ($2='available' and $4))))",
+                    "update lines set state=$2 where id=$1 and ver=$3 and not exists(select from sip_changes where line=$1 and outcome in ('pending','blocked')) and ((state='active' and $2='suspended') or (state='suspended' and $2='active') or (state='quarantine' and ($2='retired' or ($2='available' and $4))))",
                     uuid(id)?,
                     next,
                     v["ver"].as_i64().unwrap_or(-1),

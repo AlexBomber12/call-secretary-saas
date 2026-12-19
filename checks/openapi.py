@@ -10,6 +10,11 @@ Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
 Invitation id:u email expires
 Integration provider mode
+SipStatus line:u did ingress state ver:i epoch:i active:i previous:j draft:i outcome healthy:b registered:b
+SipRequest line:u epoch:i version:i action
+SipApply line:u epoch:i version:i action proof
+SipRetry line:u epoch:i
+SipPlan before:i after:i epoch:i config proof
 Slot target slot generation:i state
 Rotation target slot version:i generation:i
 Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
@@ -48,6 +53,7 @@ Audit id:u action created""".splitlines():
                 "i": "integer",
                 "b": "boolean",
                 "n": ["string", "null"],
+                "j": ["integer", "null"],
                 "a": ["array", "null"],
             }.get(t, "string")
         )
@@ -99,6 +105,10 @@ get admin/members Member[]
 post admin/members/{id}/access Status Access
 get admin/integrations Integration[]
 get admin/config Profile[]
+get admin/sip SipStatus[]
+post admin/sip/preview SipPlan SipRequest
+post admin/sip SipPlan SipApply
+post admin/sip/reconcile Status SipRetry
 get admin/vault Slot[]
 post admin/vault Status Rotation
 post admin/config/preview Preview Profile
@@ -129,7 +139,7 @@ get admin/audit Audit[]""".splitlines():
         param("id", "path")
     if m != "get":
         param("X-CSRF")
-    if path.startswith("admin") and path != "admin/config/preview" and m != "get":
+    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview") and m != "get":
         param("Idempotency-Key")
     if path in ["calls", "export"]:
         param("X-Search", required=False)
@@ -179,7 +189,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.3.0"),
+            info=dict(title="Family Secretary", version="1.4.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

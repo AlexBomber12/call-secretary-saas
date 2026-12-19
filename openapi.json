@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "servers": [
     {
@@ -1189,6 +1189,188 @@
         }
       }
     },
+    "/admin/sip": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SipStatus"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SipPlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SipApply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/admin/sip/preview": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SipPlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SipRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/admin/sip/reconcile": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SipRetry"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/admin/vault": {
       "get": {
         "parameters": [],
@@ -1959,6 +2141,160 @@
         "required": [
           "provider",
           "mode"
+        ]
+      },
+      "SipStatus": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "did": {
+            "type": "string"
+          },
+          "ingress": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "ver": {
+            "type": "integer"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "integer"
+          },
+          "previous": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "draft": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "registered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "did",
+          "ingress",
+          "state",
+          "ver",
+          "epoch",
+          "active",
+          "previous",
+          "draft",
+          "outcome",
+          "healthy",
+          "registered"
+        ]
+      },
+      "SipRequest": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "epoch",
+          "version",
+          "action"
+        ]
+      },
+      "SipApply": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "epoch",
+          "version",
+          "action",
+          "proof"
+        ]
+      },
+      "SipRetry": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "epoch": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line",
+          "epoch"
+        ]
+      },
+      "SipPlan": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "integer"
+          },
+          "epoch": {
+            "type": "integer"
+          },
+          "config": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "epoch",
+          "config",
+          "proof"
         ]
       },
       "Slot": {
