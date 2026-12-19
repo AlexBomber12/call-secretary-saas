@@ -13,5 +13,13 @@ with open('/gateway/fallback.sln','wb') as f:
  for i in range(len(samples)*8000//w.getframerate()):f.write(struct.pack('<h',samples[i*w.getframerate()//8000]))
 PY
 (while sleep 10; do python3 /gateway/control.py replay; done) &
+if [ "${PBX_MODE:-}" = synthetic ]; then
+  export SIP_FIXTURE="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  python3 /gateway/manage.py prepare
+  echo '#include "family-managed.conf"' >> /etc/asterisk/pjsip.conf
+  python3 /offline/registrar.py &
+  python3 /gateway/manage.py serve &
+  unset SIP_FIXTURE PBX_KEY
+fi
 exec asterisk -f -q
 

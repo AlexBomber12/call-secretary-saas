@@ -34,13 +34,14 @@ export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
 python3 /offline/peer.py >/tmp/peer 2>&1 &
+pbx_key=$(openssl rand -hex 32)
 api_root=$(openssl rand -hex 32)
 voice_root=$(openssl rand -hex 32)
-LAB_VAULT_KEY=$api_root DATABASE_URL=postgres://cs_api@postgres/family_test api >/tmp/api 2>&1 &
+PBX_KEY=$pbx_key LAB_VAULT_KEY=$api_root DATABASE_URL=postgres://cs_api@postgres/family_test api >/tmp/api 2>&1 &
 export API_PID=$!
 LAB_VAULT_KEY=$voice_root DATABASE_URL=postgres://cs_voice@postgres/family_test voice >/tmp/voice 2>&1 &
 export VOICE_PID=$! VM_ONLY=ramfs
-sh /gateway/start.sh >/tmp/ast 2>&1 &
+PBX_KEY=$pbx_key PBX_MODE=synthetic sh /gateway/start.sh >/tmp/ast 2>&1 &
 sleep 3
 asterisk -rx 'pjsip show endpoints' 2>/dev/null | grep -q line3
 sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -timeout_error >/tmp/sip 2>&1 || { tail -8 /tmp/sip; exit 1; }
@@ -48,7 +49,7 @@ echo PASS SIPp denied conflicting destination
 export FULL=no
 if [ '@MODE@' = full ];then export FULL=yes; fi
 if [ '@MODE@' = sip ]; then
- python3 -u /checks/sip.py
+ PBX_KEY=$pbx_key python3 -u /checks/sip.py
 elif [ '@MODE@' = identity ]; then
  python3 -u /checks/mail_flow.py
  python3 -u /checks/vault_flow.py
@@ -67,7 +68,7 @@ if [ "$FULL" = yes ]; then
 fi
 if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
 if [ '@MODE@' = mcp ];then python3 -u /checks/mcp.py; python3 -u /checks/control.py;fi
-if [ '@MODE@' = faults ];then API_ROOT=$api_root VOICE_ROOT=$voice_root python3 -u /checks/faults.py;fi
+if [ '@MODE@' = faults ];then PBX_KEY=$pbx_key API_ROOT=$api_root VOICE_ROOT=$voice_root python3 -u /checks/faults.py;fi
 if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
 echo LAB PASS
 )

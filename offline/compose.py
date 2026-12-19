@@ -28,7 +28,7 @@ env.update(
             "CHECKPOINT_PASSWORD",
             "API_PASSWORD",
             "VOICE_PASSWORD",
-            "CONTROL_KEY",
+            "CONTROL_KEY","PBX_KEY",
             "API_ROOT", "VOICE_ROOT",
             "BOT_WEBHOOK",
             "MCP_FIXTURE_KEY",
@@ -149,7 +149,7 @@ for name, s in spec["services"].items():
     )
     assert all(
         v["type"] == "volume"
-        and v["source"] in ("family", "spool", "ledger", "receipts")
+        and v["source"] in ("family", "spool", "sipstate", "ledger", "receipts")
         for v in s.get("volumes", [])
     )
     assert not s.get("ports")

@@ -25,6 +25,7 @@ COPY offline/peer.py /offline/
 FROM alpine:3.24 AS pbx
 RUN apk add --no-cache asterisk=22.9.0-r0 espeak-ng python3
 COPY gateway /gateway
+COPY offline/registrar.py /offline/
 CMD ["sh","/gateway/start.sh"]
 
 FROM alpine:3.24 AS test
