@@ -22,6 +22,8 @@ env.update(
         k: secrets.token_hex(32)
         for k in [
             "PG_ADMIN",
+            "CHECKPOINT_ADMIN",
+            "CHECKPOINT_PASSWORD",
             "API_PASSWORD",
             "VOICE_PASSWORD",
             "CONTROL_KEY",
@@ -56,14 +58,14 @@ def run(*args, read=False):
 
 assert sys.argv[1:] in [["test"], ["site"]]
 spec = json.loads(run("config", "--format", "json", read=True))
-assert spec["networks"]["default"]["internal"]
+assert all(n["internal"] for n in spec["networks"].values())
 for name, s in spec["services"].items():
     assert (
         not s.get("privileged")
         and s.get("network_mode", "service:asterisk") == "service:asterisk"
     )
     assert all(
-        v["type"] == "volume" and v["source"] in ("family", "spool", "ledger")
+        v["type"] == "volume" and v["source"] in ("family", "spool", "ledger", "receipts")
         for v in s.get("volumes", [])
     )
     assert all(p["host_ip"] == "127.0.0.1" for p in s.get("ports", []))

@@ -14,6 +14,10 @@ COPY migrations/*.sql /docker-entrypoint-initdb.d/
 COPY offline/seed.sql /docker-entrypoint-initdb.d/900_seed.sql
 COPY offline/roles.sh /docker-entrypoint-initdb.d/999_roles.sh
 
+FROM postgres:17.12-alpine AS witness
+COPY offline/checkpoint.sql /docker-entrypoint-initdb.d/001-witness.sql
+COPY offline/checkpoint.sh /docker-entrypoint-initdb.d/002-writer.sh
+
 FROM alpine:3.24 AS peer
 RUN apk add --no-cache python3 py3-aiohttp py3-jwt py3-cryptography
 COPY offline/peer.py /offline/

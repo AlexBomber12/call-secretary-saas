@@ -11,6 +11,8 @@ use serde_json::{Value as V, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
+#[path = "../checkpoint.rs"]
+mod checkpoint;
 #[path = "../privacy.rs"]
 mod privacy;
 #[path = "../worker.rs"]
@@ -18,6 +20,7 @@ mod worker;
 #[tokio::main]
 async fn main() -> Result<()> {
     let p = pool().await?;
+    checkpoint::init(&p).await?;
     tokio::spawn(worker::run(p.clone()));
     let maintenance = p.clone();
     tokio::spawn(async move {

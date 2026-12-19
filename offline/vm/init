@@ -22,6 +22,13 @@ postgres --version
 chown postgres /data /run/postgresql
 su postgres -c 'initdb -D /data/pg -A trust --no-locale -E UTF8 >/dev/null && pg_ctl -D /data/pg -l /data/log -o "-c log_min_error_statement=panic -c log_statement=none" start'
 export PGUSER=postgres
+mkdir /checkpoint
+mount -t tmpfs -o size=256m tmpfs /checkpoint
+chown postgres /checkpoint
+su postgres -c 'initdb -D /checkpoint/pg -A trust --no-locale -E UTF8 >/dev/null && pg_ctl -D /checkpoint/pg -l /checkpoint/log -o "-p 5433 -c log_min_error_statement=panic" start'
+createdb -p 5433 checkpoint_test
+psql -p 5433 -d checkpoint_test -Xq -1 -v ON_ERROR_STOP=1 -f /offline/checkpoint.sql
+export CHECKPOINT_URL=postgres://cs_checkpoint@127.0.0.1:5433/checkpoint_test
 createdb family_test
 export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done

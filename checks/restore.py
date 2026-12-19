@@ -18,8 +18,11 @@ def backup():
     return key, iv, encrypted
 
 
-def plan(data, watermark):
-    if not data or len(data) != watermark:
+def plan(data, watermark, checkpoint):
+    actual = (
+        base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
+    )
+    if not data or len(data) != watermark or checkpoint != (len(data), actual):
         raise ValueError("incomplete")
     result = []
     size = 0
@@ -58,13 +61,23 @@ def inspect(snapshot, name, deleted, kept):
  update slots set state='blocked' where state='active';commit;""")
     data = Path("/ledger/events").read_bytes()
     mark = int(Path("/ledger/watermark").read_text())
-    try:
-        plan(data[:-1], mark)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("gap allowed")
-    ids = plan(data, mark)
+    from checkpoint import latest
+
+    observed = latest()
+    previous = b"".join(data.splitlines(keepends=True)[:-1])
+    for damaged, local in [
+        (data[:-1], mark),
+        (previous, len(previous)),
+        (data, mark - 1),
+    ]:
+        try:
+            plan(damaged, local, observed)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("rollback allowed")
+    ids = plan(data, mark, observed)
+    assert latest() == observed
     assert deleted in ids
     for cid in ids:
         psql(f"delete from calls where id='{cid}'".encode())

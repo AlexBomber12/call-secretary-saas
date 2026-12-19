@@ -75,6 +75,9 @@ subprocess.run(
     ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/checks/roles.sql"], check=True
 )
 print("PASS restrictive roles reused connection, missing scope and foreign writes")
+from checkpoint import verify_privileges
+
+verify_privileges()
 api = int(os.environ["API_PID"])
 voice = int(os.environ["VOICE_PID"])
 op = login(0)
@@ -510,12 +513,34 @@ os.kill(voice, signal.SIGKILL)
 before_bridge = call(2)
 assert before_bridge and before_bridge < 3
 print("PASS voice absent local playback", before_bridge)
+# Roll the local ledger AND its old size marker back together in this disposable VM.
+events, mark = Path("/ledger/events"), Path("/ledger/watermark")
+complete = events.read_bytes()
+previous = b"".join(complete.splitlines(keepends=True)[:-1])
+try:
+    events.write_bytes(previous)
+    mark.write_text(str(len(previous)))
+    stale = start("api")
+    assert stale.wait(timeout=6) != 0
+finally:
+    events.write_bytes(complete)
+    mark.write_text(str(len(complete)))
+repaired = start("api")
+time.sleep(0.7)
+assert repaired.poll() is None
+repaired.kill()
+repaired.wait()
+print("PASS API refused joint rollback and resumed with complete witnessed prefix")
 inspect(older, "old_copy", deleted, kept)
 inspect(backup(), "new_copy", deleted, kept)
 restarted = start("voice")
 time.sleep(0.6)
 assert restarted.poll() is None
 subprocess.run(["su", "postgres", "-c", "pg_ctl -D /data/pg -m fast stop"], check=True)
+from checkpoint import latest
+
+assert latest()[0] == len(complete)
+print("PASS checkpoint survives primary shutdown")
 latency = call(1)
 assert latency and latency < 3 and connections() == 0
 restarted.kill()

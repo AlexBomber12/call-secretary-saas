@@ -16,6 +16,18 @@ services:
       interval: 2s
       retries: 20
     volumes: [family:/var/lib/postgresql/data]
+  witness:
+    build: {context: ., target: witness}
+    environment:
+      POSTGRES_DB: checkpoint_test
+      POSTGRES_PASSWORD: ${CHECKPOINT_ADMIN:?}
+      CHECKPOINT_PASSWORD: ${CHECKPOINT_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d checkpoint_test"]
+      interval: 2s
+      retries: 20
+    volumes: [receipts:/var/lib/postgresql/data]
+    networks: [checkpoints]
   peer:
     build: {context: ., target: peer}
     command: ["python3","/offline/peer.py"]
@@ -28,15 +40,18 @@ services:
       <<: *common
       DATABASE_URL: postgres://cs_voice:${VOICE_PASSWORD:?}@postgres/family_test
   api:
+    networks: [default,checkpoints]
     volumes: [ledger:/ledger]
     build: {context: ., target: runtime}
     command: ["/bin/api"]
     depends_on:
       postgres: {condition: service_healthy}
       peer: {condition: service_started}
+      witness: {condition: service_healthy}
     environment:
       <<: *common
       BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      CHECKPOINT_URL: postgres://cs_checkpoint:${CHECKPOINT_PASSWORD:?}@witness/checkpoint_test
       DATABASE_URL: postgres://cs_api:${API_PASSWORD:?}@postgres/family_test
   web:
     build: {context: ., target: web}
@@ -58,9 +73,12 @@ services:
       FULL: "yes"
     command: ["python3","-u","/checks/journey.py"]
 networks:
+  checkpoints:
+    internal: true
   default:
     internal: true
 volumes:
   family:
   spool:
   ledger:
+  receipts:

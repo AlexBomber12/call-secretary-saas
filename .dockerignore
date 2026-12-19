@@ -16,6 +16,8 @@
 !offline/
 !offline/peer.py
 !offline/seed.sql
+!offline/checkpoint.sql
+!offline/checkpoint.sh
 !offline/roles.sh
 !offline/nginx.conf
 !Cargo.toml
