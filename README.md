@@ -1,6 +1,8 @@
 # Call Secretary
 
-Private, self-hosted AI call assistant for a 3-person family pilot. The website, operator panel, Rust backend and isolated voice sessions are implementation targets. This repository starts with the reviewed requirements and working rules. It contains no running service yet.
+Self-hosted AI call assistant for an invite-only three-person pilot. The owner changed the repository to public after the initial design. Registration and all application data remain private. This branch runs a synthetic lab only. Live startup is interlocked.
+
+Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
 
 ## Start here
 
@@ -10,4 +12,4 @@ Private, self-hosted AI call assistant for a 3-person family pilot. The website,
 
 ## Acceptance
 
-T01–T17 are pending implementation. Use real local PostgreSQL and Asterisk, a browser, synthetic calls and controlled provider substitutes. Keep the existing Python service separate. L00–L04 require independent live authorization. No carrier, payment, notification or deployment actions are authorized by this repository.
+See the evidence report for the individual T01–T17 gates. Use real local PostgreSQL and Asterisk, a browser, synthetic calls and controlled provider substitutes. Keep the existing Python service separate. L00–L04 require independent live authorization. No carrier, payment, notification or deployment actions are authorized by this repository.

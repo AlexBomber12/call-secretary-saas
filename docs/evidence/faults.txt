@@ -1,0 +1,35 @@
+Asterisk 22.9.0
+ SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.
+PASS NIC-less canary
+postgres (PostgreSQL) 17.12
+PASS SIPp denied conflicting destination
+PASS capacity race and callback replay
+PASS two DTMF confirmations x3
+return time 0.48014449999999975
+PASS first call and delivery
+PASS restrictive roles reused connection, missing scope and foreign writes
+PASS OIDC invalid tokens/state, interrupted enrollment, address and subject
+PASS unknown x20 conflict stale zero admissions
+PASS last reservation race
+PASS disabled account, search, export, redacted admin
+PASS untrusted instructions inert, no markup or change of destination
+PASS upstream timeout, barge-in, bounded output overflow
+PASS local hold alert raised and cleared
+PASS API down capture, revoke during summary, ambiguous delivery survives restart
+PASS killed worker after remote acceptance, no resend
+PASS ambiguous summary held at one-call cap through restart
+PASS C expired and blocked while A+B continued; stale fence denied
+PASS stalled control fallback 0.7601385000000036
+PASS isolated suspend/resume 2.1626923999999974
+PASS retention removed content and dependent jobs
+PASS quarantine and clean manual reassignment
+PASS late gateway event replay deduplicated across reassignment
+PASS pending missing, lockout, expiry, replacement, replay
+PASS voice killed mid-stream, no playback observed, interrupted result
+PASS frozen worker expired, slot blocked
+PASS voice-only DB partition cutoff 10.009179600000003
+PASS voice absent local playback 0.06008669999999938
+PASS isolated encrypted restore old_copy tokens suppressed, gap denied
+PASS isolated encrypted restore new_copy tokens suppressed, gap denied
+PASS DB offline rejection, no AI and local playback 0.7801338000000015
+LAB PASS
