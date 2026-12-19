@@ -43,6 +43,8 @@ start("other@example.invalid",invite)
 assert inbox()==[]
 s=start(invite=invite)
 code=latest(1)
+assert inbox()[-1]["contract"]=="postmark-email"
+print("PASS local recipient, sender, authentication and transactional email wire contract")
 import sys
 display=subprocess.run([sys.executable,"/checks/manual.py","mail"],input=address+"\n",text=True,capture_output=True)
 assert display.returncode==0 and code in display.stdout
