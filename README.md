@@ -4,6 +4,8 @@ Self-hosted AI call assistant for an invite-only three-person pilot. The owner c
 
 Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
 
+For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
+
 ## Start here
 
 1. Read [AGENTS.md](AGENTS.md) for engineering, isolation and evidence requirements.
