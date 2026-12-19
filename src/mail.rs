@@ -1,50 +1,217 @@
 use super::*;
+use anyhow::{anyhow, ensure};
 use hmac::Mac;
 use rand::Rng;
 const ISS: &str = "urn:family:email";
 
-// The release and enrollment interlocks are independent of this transport.
-async fn deliver(email: &str, code: &str) -> Result<()> {
-    let (url, from, key) = if sandbox() {
-        (
-            "http://peer:8000/test-mail",
-            "secretary@example.invalid".to_owned(),
-            "local-test-mail".to_owned(),
+fn default_sender() -> Result<String> {
+    if sandbox() {
+        Ok("secretary@example.invalid".into())
+    } else {
+        Ok(std::env::var("MAIL_FROM")?)
+    }
+}
+
+fn valid_sender(address: &str) -> bool {
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
+        && domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+        && (!sandbox() || domain == "example.invalid")
+}
+
+async fn current(t: &mut Tx) -> Result<V> {
+    let row:Option<V>=sqlx::query_scalar("select settings || jsonb_build_object('version',version) from provider_profiles where target='smtp' order by version desc limit 1")
+ .fetch_optional(&mut **t).await?;
+    match row {
+        Some(v) => Ok(v),
+        None => {
+            Ok(json!({"provider":"postmark","sender":default_sender()?,"version":0,"slot":"A"}))
+        }
+    }
+}
+
+pub async fn status(t: &mut Tx) -> Result<V> {
+    let mut v = current(t).await?;
+    let stats:V=sqlx::query_scalar("select jsonb_build_object('accepted',count(*) filter(where outcome='accepted'),'rejected',count(*) filter(where outcome='rejected'),'unknown',count(*) filter(where outcome='unknown')) from mail_attempts")
+ .fetch_one(&mut **t).await?;
+    v.as_object_mut()
+        .unwrap()
+        .extend(stats.as_object().unwrap().clone());
+    Ok(v)
+}
+
+pub async fn configure(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V> {
+    let supplied = if apply {
+        Some(
+            v.as_object_mut()
+                .and_then(|o| o.remove("proof"))
+                .ok_or(anyhow!("422"))?,
         )
+    } else {
+        None
+    };
+    ensure!(v.as_object().is_some_and(|o| o.len() == 4), "422");
+    let sender = field(&v, "sender")?;
+    let slot = field(&v, "slot")?;
+    let provider = field(&v, "provider")?;
+    let version = v["version"].as_i64().ok_or(anyhow!("422"))?;
+    ensure!(
+        valid_sender(sender)
+            && matches!(slot, "A" | "B")
+            && (provider == "proton"
+                || (provider == "postmark" && sender == default_sender()? && slot == "A")),
+        "422"
+    );
+    let generation = if provider == "proton" {
+        vault::lock(t, "smtp", slot).await?
+    } else {
+        0
+    };
+    ensure!(current(t).await?["version"] == version, "409");
+    let proof = digest(&json!(["mail-v1", uid, v, generation]).to_string());
+    if let Some(value) = supplied {
+        ensure!(value == proof, "409");
+    }
+    if provider == "proton" {
+        let token = vault::smtp(t, slot, generation).await?;
+        ensure!(
+            matches!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(6),
+                    smtp::submit(sender, &token, None)
+                )
+                .await,
+                Ok(Ok("checked"))
+            ),
+            "409"
+        );
+    }
+    if apply {
+        ensure!(sqlx::query("insert into provider_profiles(target,version,settings) values('smtp',$1,$2) on conflict do nothing")
+    .bind(version+1).bind(&v).execute(&mut **t).await?.rows_affected()==1,"409");
+    }
+    Ok(json!({"proof":proof}))
+}
+
+struct Dispatch {
+    id: Uuid,
+    sender: String,
+    key: Option<String>,
+}
+async fn prepare(t: &mut Tx, expected: Option<i64>) -> Result<Dispatch> {
+    let v = current(t).await?;
+    let version = v["version"].as_i64().ok_or(anyhow!("409"))?;
+    ensure!(expected.is_none_or(|n| n == version), "409");
+    let provider = field(&v, "provider")?;
+    let sender = field(&v, "sender")?.to_owned();
+    ensure!(valid_sender(&sender), "409");
+    let key = match provider {
+        "proton" => {
+            let slot = field(&v, "slot")?;
+            let generation = vault::lock(t, "smtp", slot).await?;
+            ensure!(current(t).await?["version"] == version, "409");
+            Some(vault::smtp(t, slot, generation).await?)
+        }
+        "postmark" => None,
+        _ => bail!("409"),
+    };
+    let id = sqlx::query_scalar(
+        "insert into mail_attempts(provider,version,purpose) values($1,$2,$3) returning id",
+    )
+    .bind(provider)
+    .bind(version)
+    .bind(if expected.is_some() { "test" } else { "login" })
+    .fetch_one(&mut **t)
+    .await?;
+    Ok(Dispatch { id, sender, key })
+}
+
+async fn postmark(sender: &str, to: &str, subject: &str, body: &str) -> Result<&'static str> {
+    let (url, key) = if sandbox() {
+        ("http://peer:8000/test-mail", "local-test-mail".to_owned())
     } else {
         (
             "https://api.postmarkapp.com/email",
-            std::env::var("MAIL_FROM")?,
             tokio::fs::read_to_string("/run/secrets/mail-token").await?,
         )
     };
-    for address in [email, from.as_str()] {
-        let Some((local, domain)) = address.split_once('@') else {
-            bail!("mailbox")
-        };
-        anyhow::ensure!(
-            !local.is_empty()
-                && local.len() <= 64
-                && local
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
-                && domain.contains('.')
-                && domain
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
-        );
+    ensure!(!key.trim().is_empty());
+    let response=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build()?
+ .post(url).header("Accept","application/json").header("X-Postmark-Server-Token",key.trim())
+ .json(&json!({"From":sender,"To":to,"Subject":subject,"TextBody":body,"TrackOpens":false,"TrackLinks":"None","MessageStream":"outbound"}))
+ .send().await?;
+    if response.status().is_client_error() {
+        return Ok("rejected");
     }
-    anyhow::ensure!(!key.trim().is_empty());
-    let receipt=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(3)).build()?
-     .post(url).header("Accept","application/json").header("X-Postmark-Server-Token",key.trim())
-     .json(&json!({"From":from,"To":email,"Subject":"Call Secretary · Login","TextBody":format!("Call Secretary login code: {code}. Valid for 5 minutes. Never share this code."),"TrackOpens":false,"TrackLinks":"None","MessageStream":"outbound"}))
-     .send().await?.error_for_status()?.json::<V>().await?;
-    anyhow::ensure!(
+    ensure!(response.status().is_success());
+    let receipt = response.json::<V>().await?;
+    ensure!(
         receipt["ErrorCode"] == 0 && receipt["MessageID"].as_str().is_some_and(|s| !s.is_empty())
     );
-    Ok(())
+    Ok("accepted")
 }
 
+async fn deliver(
+    p: &PgPool,
+    d: Dispatch,
+    to: &str,
+    subject: &str,
+    body: &str,
+) -> Result<&'static str> {
+    let send = async {
+        ensure!(valid_sender(to));
+        match &d.key {
+            Some(token) => smtp::submit(&d.sender, token, Some((to, subject, body))).await,
+            None => postmark(&d.sender, to, subject, body).await,
+        }
+    };
+    let result = tokio::time::timeout(std::time::Duration::from_secs(6), send)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or("unknown");
+    sqlx::query("update mail_attempts set outcome=$2 where id=$1 and outcome='unknown'")
+        .bind(d.id)
+        .bind(result)
+        .execute(p)
+        .await?;
+    Ok(result)
+}
+
+pub async fn test(p: &PgPool, mut t: Tx, v: &V) -> Result<Response> {
+    ensure!(v.as_object().is_some_and(|o| o.len() == 1), "422");
+    let d = prepare(&mut t, Some(v["version"].as_i64().ok_or(anyhow!("422"))?)).await?;
+    t.commit().await?;
+    let to = d.sender.clone();
+    let outcome = deliver(
+        p,
+        d,
+        &to,
+        "Call Secretary test",
+        "Mail submission test. No action required.",
+    )
+    .await?;
+    Ok(reply(json!({"outcome":outcome})))
+}
 pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     let email = field(v, "email")?.trim().to_ascii_lowercase();
     let key = token();
@@ -72,8 +239,18 @@ pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
  .bind(&email).bind(&browser).bind(verifier).bind(invite).bind(ISS).execute(&mut *t).await?.rows_affected()==1;
     t.commit().await?;
     if inserted {
+        let p = p.clone();
         tokio::spawn(async move {
-            if deliver(&email, &code).await.is_err() {
+            let dispatch = async {
+                let mut tx = p.begin().await?;
+                let d = prepare(&mut tx, None).await?;
+                tx.commit().await?;
+                let body = format!(
+                    "Call Secretary login code: {code}. Valid for 5 minutes. Never share this code."
+                );
+                deliver(&p, d, &email, "Call Secretary login", &body).await
+            };
+            if !matches!(dispatch.await, Ok("accepted")) {
                 eprintln!("mail_unconfirmed");
             }
         });

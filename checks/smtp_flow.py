@@ -45,7 +45,7 @@ def exercise(op, member, start, advance, verify, inbox, latest):
         mode(scenario)
         assert check(draft).status_code == 409
         assert state()["version"] == 0 and observed()["messages"] == 0
-    assert observed()["plaintext_auth"] == 0 and observed()["auth"] == 1
+    assert observed()["plaintext_auth"] == 0 and observed()["auth"] == 1, observed()
     print(
         "PASS SMTP refused downgrade, invalid certificate, bad login and injected settings"
     )
@@ -64,6 +64,9 @@ def exercise(op, member, start, advance, verify, inbox, latest):
     assert apply(draft, first).status_code == 409
     proof = check(draft).json()["proof"]
     assert apply(draft | dict(sender="edit@example.invalid"), proof).status_code == 409
+    mode("bad-auth")
+    assert apply(draft, proof).status_code == 409 and state()["version"] == 0
+    mode("ok")
     assert apply(draft, proof).ok and apply(draft, proof).status_code == 409
     assert (
         post(op, "admin/vault", **dict(rotate, version=1, generation=2)).status_code
@@ -109,7 +112,21 @@ def exercise(op, member, start, advance, verify, inbox, latest):
     rollback = dict(
         provider="postmark", slot="A", version=1, sender="secretary@example.invalid"
     )
+    import subprocess
+
+    subprocess.run(
+        [
+            "psql",
+            "-Xq",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "update vault_slots set state='failed' where target='smtp' and slot='A'",
+        ],
+        check=True,
+    )
     assert apply(rollback, check(rollback).json()["proof"]).ok
+    assert post(op, path + "/test", version=2).json()["outcome"] == "accepted"
     assert state()["provider"] == "postmark" and state()["version"] == 2
     assert post(op, path + "/test", version=1).status_code == 409
     assert "login@example.invalid" not in op.get(BASE + "admin/audit").text

@@ -25,6 +25,8 @@ mod personal;
 mod privacy;
 #[path = "../sip.rs"]
 mod sip;
+#[path = "../smtp.rs"]
+mod smtp;
 #[path = "../worker.rs"]
 mod worker;
 #[tokio::main]
@@ -324,6 +326,13 @@ async fn route(
             }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "mail"]) if sandbox() => out = mail::status(&mut tx).await?,
+            ("POST", ["admin", "mail", "check"]) | ("POST", ["admin", "mail"]) if sandbox() => {
+                out = mail::configure(&mut tx, uid, v, path == "admin/mail").await?
+            }
+            ("POST", ["admin", "mail", "test"]) if sandbox() => {
+                return mail::test(&p, tx, &v).await;
+            }
             ("GET", ["admin", "sip"]) if sandbox() => out = sip::list(&mut tx).await?,
             ("POST", ["admin", "sip", "preview"]) | ("POST", ["admin", "sip"]) if sandbox() => {
                 out = sip::plan(&mut tx, uid, &v, path == "admin/sip").await?
@@ -339,7 +348,7 @@ async fn route(
             ("POST", ["admin", "vault"]) => vault::request(&mut tx, uid, &v).await?,
             ("GET", ["admin", "config"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(settings || jsonb_build_object('version',version) order by target),'[]') from (select distinct on (target) target,settings,version from provider_profiles order by target,version desc)p"
+                    "select coalesce(jsonb_agg(settings || jsonb_build_object('version',version) order by target),'[]') from (select distinct on (target) target,settings,version from provider_profiles where target!='smtp' order by target,version desc)p"
                 )
             }
             ("POST", ["admin", "config", "preview"]) | ("POST", ["admin", "config"]) => {

@@ -20,7 +20,7 @@ COPY offline/checkpoint.sh /docker-entrypoint-initdb.d/002-writer.sh
 
 FROM alpine:3.24 AS peer
 RUN apk add --no-cache python3 py3-aiohttp py3-jwt py3-cryptography
-COPY offline/peer.py /offline/
+COPY offline/peer.py offline/smtp_peer.py /offline/
 
 FROM alpine:3.24 AS pbx
 RUN apk add --no-cache asterisk=22.9.0-r0 espeak-ng python3

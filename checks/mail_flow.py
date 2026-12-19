@@ -96,6 +96,9 @@ assert s.get(BASE+"line").json()["did"]=="+390600001"
 advance()
 start()
 assert len(inbox())==5
+# The sixth request above must remain blocked. Advance the fixture window for SMTP.
+assert sql("select sends from mail_codes where email='member@example.invalid'")=="5"
+sql("update mail_codes set window_start=now()-interval '61 minutes'")
 from smtp_flow import exercise
 exercise(op,s,start,advance,verify,inbox,latest)
 m=op.get(BASE+"admin/members").json()[0]

@@ -24,9 +24,9 @@ fn context(target: &str, slot: &str, generation: i64) -> String {
 fn seal(key: &LessSafeKey, aad: &str, value: &str) -> Result<Vec<u8>> {
     ensure!(
         (16..=512).contains(&value.len())
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_:.=".contains(&b))
+            && value.bytes().all(|b| b.is_ascii_alphanumeric()
+                || b"-_:.=".contains(&b)
+                || (aad.starts_with("family-slot-v1/smtp/") && b.is_ascii_graphic()))
     );
     let nonce = rand::random::<[u8; 12]>();
     let mut buf = value.as_bytes().to_vec();
@@ -63,6 +63,17 @@ pub async fn read(p: &PgPool, target: &str) -> Result<String> {
         &context(target, row.get("slot"), row.get("generation")),
         row.get("sealed"),
     )
+}
+
+pub async fn smtp(t: &mut Tx, slot: &str, generation: i64) -> Result<String> {
+    let sealed = sqlx::query_scalar(
+        "select sealed from vault_values where target='smtp' and slot=$1 and generation=$2",
+    )
+    .bind(slot)
+    .bind(generation)
+    .fetch_one(&mut **t)
+    .await?;
+    open(&root().await?, &context("smtp", slot, generation), sealed)
 }
 
 pub async fn lock(t: &mut Tx, target: &str, slot: &str) -> Result<i64> {
@@ -128,7 +139,9 @@ async fn provision(p: &PgPool, voice: bool, initial: bool) -> Result<bool> {
     let key = root().await?;
     let load = async {
         let value = if sandbox() {
-            if initial {
+            if initial && name == "smtp" {
+                format!("fixture-smtp-{slot}-init")
+            } else if initial {
                 format!("fixture-{name}-{slot}")
             } else {
                 format!("fixture-{name}-{slot}-{}", token())

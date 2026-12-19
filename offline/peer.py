@@ -321,6 +321,9 @@ async def receive_code(request):
     assert msg["To"].endswith("@example.invalid")
     assert msg["MessageStream"] == "outbound" and msg["Subject"]
     assert msg["TrackOpens"] is False and msg["TrackLinks"] == "None"
+    if msg["Subject"]=="Call Secretary test":
+        assert msg["To"]==msg["From"] and msg["TextBody"]=="Mail submission test. No action required."
+        return web.json_response({"ErrorCode":0,"MessageID":secrets.token_urlsafe()})
     code, = re.findall(r"\b[0-9]{6}\b", msg["TextBody"])
     mailbox.append({"email": msg["To"], "code": code, "contract": "postmark-email"})
     del mailbox[:-32]
@@ -331,5 +334,7 @@ async def mail_fixture(request):
     return web.json_response(mailbox)
 
 webapp = web.Application()
+from smtp_peer import install
+webapp.cleanup_ctx.append(install(routes, mailbox))
 webapp.add_routes(routes)
 web.run_app(webapp, port=8000, access_log=None)
