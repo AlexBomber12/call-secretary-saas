@@ -209,6 +209,9 @@ async fn route(
         tx.commit().await?;
         return Ok(cookie(reply(json!({"claimed":true})), &k));
     }
+    if path == "enrollment/claim" {
+        bail!("403")
+    };
     let uid = uid.ok_or(anyhow::anyhow!("403"))?;
     let parts = path.split('/').collect::<Vec<_>>();
     let mut out = json!({"ok":true});

@@ -1,0 +1,288 @@
+use anyhow::{Result, bail, ensure};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
+use futures_util::{SinkExt, StreamExt};
+use hmac::Mac;
+use secretary::{providers::*, *};
+use serde_json::{Value as V, json};
+use sqlx::{PgPool, Row};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::SystemTime,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::{Duration, Instant, interval, sleep_until, timeout},
+};
+use tokio_tungstenite::tungstenite::Message;
+use uuid::Uuid;
+struct Call {
+    w: Uuid,
+    id: Uuid,
+    f: Option<Uuid>,
+    at: Instant,
+    settings: V,
+    assignment: Uuid,
+}
+type Pending = Arc<Mutex<HashMap<Uuid, Call>>>;
+fn sec(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+#[tokio::main]
+async fn main() -> Result<()> {
+    let p = pool().await?;
+    let map: Pending = Default::default();
+    let ctl = TcpListener::bind("0.0.0.0:9091").await?;
+    let media = TcpListener::bind("0.0.0.0:9092").await?;
+    let cap = Arc::new(tokio::sync::Semaphore::new(32));
+    let mut tick = interval(sec(1));
+    loop {
+        let (socket, control) = tokio::select! {
+        s=ctl.accept()=>(s?.0,true),
+        s=media.accept()=>(s?.0,false),
+        _=tick.tick()=>{
+        map.lock().unwrap().retain(|_,c|c.at.elapsed()<sec(3));
+        let _=timeout(sec(1),recover(&p)).await;continue
+        }};
+        let Ok(permit) = cap.clone().try_acquire_owned() else {
+            continue;
+        };
+        let p = p.clone();
+        let map = map.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            if control {
+                if !matches!(
+                    timeout(Duration::from_millis(1200), admit(socket, &p, map)).await,
+                    Ok(Ok(()))
+                ) {
+                    eprintln!("ingress_denial")
+                }
+            } else if stream(socket, &p, map).await.is_err() {
+                eprintln!("stream_closed")
+            }
+        });
+    }
+}
+async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
+    let at = Instant::now();
+    let size = s.read_u16().await? as usize;
+    ensure!(size <= 2048);
+    let mut buf = vec![0; size];
+    s.read_exact(&mut buf).await?;
+    let (tag, data) = std::str::from_utf8(&buf)?
+        .split_once(' ')
+        .ok_or(anyhow::anyhow!("bad"))?;
+    mac(data)
+        .verify_slice(&URL_SAFE_NO_PAD.decode(tag)?)
+        .map_err(|_| anyhow::anyhow!("auth"))?;
+    let v: V = serde_json::from_str(data)?;
+    let id: Uuid = serde_json::from_value(v["id"].clone())?;
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_secs();
+    ensure!(now.abs_diff(v["time"].as_u64().unwrap_or_default()) <= 5);
+    if v["event"] == true {
+        sqlx::query("insert into events select $1,now(),'gateway' where not exists(select from slots where id=$1) on conflict do nothing").bind(id).execute(p).await?;
+        s.write_all(b"OK").await?;
+        return Ok(());
+    }
+    let route = v["ingress"].as_str().unwrap_or("");
+    ensure!(!route.is_empty() && map.lock().unwrap().len() < 32);
+    let mut t = p.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(6819)")
+        .execute(&mut *t)
+        .await?;
+    let row=sqlx::query("select a.id,a.ws,a.ver,l.did,l.ingress,l.state from assignments a join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws where not u.disabled and a.ended is null and l.ingress=$1 and l.state in ('pending','active') for update of l").bind(route).fetch_one(&mut *t).await?;
+    ensure!(valid_route(
+        route,
+        row.get("ingress"),
+        row.get("did"),
+        v["did"].as_str()
+    ));
+    let w = row.get("ws");
+    let assignment = row.get("id");
+    scope(&mut t, w).await?;
+    sqlx::query("insert into seen values($1,now())")
+        .bind(id)
+        .execute(&mut *t)
+        .await?;
+    let mut c = Call {
+        w,
+        id,
+        f: None,
+        at,
+        settings: V::Null,
+        assignment,
+    };
+    if row.get::<&str, _>("state") == "active" {
+        let hold = reserve(&[
+            (24000, 3),
+            (24000, 8),
+            (12000, 2),
+            (8000, 4),
+            (4000, 5),
+            (1000, 1),
+        ])
+        .unwrap();
+        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(hold+spent) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(hold+spent) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from slots").bind(w).bind(hold).fetch_one(&mut *t).await?;
+        ensure!(ok);
+        c.f=Some(sqlx::query_scalar("insert into slots(id,ws,hold,rate) values($1,$2,$3,'synthetic-v1') returning fence").bind(id).bind(w).bind(hold).fetch_one(&mut *t).await?);
+        c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(v["caller"].as_str()).fetch_one(&mut *t).await?;
+    }
+    t.commit().await?;
+    map.lock().unwrap().insert(id, c);
+    s.write_all(b"OK").await?;
+    Ok(())
+}
+async fn stream(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
+    let (k, data) = timeout(sec(3), frame(&mut s)).await??;
+    ensure!(k == 1);
+    let id = Uuid::from_slice(&data)?;
+    let c = map
+        .lock()
+        .unwrap()
+        .remove(&id)
+        .ok_or(anyhow::anyhow!("metadata"))?;
+    ensure!(c.at.elapsed() < sec(3));
+    if c.f.is_none() {
+        return timeout(sec(30), verify(&mut s, p, &c)).await?;
+    }
+    let mut deadline = c.at + sec(10);
+    let mut renew = interval(sec(3));
+    let mut future = Box::pin(media(s, p, &c));
+    let outcome = loop {
+        tokio::select! {
+        biased;
+        _=sleep_until(deadline)=>return Ok(()),
+        _=sleep_until(c.at+sec(300))=>break "partial",
+        _=renew.tick()=>{
+        let at=Instant::now();
+        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.state='active')").bind(id).bind(c.f).bind(c.assignment).execute(p);
+        match timeout(Duration::from_millis(800),q).await{
+        Ok(Ok(r)) if r.rows_affected()==1 && Instant::now()<deadline=>deadline=at+sec(10),
+        Ok(Ok(_))=>break "interrupted",
+        _=>{}
+        }
+        }
+        r=&mut future=>break if matches!(r,Ok(true)){"complete"}else{"partial"}
+        }
+    };
+    drop(future);
+    finish(p, &c, outcome).await
+}
+async fn verify(s: &mut TcpStream, p: &PgPool, c: &Call) -> Result<()> {
+    let mut digits = String::new();
+    loop {
+        let (k, b) = frame(s).await?;
+        match k {
+            0 => return Ok(()),
+            3 if b[0].is_ascii_digit() => digits.push(b[0] as char),
+            _ => continue,
+        }
+        if digits.len() == 6 {
+            let mut t = p.begin().await?;
+            scope(&mut t, c.w).await?;
+            let verified=sqlx::query_scalar::<_,Option<Uuid>>("update challenges set attempts=attempts-1,verified=case when digest=$1 then $2 end where assignment=$3 and attempts>0 and verified is null and expires>now() and exists(select from assignments where id=$3 and ended is null) returning verified").bind(digest(&format!("{}:{digits}",c.w))).bind(c.id).bind(c.assignment).fetch_optional(&mut *t).await?;
+            t.commit().await?;
+            digits.clear();
+            if verified.flatten().is_some() {
+                return Ok(());
+            }
+        }
+    }
+}
+async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
+    let mut ws = timeout(sec(3), realtime()).await??;
+    ws.send(Message::text(session(&c.settings).to_string()))
+        .await?;
+    ws.send(Message::text(r#"{"type":"response.create"}"#))
+        .await?;
+    let (mut r, mut w) = s.into_split();
+    let mut read = Box::pin(frame(&mut r));
+    let mut audio = VecDeque::new();
+    let mut clock = interval(Duration::from_millis(20));
+    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut seq = 0;
+    let mut idle = Instant::now();
+    let mut ready = false;
+    loop {
+        tokio::select! {
+        _=sleep_until(idle+sec(20))=>bail!("idle"),
+        _=clock.tick(),if audio.len()>=320=>{
+        let mut packet=vec![16,1,64];packet.extend(audio.drain(..320));
+        timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
+        }
+        next=&mut read=>{
+        drop(read);
+        let (k,b)=match next{Ok(x)=>x,Err(_)=>return Ok(seq>0)};
+        read=Box::pin(frame(&mut r));
+        if k==0{return Ok(seq>0)}
+        if k==16 && ready{
+        let msg=json!({"type":"input_audio_buffer.append","audio":STANDARD.encode(resample(&b,true))});
+        timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
+        }
+        }
+        msg=ws.next()=>{
+        let m=msg.ok_or(anyhow::anyhow!("closed"))??;
+        ensure!(m.len()<131072);
+        let v:V=serde_json::from_str(m.to_text()?)?;
+        match v["type"].as_str().unwrap_or_default(){
+        "session.updated"=>ready=true,
+        "input_audio_buffer.speech_started"=>{audio.clear();idle=Instant::now()},
+        "response.output_audio.delta"=>{
+        let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
+        ensure!(audio.len()+pcm.len()/3<=48000);
+        audio.extend(resample(&pcm,false));
+        }
+        "conversation.item.input_audio_transcription.completed"=>{
+        idle=Instant::now();seq+=1;ensure!(seq<=32);
+        let text=v["transcript"].as_str().unwrap_or_default();ensure!(!text.is_empty()&&text.len()<=4096);
+        let mut t=p.begin().await?;scope(&mut t,c.w).await?;
+        ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>now() and state='active'").bind(c.id).bind(c.f).bind(seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
+        t.commit().await?;
+        }
+        "error"=>bail!("upstream"),_=>{}
+        }
+        }
+        }
+    }
+}
+async fn finish(p: &PgPool, c: &Call, outcome: &str) -> Result<()> {
+    let mut t = p.begin().await?;
+    scope(&mut t, c.w).await?;
+    ensure!(sqlx::query("update slots set state='closed' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp()").bind(c.id).bind(c.f).execute(&mut *t).await?.rows_affected()==1);
+    sqlx::query("update calls set ended=now(),outcome=$2 where id=$1 and ended is null")
+        .bind(c.id)
+        .bind(outcome)
+        .execute(&mut *t)
+        .await?;
+    sqlx::query("insert into usage_events select id,'synthetic-v1',hold from slots where id=$1 on conflict do nothing").bind(c.id).execute(&mut *t).await?;
+    sqlx::query("insert into jobs(ws,id) values($1,$2)")
+        .bind(c.w)
+        .bind(c.id)
+        .execute(&mut *t)
+        .await?;
+    t.commit().await?;
+    Ok(())
+}
+async fn recover(p: &PgPool) -> Result<()> {
+    let mut t = p.begin().await?;
+    let r=sqlx::query("update slots set state='blocked',fence=gen_random_uuid() where id=(select id from slots where state='active' and lease<now() order by lease limit 1 for update skip locked) and state='active' and lease<now() returning id,ws").fetch_optional(&mut *t).await?;
+    if let Some(r) = r {
+        let w = r.get("ws");
+        scope(&mut t, w).await?;
+        sqlx::query(
+            "update calls set ended=now(),outcome='interrupted' where id=$1 and ended is null",
+        )
+        .bind(r.get::<Uuid, _>("id"))
+        .execute(&mut *t)
+        .await?;
+    }
+    t.commit().await?;
+    Ok(())
+}

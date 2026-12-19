@@ -1,0 +1,95 @@
+use anyhow::Result;
+use secretary::{providers::*, *};
+use sqlx::{PgPool, Row};
+use tokio::time::{Duration, sleep};
+use uuid::Uuid;
+pub async fn run(p: PgPool) {
+    loop {
+        match step(&p).await {
+            Ok(true) => continue,
+            Err(_) => eprintln!("job_failure"),
+            _ => {}
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
+}
+async fn step(p: &PgPool) -> Result<bool> {
+    sqlx::query("update jobs set state='unknown',fence=null where state='running' and due<now()")
+        .execute(p)
+        .await?;
+    let Some(j)=sqlx::query("update jobs set state='running',attempts=attempts+1,due=now()+interval '30 seconds',fence=gen_random_uuid() where id=(select id from jobs where state='pending' and due<=now() order by due limit 1 for update skip locked) returning *").fetch_optional(p).await? else{return Ok(false)};
+    let (id, w, f) = (
+        j.get::<Uuid, _>("id"),
+        j.get::<Uuid, _>("ws"),
+        j.get::<Uuid, _>("fence"),
+    );
+    let mut t = p.begin().await?;
+    scope(&mut t, w).await?;
+    if j.get::<&str, _>("kind") == "summary" {
+        let r=sqlx::query("select settings->>'summary' as lang,(select string_agg(body,' ' order by seq) from utterances where id=$1) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
+        t.commit().await?;
+        let body = r.get::<Option<String>, _>("body").unwrap_or_default();
+        let text = if body.is_empty() {
+            String::new()
+        } else {
+            summarize(&body, r.get("lang")).await?
+        };
+        let mut t = p.begin().await?;
+        scope(&mut t, w).await?;
+        let locked=sqlx::query("select 1 from jobs where id=$1 and fence=$2 and state='running' and due>now() for update").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        if locked.is_none() {
+            return Ok(true);
+        }
+        sqlx::query("update calls set summary=$2 where id=$1")
+            .bind(id)
+            .bind(text)
+            .execute(&mut *t)
+            .await?;
+        let send=sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
+        sqlx::query(
+            "update jobs set kind='send',attempts=0,state=$2,fence=null,due=now() where id=$1",
+        )
+        .bind(id)
+        .bind(if send { "pending" } else { "done" })
+        .execute(&mut *t)
+        .await?;
+        if sandbox() {
+            sqlx::query("update slots set spent=hold,hold=0 where id=$1 and state='closed'")
+                .bind(id)
+                .execute(&mut *t)
+                .await?;
+        }
+        t.commit().await?;
+    } else {
+        let binding=sqlx::query("select b.chat,b.full_text,c.summary from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        t.commit().await?;
+        let result = if let Some(row) = binding {
+            let text = if row.get("full_text") {
+                row.get::<&str, _>("summary")
+            } else {
+                "New message"
+            };
+            let msg = format!(
+                "{} · {} {}",
+                text.chars().take(3500).collect::<String>(),
+                &id.to_string()[..10],
+                env("ORIGIN")
+            );
+            send(row.get("chat"), &msg)
+                .await
+                .unwrap_or(Delivery::Unknown)
+        } else {
+            Delivery::Blocked
+        };
+        let (state, delay) = match result {
+            Delivery::Sent => ("sent", 0),
+            Delivery::Unknown => ("unknown", 0),
+            Delivery::Later(d) if j.get::<i32, _>("attempts") < 4 && d <= 86400 => {
+                ("pending", d.max(1 << j.get::<i32, _>("attempts")))
+            }
+            _ => ("blocked", 0),
+        };
+        sqlx::query("update jobs set state=$3,due=now()+$4::bigint*interval '1 second',fence=null where id=$1 and fence=$2 and state='running' and due>now()").bind(id).bind(f).bind(state).bind(delay).execute(p).await?;
+    }
+    Ok(true)
+}

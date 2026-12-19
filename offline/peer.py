@@ -1,0 +1,73 @@
+"""Synthetic-only peer. Never mount in a live process."""
+import asyncio,base64,hashlib,time,secrets,json,os
+from aiohttp import web
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+from urllib.parse import urlencode
+key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+codes={}
+captures=[]
+routes=web.RouteTableDef()
+issuer='https://localhost:8443/oidc'
+@routes.get('/oidc/auth')
+async def auth(r):
+ q=r.query
+ if 'who' not in q:
+  return web.Response(content_type='text/html',text='<h1>Offline identity</h1>'+''.join(f'<p><a href="?{urlencode({**q,"who":i})}">u{i}@example.invalid</a></p>' for i in range(6)))
+ if q['redirect_uri']!='https://localhost:8443/api/v1/auth/callback' or not q['who'].isdigit():raise web.HTTPForbidden()
+ code=secrets.token_urlsafe()
+ codes[code]=dict(q)
+ raise web.HTTPFound(q['redirect_uri']+'?'+urlencode({'code':code,'state':q['state']}))
+@routes.get('/keys')
+async def keys(r):
+ return web.json_response({'keys':[{**jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(),as_dict=True),'kid':'local','alg':'RS256'}]})
+@routes.post('/token')
+async def issue(r):
+ b=await r.post()
+ q=codes.pop(b['code'],None)
+ if not q or base64.urlsafe_b64encode(hashlib.sha256(b['code_verifier'].encode()).digest()).decode().strip('=')!=q['code_challenge']:raise web.HTTPForbidden()
+ sub='u'+q['who']
+ claims=dict(iss=issuer,aud=q['client_id'],sub=sub,email=sub+'@example.invalid',email_verified=True,nonce=q['nonce'],exp=int(time.time())+60)
+ return web.json_response({'id_token':jwt.encode(claims,key,algorithm='RS256',headers={'kid':'local'})})
+@routes.post('/responses')
+async def summary(r):
+ b=await r.json()
+ return web.json_response({'output':[{'content':[{'text':b['input'][:2000]}]}]})
+@routes.post('/sendMessage')
+async def send(r):
+ b=await r.json()
+ captures.append(b)
+ if b['chat_id']==999:return web.Response(status=502)
+ return web.json_response({'ok':True,'result':{'message_id':len(captures)}})
+@routes.get('/capture')
+async def capture(r):return web.json_response(captures)
+@routes.get('/realtime')
+async def audio(r):
+ ws=web.WebSocketResponse(max_msg_size=65536)
+ await ws.prepare(r)
+ import struct,math
+ data=bytearray()
+ done=False
+ async for msg in ws:
+  event=msg.json()
+  if event['type']=='session.update':
+   name=event['session']['instructions'].split('name "')[-1].split('"')[0]
+   await ws.send_json({'type':'session.updated'})
+  if event['type']!='input_audio_buffer.append' or done:continue
+  data.extend(base64.b64decode(event['audio']))
+  while len(data)>=4800 and not done:
+   block=data[:4800]
+   del data[:4800]
+   samples=struct.unpack('<2400h',block)[::3]
+   # 100 ms tone, one of 120 bins. Measure zero crossings on the media itself.
+   crossings=sum(a<0<=b for a,b in zip(samples,samples[1:]))
+   if max(samples)<2000 or crossings<40:continue
+   n=round((crossings-40)/2)
+   if not 0<=n<120:continue
+   done=True
+   await ws.send_json({'type':'conversation.item.input_audio_transcription.completed','transcript':f'marker-{n} / {name}'})
+   for _ in range(4):await ws.send_json({'type':'response.output_audio.delta','delta':base64.b64encode(block).decode()})
+ return ws
+webapp=web.Application()
+webapp.add_routes(routes)
+web.run_app(webapp,port=8000,access_log=None)
