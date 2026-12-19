@@ -4,6 +4,7 @@ import json, os, subprocess, sys, time, shutil
 from pathlib import Path
 
 assert __debug__ and set(sys.argv[1:]) <= {
+    "sip",
     "identity",
     "mcp",
     "quick",
@@ -86,7 +87,7 @@ if not sys.argv[1:] or "fast" in sys.argv:
     probe(
         "viewport", [npm, "exec", "--offline", "--", "playwright", "test"], root / "web"
     )
-for mode in ("identity","mcp", "quick", "browser", "full", "faults", "limits"):
+for mode in ("sip","identity","mcp", "quick", "browser", "full", "faults", "limits"):
     if mode in sys.argv or "vm" in sys.argv:
         probe(mode, [sys.executable, "offline/vm/run.py", mode])
 assert checks
