@@ -6,6 +6,7 @@
 
   import { onMount } from "svelte";
   import { personal } from "../personal";
+  import { sipCopy } from "../sip";
   import { controls } from "../controls";
   import { operator } from "../operator";
   import { copy } from "../catalog";
@@ -95,7 +96,13 @@
   let members: S["Member"][] = $state([]),
     invites: S["Invitation"][] = $state([]),
     integrations: S["Integration"][] = $state([]);
-  const panels = ["access", "numbers", "integrations", "audit"] as const;
+  const panels = [
+    "access",
+    "numbers",
+    "integrations",
+    "asterisk",
+    "audit",
+  ] as const;
   let panel = $state<(typeof panels)[number]>("access");
   let labels = $derived(operator[locale]);
   const rates = [
@@ -113,6 +120,50 @@
     telegram: "Telegram",
   };
   let ui = $derived(controls[locale]);
+  let sx = $derived(sipCopy[locale]);
+  let routes = $state<S["SipStatus"][]>([]);
+  let pendingSip = $state<{ plan: S["SipPlan"]; request: S["SipRequest"] }>();
+  async function loadSip() {
+    pendingSip = undefined;
+    routes = await api("admin/sip");
+  }
+  function reviewSip(row: S["SipStatus"], action: string) {
+    pendingSip = undefined;
+    run(async () => {
+      const request = {
+        line: row.line,
+        epoch: row.epoch,
+        version: row.draft,
+        action,
+      };
+      const plan = await api("admin/sip/preview", "POST", request);
+      pendingSip = { request, plan };
+    });
+  }
+  function commitSip(row: S["SipStatus"], retry = false) {
+    const proposal = pendingSip;
+    pendingSip = undefined;
+    run(async () => {
+      if (retry)
+        await api("admin/sip/reconcile", "POST", {
+          line: row.line,
+          epoch: row.epoch,
+        });
+      else if (proposal && proposal.request.line === row.line)
+        await api("admin/sip", "POST", {
+          ...proposal.request,
+          proof: proposal.plan.proof,
+        });
+      else return;
+      for (let i = 0; i < 16; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await loadSip();
+        if (routes.find((r) => r.line === row.line)?.outcome !== "pending")
+          break;
+      }
+      await refresh();
+    });
+  }
   let configs = $state<S["Profile"][]>([]);
   let draft = $state<S["Profile"]>({
     target: "realtime",
@@ -163,7 +214,13 @@
               fixed: 1,
             }
           : target.startsWith("sip-")
-            ? { slot: "A", host: "", port: 5061, transport: "tls", account: "" }
+            ? {
+                slot: "A",
+                host: "sip.example.invalid",
+                port: 5070,
+                transport: "udp",
+                account: "",
+              }
             : { slot: "A" }),
       }),
     };
@@ -727,10 +784,15 @@
             aria-pressed={panel === section}
             onclick={() => {
               panel = section;
+              pendingSip = undefined;
+              if (section === "asterisk") {
+                routes = [];
+                run(loadSip);
+              }
               issued = "";
               cancelled = false;
               reason = "";
-            }}>{labels[section]}</button
+            }}>{section === "asterisk" ? "Asterisk" : labels[section]}</button
           >
         {/each}
       </nav>
@@ -832,6 +894,89 @@
                 >{labels.actions[state as keyof typeof labels.actions]}</button
               >{/each}
           </article>{/each}
+      {:else if panel === "asterisk"}
+        <div class="setting">
+          <h2>Asterisk · PJSIP</h2>
+          <button class="light" disabled={busy} onclick={() => run(loadSip)}
+            >{t[44]}</button
+          >
+        </div>
+        <p>{sx.description}</p>
+        {#each routes as row (row.line)}
+          <article data-outcome={row.outcome}>
+            <div class="setting">
+              <strong>{row.did} · {row.ingress}</strong>
+              <span
+                >{row.registered
+                  ? sx.registered
+                  : row.healthy
+                    ? sx.ready
+                    : sx.unknown}</span
+              >
+            </div>
+            <p>
+              {sx.current} v{row.active} · {sx.draft} v{row.draft}
+              {#if row.previous !== null}
+                · {sx.previous} v{row.previous}{/if}
+            </p>
+            <strong
+              >{sx.states[row.outcome as keyof typeof sx.states] ??
+                labels.unknown}</strong
+            >
+            {#if ["blocked", "pending"].includes(row.outcome)}
+              <p>{sx.wait}</p>
+              {#if row.outcome === "blocked"}<button
+                  disabled={busy}
+                  onclick={() => commitSip(row, true)}>{sx.retry}</button
+                >{/if}
+            {:else if ["available", "suspended"].includes(row.state)}
+              <div class="setting">
+                <button
+                  data-sip="edit"
+                  class="light"
+                  disabled={busy}
+                  onclick={() =>
+                    run(async () => {
+                      await refresh();
+                      editProfile("sip-" + row.line);
+                      panel = "integrations";
+                    })}>{sx.edit}</button
+                >
+                {#if row.draft > 0 && row.active !== row.draft}<button
+                    data-sip="apply"
+                    disabled={busy || !row.healthy}
+                    onclick={() => reviewSip(row, "apply")}>{sx.apply}</button
+                  >{/if}
+                {#if row.previous !== null}<button
+                    class="light"
+                    data-sip="rollback"
+                    disabled={busy || !row.healthy}
+                    onclick={() => reviewSip(row, "rollback")}
+                    >{sx.rollback}</button
+                  >{/if}
+              </div>
+              {#if pendingSip?.request.line === row.line}
+                <section data-sip="plan">
+                  <h3>v{pendingSip.plan.before} → v{pendingSip.plan.after}</h3>
+                  <pre>{pendingSip.plan.config || sx.remove}</pre>
+                  <p>{sx.warning}</p>
+                  <div class="setting">
+                    <button
+                      data-sip="confirm"
+                      disabled={busy}
+                      onclick={() => commitSip(row)}>{sx.confirm}</button
+                    >
+                    <button
+                      class="light"
+                      onclick={() => (pendingSip = undefined)}
+                      >{sx.cancel}</button
+                    >
+                  </div>
+                </section>
+              {/if}
+            {:else}<p>{sx.locked}</p>{/if}
+          </article>
+        {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
       {:else if panel === "integrations"}
         <article>
           <h2>{labels.provider}</h2>
@@ -928,6 +1073,7 @@
                 <label
                   >{ui.account}<input
                     autocomplete="off"
+                    data-sip="account"
                     bind:value={draft.account}
                   /></label
                 >

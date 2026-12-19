@@ -290,6 +290,31 @@ print(
 )
 step = 17
 assert post(op,"admin/lines",did="+390600002",ingress="line2",secret_ref="sim2").ok
+step=18
+js("window.confirm=()=>true")
+click("[data-panel=asterisk]")
+wait("document.querySelector('[data-sip=edit]')!==null")
+click("[data-sip=edit]")
+wait("document.querySelector('[data-config=target]')?.value.startsWith('sip-')")
+js("""var a=document.querySelector('[data-sip=account]');a.value='desk2';a.dispatchEvent(new Event('input',{bubbles:true}))""")
+click("[data-config=preview]")
+click("[data-config=apply]")
+wait("document.querySelector('[data-config=version]')?.innerText.includes('v1')")
+click("[data-panel=asterisk]")
+click("[data-sip=apply]")
+wait("document.querySelector('[data-sip=plan]')?.innerText.includes('127.0.0.1:5070')")
+assert js("!document.body.innerText.includes('password=')")
+click("[data-sip=confirm]")
+wait("document.querySelector('[data-outcome=applied]')!==null")
+reload_page()
+js("window.confirm=()=>true")
+click("[data-panel=asterisk]")
+click("[data-sip=rollback]")
+click("[data-sip=confirm]")
+wait("document.querySelector('[data-outcome=reverted]')!==null")
+assert js("document.documentElement.scrollWidth")<=1280
+print("PASS operator SIP draft, effective preview, Asterisk registration, reload and rollback")
+step=17
 address="browser@example.invalid"
 inv=post(op,"admin/invitations",email=address).json()["invite"]
 click("header button")
