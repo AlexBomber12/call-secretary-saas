@@ -53,6 +53,9 @@ def run(*args, read=False):
             *args,
         ],
         check=True,
+        stdin=None
+        if args[0] == "run" and sys.argv[1] == "site"
+        else subprocess.DEVNULL,
         capture_output=read,
         env=env,
     ).stdout
@@ -160,6 +163,21 @@ try:
         "web",
         "voice",
         "asterisk",
+    )
+    run(
+        "exec",
+        "-T",
+        "peer",
+        "python3",
+        "-c",
+        """
+import errno,socket
+assert all(line.split()[1] != '00000000' for line in open('/proc/net/route').read().splitlines()[1:])
+with socket.socket() as sock:
+    sock.settimeout(1)
+    assert sock.connect_ex(('192.0.2.1',443))==errno.ENETUNREACH
+print("PASS internal network without default route, egress canary unreachable")
+""",
     )
     if sys.argv[1] == "site":
         with local_site():
