@@ -1,0 +1,592 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { copy } from "../catalog";
+  import type { components } from "../api";
+  type S = components["schemas"];
+  let locale: keyof typeof copy = "ru";
+  $: t = copy[locale];
+  let me: S["Me"] | undefined,
+    line: S["Line"] | undefined,
+    a: S["Assistant"] | undefined,
+    detail: S["Detail"] | undefined;
+  let items: S["Call"][] = [];
+  let lines: S["Number"][] = [];
+  let health: S["Health"],
+    usage: S["Usage"],
+    audit: S["Audit"][] = [];
+  let page = 12,
+    busy = true,
+    error = "",
+    invite = "",
+    code = "",
+    link = "",
+    email = "",
+    issued = "",
+    issuedId = "",
+    query = "",
+    did = "",
+    ingress = "",
+    secret_ref = "",
+    reason = "";
+  let full = false,
+    cancelled = false;
+  const languages = ["it", "ru", "en"];
+  async function api(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    cursor = "",
+  ) {
+    const r = await fetch("/api/v1/" + path, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF": "1",
+        "Idempotency-Key": crypto.randomUUID(),
+        "X-Cursor": cursor,
+        "X-Search": encodeURIComponent(query),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw r.status;
+    return r.json();
+  }
+  async function run(fn: () => Promise<unknown>) {
+    busy = true;
+    error = "";
+    try {
+      await fn();
+    } catch (e) {
+      if (e === 401) {
+        me = undefined;
+        items = [];
+        detail = undefined;
+      }
+      error =
+        t[
+          e === 403
+            ? 40
+            : e === 409
+              ? 41
+              : e === 429
+                ? 43
+                : e instanceof TypeError
+                  ? 42
+                  : 48
+        ];
+    } finally {
+      busy = false;
+    }
+  }
+  async function refresh() {
+    me = await api("me").catch((e) => {
+      if (e !== 401) throw e;
+    });
+    if (me?.workspace) {
+      line = await api("line").catch((e) => {
+        if (e !== 404) throw e;
+      });
+      a = await api("assistant");
+      items = await api("calls");
+    }
+    if (me?.admin) {
+      if (!me.workspace) page = 14;
+      lines = await api("admin/lines");
+      health = await api("admin/health");
+      usage = await api("admin/usage");
+      audit = await api("admin/audit");
+    }
+  }
+  function change(
+    path: string,
+    body: unknown = {},
+    method = "POST",
+    ask = false,
+  ) {
+    if (ask && !confirm(t[50])) return;
+    run(async () => {
+      await api(path, method, body);
+      code = link = "";
+      detail = undefined;
+      await refresh();
+    });
+  }
+  function date(s: string) {
+    return new Date(s).toLocaleString(locale, { timeZone: "Europe/Rome" });
+  }
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(items)], { type: "application/json" }),
+    );
+    const el = document.createElement("a");
+    el.href = url;
+    el.download = "messages.json";
+    el.click();
+    URL.revokeObjectURL(url);
+  }
+  onMount(() => {
+    locale = (localStorage.getItem("locale") as keyof typeof copy) || "ru";
+    run(refresh);
+  });
+</script>
+
+<header>
+  <strong><span>◖)))</span> Call Secretary</strong>
+  <select
+    aria-label="Language"
+    bind:value={locale}
+    on:change={(e) => {
+      localStorage.setItem("locale", e.currentTarget.value);
+      document.documentElement.lang = e.currentTarget.value;
+    }}
+    ><option value="ru">Русский</option><option value="it">Italiano</option
+    ><option value="en">English</option></select
+  >
+  {#if me}<button
+      class="light"
+      on:click={() =>
+        run(async () => {
+          await api("logout", "POST");
+          location.replace("/");
+        })}>{t[15]}</button
+    >{/if}
+</header>
+<main>
+  <div role="status">
+    {busy ? t[46] : error}
+    {#if error}<button on:click={() => run(refresh)}>{t[39]}</button>{/if}
+  </div>
+  {#if !me}
+    <div class="hero">
+      <section>
+        <small>● {t[47]}</small>
+        <h1>{t[0]}</h1>
+        <p>{t[1]}</p>
+        <div class="wave" aria-hidden="true">
+          {#each Array(48) as _, i}<i
+              style:height={12 +
+                Math.abs(Math.sin(i * 0.47) * Math.cos(i * 0.12)) * 88 +
+                "%"}
+            ></i>{/each}
+        </div>
+      </section>
+      <article>
+        <h2>{t[2]}</h2>
+        <form
+          on:submit|preventDefault={() =>
+            run(async () => {
+              location.assign(
+                (await api("auth/start", "POST", { invite })).url,
+              );
+            })}
+        >
+          <label
+            >{t[3]}<input
+              type="password"
+              autocomplete="off"
+              bind:value={invite}
+            /></label
+          >
+          <p>{t[5]}</p>
+          <button disabled={busy}>{t[4]} →</button>
+        </form>
+      </article>
+    </div>
+  {:else if me.pending}<h1>{t[2]}</h1>
+    <button on:click={() => change("enrollment/claim")}>{t[6]}</button>
+  {:else}
+    <nav>
+      {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
+            class:light={page !== n}
+            on:click={() => {
+              page = n;
+              detail = undefined;
+            }}>{t[n]}</button
+          >{/if}{/each}<button class="light" on:click={() => run(refresh)}
+        >{t[44]}</button
+      >
+    </nav>
+    {#if line && page !== 14}<article>
+        <small>{t[7]} · {line.state}</small>
+        <h2>{line.did}</h2>
+        {#if line.state === "pending"}
+          <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
+          <p>{t[line.direct ? 11 : 10]}</p>
+          <p>{t[54]}</p>
+          {#if line.verified}<button
+              on:click={() =>
+                change("line/confirm", { forwarded: line?.direct })}
+              >{t[9]}</button
+            >
+          {:else}<button
+              on:click={() =>
+                run(async () => {
+                  code = (await api("line/challenges", "POST")).code;
+                })}>{t[8]}</button
+            >
+            {#if code}<h2>{code}</h2>
+              {t[57]}
+              <button on:click={() => run(refresh)}>{t[44]}</button>{/if}{/if}
+        {/if}
+      </article>{/if}
+    {#if page === 12}
+      <h1>{t[12]}</h1>
+      <form class="row" on:submit|preventDefault={() => run(refresh)}>
+        <input
+          aria-label={t[16]}
+          placeholder={t[16]}
+          bind:value={query}
+        /><button>{t[51]}</button><button
+          type="button"
+          class="light"
+          on:click={download}>{t[45]}</button
+        >
+      </form>
+      {#if detail}
+        <article>
+          <button class="light" on:click={() => (detail = undefined)}
+            >← {t[12]}</button
+          >
+          <h2>{date(detail.started)}</h2>
+          {detail.outcome}
+          <p>{detail.summary}</p>
+          <details>
+            <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
+                {text}
+              </p>{/each}
+          </details>
+          <button
+            class="danger"
+            on:click={() =>
+              change("calls/" + detail?.id, undefined, "DELETE", true)}
+            >{t[19]}</button
+          >
+        </article>
+      {:else}
+        {#each items as item}
+          <button
+            class="message"
+            on:click={() =>
+              run(async () => {
+                detail = await api("calls/" + item.id);
+              })}
+            ><small>{date(item.started)} · {item.outcome}</small><br
+            />{item.summary || "…"}</button
+          >
+        {:else}<p>{t[17]}</p>{/each}
+        {#if items.length && items.length % 30 === 0}<button
+            on:click={() =>
+              run(
+                async () =>
+                  (items = [
+                    ...items,
+                    ...(await api("calls", "GET", undefined, items.at(-1)?.id)),
+                  ]),
+              )}>{t[18]}</button
+          >{/if}
+      {/if}
+    {:else if page === 13 && a}
+      <h1>{t[13]}</h1>
+      <article>
+        <h2>{t[53]}</h2>
+        <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
+        <label
+          >{t[21]}<select bind:value={a.voice}
+            ><option>marin</option><option>cedar</option></select
+          ></label
+        >
+        <label>{t[22]}<input maxlength="120" bind:value={a.greeting} /></label>
+        <label
+          >{t[23]}<select bind:value={a.language}
+            >{#each languages as l}<option>{l}</option>{/each}</select
+          ></label
+        >
+        <label
+          >{t[24]}<select bind:value={a.summary}
+            >{#each languages as l}<option>{l}</option>{/each}</select
+          ></label
+        >
+        <label
+          >{t[25]}<input
+            type="number"
+            min="1"
+            max="30"
+            bind:value={a.days}
+          /></label
+        >
+        <label><input type="checkbox" bind:checked={a.enabled} />{t[26]}</label>
+        <button on:click={() => change("assistant", a, "PATCH")}>{t[27]}</button
+        >
+      </article>
+      <article>
+        <h2>Telegram</h2>
+        <p>{t[30]}</p>
+        {#if !line?.linked}
+          <button
+            on:click={() =>
+              run(
+                async () => (link = (await api("telegram/link", "POST")).token),
+              )}>{t[31]}</button
+          >
+          {#if link}<p>/start {link}</p>
+            <label><input type="checkbox" bind:checked={full} />{t[32]}</label
+            ><button on:click={() => change("telegram/confirm", { full })}
+              >{t[33]}</button
+            >{/if}
+        {/if}
+        <button
+          class="light"
+          on:click={() => change("telegram/link", {}, "DELETE", true)}
+          >{t[56]}</button
+        >
+      </article>
+      {#if line}<p>{t[29]}</p>
+        <button
+          class="danger"
+          on:click={() => change("line/disconnect", {}, "POST", true)}
+          >{t[28]}</button
+        >{/if}
+    {:else if me.admin && health}
+      <h1>{t[14]}</h1>
+      <div class="grid">
+        <article>
+          <h2>{t[36]}</h2>
+          {#each Object.entries(health) as [k, v]}<p>{k} · {v}</p>{/each}
+        </article>
+        <article>
+          <h2>{t[37]}</h2>
+          EUR · {usage.spent / 1e6}
+          <p>Hold · {usage.held / 1e6}</p>
+        </article>
+      </div>
+      <article>
+        <h2>{t[34]}</h2>
+        <label
+          >Email<input
+            type="email"
+            placeholder="u1@example.invalid"
+            bind:value={email}
+          /></label
+        >
+        <button
+          on:click={() =>
+            run(async () => {
+              const r = await api("admin/invitations", "POST", { email });
+              issued = r.invite;
+              issuedId = r.id;
+            })}>{t[34]}</button
+        >
+        {#if issued}<p>{issued}</p>
+          <button
+            class="light"
+            on:click={() =>
+              run(async () => {
+                await api("admin/invitations/" + issuedId, "DELETE");
+                issued = "";
+              })}>{t[56]}</button
+          >{/if}
+      </article>
+      <article>
+        <h2>{t[35]}</h2>
+        <label>DID<input bind:value={did} /></label>
+        <label>Ingress<input bind:value={ingress} /></label><label
+          >Secret reference<input bind:value={secret_ref} /></label
+        >
+        <button
+          on:click={() => change("admin/lines", { did, ingress, secret_ref })}
+          >{t[35]}</button
+        >
+      </article>
+      <label>{t[59]}<input bind:value={reason} /></label>
+      <label><input type="checkbox" bind:checked={cancelled} />{t[58]}</label>
+      {#each lines as l}<article>
+          <strong>{l.did}</strong> · {l.state}
+          <p>SIP · {l.registered || "—"}</p>
+          {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
+            <button
+              on:click={() =>
+                change(
+                  "admin/lines/" + l.id + "/transition",
+                  { state, ver: l.ver, cancelled, reason },
+                  "POST",
+                  true,
+                )}>{state}</button
+            >{/each}
+        </article>{/each}
+      <h2>{t[38]}</h2>
+      {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
+    {/if}
+  {/if}
+  <footer>{t[49]} {t[29]}</footer>
+</main>
+
+<style>
+  :global(body) {
+    margin: 0;
+    background: #f6f7f2;
+    color: #123831;
+    font:
+      16px/1.55 system-ui,
+      sans-serif;
+  }
+  :global(*) {
+    box-sizing: border-box;
+  }
+  header,
+  nav,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  header {
+    padding: 18px 6%;
+    border-bottom: 1px solid #dfe5df;
+    background: white;
+  }
+  header strong {
+    margin-right: auto;
+    letter-spacing: -0.7px;
+    font-size: 19px;
+  }
+  span {
+    color: #197668;
+    margin-right: 6px;
+  }
+  main {
+    width: min(90%, 1020px);
+    margin: 4vh auto;
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2 {
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+  }
+  h1 {
+    font-size: clamp(34px, 5vw, 62px);
+  }
+  p,
+  footer {
+    color: #47615b;
+  }
+  article,
+  .message {
+    background: white;
+    border: 1px solid #dce5dc;
+    border-radius: 22px;
+    padding: clamp(18px, 3vw, 34px);
+    margin: 18px 0;
+  }
+  .message {
+    color: inherit;
+    text-align: left;
+    width: 100%;
+    margin-bottom: 0;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    border: 1px solid #b4c6bf;
+    border-radius: 12px;
+    padding: 11px 15px;
+    max-width: 100%;
+    background: white;
+    color: inherit;
+  }
+  button {
+    background: #115c50;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+  }
+  button:hover {
+    box-shadow: 0 0 0 2px #64998c;
+  }
+  button:disabled {
+    opacity: 0.6;
+  }
+  :global(:focus-visible) {
+    outline: 3px solid #b65b14;
+    outline-offset: 3px;
+  }
+  .light {
+    background: #e2eee8;
+    color: #135145;
+  }
+  .danger {
+    background: #993e32;
+    margin-top: 12px;
+  }
+  label {
+    display: block;
+    margin: 16px 0;
+  }
+  label input:not([type="checkbox"]),
+  label select {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+  }
+  .hero,
+  .grid {
+    display: grid;
+    align-items: center;
+    gap: 3vw;
+    grid-template-columns: 1.35fr 1fr;
+  }
+  .hero {
+    margin: 10vh 0;
+  }
+  .hero p {
+    font-size: 18px;
+  }
+  .hero button {
+    width: 100%;
+  }
+  .wave {
+    display: flex;
+    align-items: center;
+    gap: 1%;
+    height: 90px;
+  }
+  i {
+    width: 1%;
+    background: #25927c;
+    border-radius: 8px;
+  }
+  small {
+    color: #196652;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+  }
+  footer {
+    margin-top: 48px;
+    padding-top: 22px;
+    border-top: 1px solid #d6dfd9;
+    font-size: 14px;
+  }
+  @media (max-width: 720px) {
+    .hero,
+    .grid {
+      display: block;
+      margin: 26px 0;
+    }
+    .wave {
+      height: 42px;
+    }
+    header {
+      gap: 4px;
+      padding: 12px 4%;
+    }
+    header select {
+      padding: 10px 5px;
+    }
+    main {
+      margin-top: 14px;
+    }
+  }
+</style>
