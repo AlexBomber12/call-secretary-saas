@@ -117,7 +117,7 @@ async def summary(r):
         await asyncio.sleep(6)
     if b["input"].startswith("marker-101 "):
         await asyncio.sleep(1.5)
-    return web.json_response({"output": [{"content": [{"text": b["input"][:2000]}]}]})
+    return web.json_response({"id": secrets.token_urlsafe(), "usage": {"input_tokens": 8, "output_tokens": 5}, "output": [{"content": [{"text": b["input"][:2000]}]}]})
 
 
 @routes.post("/sendMessage")
@@ -270,6 +270,9 @@ async def audio(r):
                         "delta": base64.b64encode(block).decode(),
                     }
                 )
+            receipt = {"id": secrets.token_urlsafe(), "usage": {"input_tokens": 20, "output_tokens": 7}}
+            for _ in range(2):
+                await ws.send_json({"type": "response.done", "response": receipt})
     connections.discard(ws)
     return ws
 

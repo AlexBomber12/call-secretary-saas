@@ -33,8 +33,8 @@ async fn step(p: &PgPool) -> Result<bool> {
         let r=sqlx::query("select settings->>'summary' as lang,(select string_agg(body,' ' order by seq) from utterances where id=$1) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
         t.commit().await?;
         let body = r.get::<Option<String>, _>("body").unwrap_or_default();
-        let text = if body.is_empty() {
-            String::new()
+        let (text, receipt) = if body.is_empty() {
+            (String::new(), serde_json::Value::Null)
         } else {
             summarize(p, &body, r.get("lang")).await?
         };
@@ -44,6 +44,7 @@ async fn step(p: &PgPool) -> Result<bool> {
         if locked.is_none() {
             return Ok(true);
         }
+        costs::meter(&mut t, id, "responses", &receipt).await?;
         sqlx::query("update calls set summary=$2 where id=$1")
             .bind(id)
             .bind(text)

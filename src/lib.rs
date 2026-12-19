@@ -6,6 +6,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use uuid::Uuid;
 
+pub mod costs;
 pub mod profiles;
 pub mod providers;
 pub mod vault;

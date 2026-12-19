@@ -137,7 +137,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     };
     if row.get::<&str, _>("state") == "active" {
         let (hold, rate) = profiles::reservation(&mut t).await?;
-        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(hold+spent) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(hold+spent) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from slots").bind(w).bind(hold).fetch_one(&mut *t).await?;
+        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets").bind(w).bind(hold).fetch_one(&mut *t).await?;
         ensure!(ok);
         c.f = Some(
             sqlx::query_scalar(
@@ -268,6 +268,12 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         match v["type"].as_str().unwrap_or_default(){
         "session.updated"=>ready=true,
         "input_audio_buffer.speech_started"=>{speaking=true;audio.clear();idle=Instant::now()},
+        "response.done"=>{
+        let mut t=p.begin().await?;
+        sqlx::query("select id from slots where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() for update").bind(c.id).bind(c.f).fetch_one(&mut *t).await?;
+        costs::meter(&mut t,c.id,"realtime",&v["response"]).await?;
+        t.commit().await?;
+        }
         "response.output_audio.delta"=>{
         let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
         ensure!(audio.len()+pcm.len()/3<=48000);

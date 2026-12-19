@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 #[path = "../checkpoint.rs"]
 mod checkpoint;
+#[path = "../invoice.rs"]
+mod invoice;
 #[path = "../mail.rs"]
 mod mail;
 #[path = "../oauth.rs"]
@@ -297,7 +299,12 @@ async fn route(
         if !admin {
             bail!("403")
         }
-        if verb != "GET" && !matches!(path, "admin/config/preview" | "admin/sip/preview") {
+        if verb != "GET"
+            && !matches!(
+                path,
+                "admin/config/preview" | "admin/sip/preview" | "admin/charges/preview"
+            )
+        {
             let key = header("idempotency-key");
             if key.len() < 16
                 || exec!(
@@ -450,6 +457,14 @@ async fn route(
                     "select jsonb_build_object('active',count(*) filter(where state='active'),'blocked',count(*) filter(where state='blocked'),'failures',(select count(*) from events),'uncertain',(select count(*) from jobs where state in ('blocked','unknown'))) from slots"
                 )
             }
+            ("GET", ["admin", "charges"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(c)-'ws' order by started desc,id),'[]') from (select * from charges where state='closed' order by started desc,id limit 100)c"
+                )
+            }
+            ("POST", ["admin", "charges", "preview"]) | ("POST", ["admin", "charges"]) => {
+                out = invoice::plan(&mut tx, uid, &v, path == "admin/charges").await?
+            }
             ("GET", ["admin", "usage"]) => {
                 out = val!(
                     "select jsonb_build_object('held',coalesce(sum(hold),0),'spent',coalesce(sum(spent),0),'currency','EUR') from slots"
@@ -496,6 +511,12 @@ async fn route(
                     );
                     out = json!({"token":secret});
                 }
+            }
+            ("GET", ["costs"]) => {
+                out = val!(
+                    "select jsonb_build_object('input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
+                    w
+                )
             }
             ("GET", ["tasks"]) => {
                 out = val!(

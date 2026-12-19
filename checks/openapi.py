@@ -40,6 +40,11 @@ Task id:u created version:i title state
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
+Totals input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Charge id:u state started rate input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Invoice id:u provider reference amount:i currency
+InvoiceApply id:u provider reference amount:i currency proof
+InvoicePlan budget:i invoiced:i proof
 Error code request_id:u
 Status ok:b?
 Claim claimed:b
@@ -124,6 +129,10 @@ get admin/lines Number[]
 post admin/lines Status Inventory
 post admin/lines/{id}/transition Status Transition
 get admin/health Health
+get costs Totals
+get admin/charges Charge[]
+post admin/charges/preview InvoicePlan Invoice
+post admin/charges InvoicePlan InvoiceApply
 get admin/usage Usage
 get admin/audit Audit[]""".splitlines():
     m, path, *body = row.split()
@@ -143,7 +152,7 @@ get admin/audit Audit[]""".splitlines():
         param("id", "path")
     if m != "get":
         param("X-CSRF")
-    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview") and m != "get":
+    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview","admin/charges/preview") and m != "get":
         param("Idempotency-Key")
     if path in ["calls", "export"]:
         param("X-Search", required=False)

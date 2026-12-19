@@ -123,7 +123,7 @@ pub async fn realtime(
     let (ws, _) = connect_async(req).await?;
     Ok(ws)
 }
-pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<String> {
+pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V)> {
     let req = if sandbox() {
         http()?
             .post("http://peer:8000/responses")
@@ -138,7 +138,7 @@ pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<String> {
         .as_str()
         .unwrap_or_default();
     ensure!(!s.is_empty() && s.len() <= 4096);
-    Ok(s.into())
+    Ok((s.into(), v))
 }
 #[derive(Debug, PartialEq)]
 pub enum Delivery {

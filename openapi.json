@@ -1877,6 +1877,161 @@
         }
       }
     },
+    "/costs": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Totals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/charges": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Charge"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceApply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/admin/charges/preview": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Invoice"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/admin/usage": {
       "get": {
         "parameters": [],
@@ -2976,6 +3131,188 @@
           "held",
           "spent",
           "currency"
+        ]
+      },
+      "Totals": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "receipts": {
+            "type": "integer"
+          },
+          "estimate": {
+            "type": "integer"
+          },
+          "invoiced": {
+            "type": "integer"
+          },
+          "carrier": {
+            "type": "integer"
+          },
+          "openai": {
+            "type": "integer"
+          },
+          "budget": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "output",
+          "receipts",
+          "estimate",
+          "invoiced",
+          "carrier",
+          "openai",
+          "budget",
+          "currency"
+        ]
+      },
+      "Charge": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "started": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "string"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "receipts": {
+            "type": "integer"
+          },
+          "estimate": {
+            "type": "integer"
+          },
+          "invoiced": {
+            "type": "integer"
+          },
+          "carrier": {
+            "type": "integer"
+          },
+          "openai": {
+            "type": "integer"
+          },
+          "budget": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "started",
+          "rate",
+          "input",
+          "output",
+          "receipts",
+          "estimate",
+          "invoiced",
+          "carrier",
+          "openai",
+          "budget",
+          "currency"
+        ]
+      },
+      "Invoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "reference",
+          "amount",
+          "currency"
+        ]
+      },
+      "InvoiceApply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "reference",
+          "amount",
+          "currency",
+          "proof"
+        ]
+      },
+      "InvoicePlan": {
+        "type": "object",
+        "properties": {
+          "budget": {
+            "type": "integer"
+          },
+          "invoiced": {
+            "type": "integer"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "budget",
+          "invoiced",
+          "proof"
         ]
       },
       "Error": {
