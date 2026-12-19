@@ -1,35 +1,40 @@
 <script lang="ts">
+  const preventDefault = (fn: () => void) => (e: SubmitEvent) => {
+    e.preventDefault();
+    fn();
+  };
+
   import { onMount } from "svelte";
   import { copy } from "../catalog";
   import type { components } from "../api";
   type S = components["schemas"];
-  let locale: keyof typeof copy = "ru";
-  $: t = copy[locale];
-  let me: S["Me"] | undefined,
-    line: S["Line"] | undefined,
-    a: S["Assistant"] | undefined,
-    detail: S["Detail"] | undefined;
-  let items: S["Call"][] = [];
-  let lines: S["Number"][] = [];
-  let health: S["Health"],
-    usage: S["Usage"],
-    audit: S["Audit"][] = [];
-  let page = 12,
-    busy = true,
-    error = "",
-    invite = "",
-    code = "",
-    link = "",
-    email = "",
-    issued = "",
-    issuedId = "",
-    query = "",
-    did = "",
-    ingress = "",
-    secret_ref = "",
-    reason = "";
-  let full = false,
-    cancelled = false;
+  let locale: keyof typeof copy = $state("ru");
+  let t = $derived(copy[locale]);
+  let me: S["Me"] | undefined = $state(),
+    line: S["Line"] | undefined = $state(),
+    a: S["Assistant"] | undefined = $state(),
+    detail: S["Detail"] | undefined = $state();
+  let items: S["Call"][] = $state([]);
+  let lines: S["Number"][] = $state([]);
+  let health: S["Health"] | undefined = $state(),
+    usage: S["Usage"] | undefined = $state(),
+    audit: S["Audit"][] = $state([]);
+  let page = $state(12),
+    busy = $state(true),
+    error = $state(""),
+    invite = $state(""),
+    code = $state(""),
+    link = $state(""),
+    email = $state(""),
+    issued = $state(""),
+    issuedId = $state(""),
+    query = $state(""),
+    did = $state(""),
+    ingress = $state(""),
+    secret_ref = $state(""),
+    reason = $state("");
+  let full = $state(false),
+    cancelled = $state(false);
   const languages = ["it", "ru", "en"];
   async function api(
     path: string,
@@ -135,7 +140,7 @@
   <select
     aria-label="Language"
     bind:value={locale}
-    on:change={(e) => {
+    onchange={(e) => {
       localStorage.setItem("locale", e.currentTarget.value);
       document.documentElement.lang = e.currentTarget.value;
     }}
@@ -144,7 +149,7 @@
   >
   {#if me}<button
       class="light"
-      on:click={() =>
+      onclick={() =>
         run(async () => {
           await api("logout", "POST");
           location.replace("/");
@@ -154,7 +159,7 @@
 <main>
   <div role="status">
     {busy ? t[46] : error}
-    {#if error}<button on:click={() => run(refresh)}>{t[39]}</button>{/if}
+    {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
   </div>
   {#if !me}
     <div class="hero">
@@ -173,12 +178,13 @@
       <article>
         <h2>{t[2]}</h2>
         <form
-          on:submit|preventDefault={() =>
+          onsubmit={preventDefault(() =>
             run(async () => {
               location.assign(
                 (await api("auth/start", "POST", { invite })).url,
               );
-            })}
+            }),
+          )}
         >
           <label
             >{t[3]}<input
@@ -193,16 +199,16 @@
       </article>
     </div>
   {:else if me.pending}<h1>{t[2]}</h1>
-    <button on:click={() => change("enrollment/claim")}>{t[6]}</button>
+    <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
   {:else}
     <nav>
       {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
-            class:light={page !== n}
-            on:click={() => {
+            class={{light:page!==n}}
+            onclick={() => {
               page = n;
               detail = undefined;
             }}>{t[n]}</button
-          >{/if}{/each}<button class="light" on:click={() => run(refresh)}
+          >{/if}{/each}<button class="light" onclick={() => run(refresh)}
         >{t[44]}</button
       >
     </nav>
@@ -214,24 +220,24 @@
           <p>{t[line.direct ? 11 : 10]}</p>
           <p>{t[54]}</p>
           {#if line.verified}<button
-              on:click={() =>
+              onclick={() =>
                 change("line/confirm", { forwarded: line?.direct })}
               >{t[9]}</button
             >
           {:else}<button
-              on:click={() =>
+              onclick={() =>
                 run(async () => {
                   code = (await api("line/challenges", "POST")).code;
                 })}>{t[8]}</button
             >
             {#if code}<h2>{code}</h2>
               {t[57]}
-              <button on:click={() => run(refresh)}>{t[44]}</button>{/if}{/if}
+              <button onclick={() => run(refresh)}>{t[44]}</button>{/if}{/if}
         {/if}
       </article>{/if}
     {#if page === 12}
       <h1>{t[12]}</h1>
-      <form class="row" on:submit|preventDefault={() => run(refresh)}>
+      <form class="row" onsubmit={preventDefault(() => run(refresh))}>
         <input
           aria-label={t[16]}
           placeholder={t[16]}
@@ -239,12 +245,12 @@
         /><button>{t[51]}</button><button
           type="button"
           class="light"
-          on:click={download}>{t[45]}</button
+          onclick={download}>{t[45]}</button
         >
       </form>
       {#if detail}
         <article>
-          <button class="light" on:click={() => (detail = undefined)}
+          <button class="light" onclick={() => (detail = undefined)}
             >← {t[12]}</button
           >
           <h2>{date(detail.started)}</h2>
@@ -257,7 +263,7 @@
           </details>
           <button
             class="danger"
-            on:click={() =>
+            onclick={() =>
               change("calls/" + detail?.id, undefined, "DELETE", true)}
             >{t[19]}</button
           >
@@ -266,7 +272,7 @@
         {#each items as item}
           <button
             class="message"
-            on:click={() =>
+            onclick={() =>
               run(async () => {
                 detail = await api("calls/" + item.id);
               })}
@@ -275,7 +281,7 @@
           >
         {:else}<p>{t[17]}</p>{/each}
         {#if items.length && items.length % 30 === 0}<button
-            on:click={() =>
+            onclick={() =>
               run(
                 async () =>
                   (items = [
@@ -315,38 +321,37 @@
           /></label
         >
         <label><input type="checkbox" bind:checked={a.enabled} />{t[26]}</label>
-        <button on:click={() => change("assistant", a, "PATCH")}>{t[27]}</button
-        >
+        <button onclick={() => change("assistant", a, "PATCH")}>{t[27]}</button>
       </article>
       <article>
         <h2>Telegram</h2>
         <p>{t[30]}</p>
         {#if !line?.linked}
           <button
-            on:click={() =>
+            onclick={() =>
               run(
                 async () => (link = (await api("telegram/link", "POST")).token),
               )}>{t[31]}</button
           >
           {#if link}<p>/start {link}</p>
             <label><input type="checkbox" bind:checked={full} />{t[32]}</label
-            ><button on:click={() => change("telegram/confirm", { full })}
+            ><button onclick={() => change("telegram/confirm", { full })}
               >{t[33]}</button
             >{/if}
         {/if}
         <button
           class="light"
-          on:click={() => change("telegram/link", {}, "DELETE", true)}
+          onclick={() => change("telegram/link", {}, "DELETE", true)}
           >{t[56]}</button
         >
       </article>
       {#if line}<p>{t[29]}</p>
         <button
           class="danger"
-          on:click={() => change("line/disconnect", {}, "POST", true)}
+          onclick={() => change("line/disconnect", {}, "POST", true)}
           >{t[28]}</button
         >{/if}
-    {:else if me.admin && health}
+    {:else if me.admin && health && usage}
       <h1>{t[14]}</h1>
       <div class="grid">
         <article>
@@ -369,7 +374,7 @@
           /></label
         >
         <button
-          on:click={() =>
+          onclick={() =>
             run(async () => {
               const r = await api("admin/invitations", "POST", { email });
               issued = r.invite;
@@ -379,7 +384,7 @@
         {#if issued}<p>{issued}</p>
           <button
             class="light"
-            on:click={() =>
+            onclick={() =>
               run(async () => {
                 await api("admin/invitations/" + issuedId, "DELETE");
                 issued = "";
@@ -393,7 +398,7 @@
           >Secret reference<input bind:value={secret_ref} /></label
         >
         <button
-          on:click={() => change("admin/lines", { did, ingress, secret_ref })}
+          onclick={() => change("admin/lines", { did, ingress, secret_ref })}
           >{t[35]}</button
         >
       </article>
@@ -404,7 +409,7 @@
           <p>SIP · {l.registered || "—"}</p>
           {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
             <button
-              on:click={() =>
+              onclick={() =>
                 change(
                   "admin/lines/" + l.id + "/transition",
                   { state, ver: l.ver, cancelled, reason },

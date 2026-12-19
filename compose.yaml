@@ -1,0 +1,64 @@
+# Invoke through offline/compose.py. Build while connected, run internally.
+x-common: &common
+  MODE: synthetic
+  ORIGIN: https://localhost:8443
+  CONTROL_KEY: ${CONTROL_KEY:?generate a disposable key}
+services:
+  postgres:
+    build: {context: ., target: db}
+    environment:
+      POSTGRES_DB: family_test
+      POSTGRES_PASSWORD: ${PG_ADMIN:?}
+      API_PASSWORD: ${API_PASSWORD:?}
+      VOICE_PASSWORD: ${VOICE_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d family_test"]
+      interval: 2s
+      retries: 20
+    volumes: [family:/var/lib/postgresql/data]
+  peer:
+    build: {context: ., target: peer}
+    command: ["python3","/offline/peer.py"]
+  voice:
+    build: {context: ., target: runtime}
+    command: ["/bin/voice"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *common
+      DATABASE_URL: postgres://cs_voice:${VOICE_PASSWORD:?}@postgres/family_test
+  api:
+    build: {context: ., target: runtime}
+    command: ["/bin/api"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      peer: {condition: service_started}
+    environment:
+      <<: *common
+      BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      DATABASE_URL: postgres://cs_api:${API_PASSWORD:?}@postgres/family_test
+  web:
+    build: {context: ., target: web}
+    depends_on: [api,peer]
+    ports: ["127.0.0.1:8443:8443"]
+  asterisk:
+    build: {context: ., target: pbx}
+    depends_on: [voice]
+    environment:
+      CONTROL_KEY: ${CONTROL_KEY:?}
+    volumes: [spool:/var/spool/asterisk/events]
+  acceptance:
+    profiles: [checks]
+    build: {context: ., target: test}
+    network_mode: service:asterisk
+    depends_on: [api,asterisk]
+    environment:
+      BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      FULL: "yes"
+    command: ["python3","-u","/checks/journey.py"]
+networks:
+  default:
+    internal: true
+volumes:
+  family:
+  spool:

@@ -66,7 +66,7 @@ fn field<'a>(v: &'a V, k: &str) -> Result<&'a str> {
         .ok_or(anyhow::anyhow!("422"))
 }
 fn uuid(s: &str) -> Result<Uuid> {
-    Ok(s.parse().map_err(|_| anyhow::anyhow!("404"))?)
+    s.parse().map_err(|_| anyhow::anyhow!("404"))
 }
 async fn route(
     p: PgPool,
