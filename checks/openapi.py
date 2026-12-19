@@ -6,6 +6,10 @@ Assistant name language summary voice greeting enabled:b days:i version:i
 Call id:u started outcome summary:n
 Detail id:u started outcome summary:n transcript:a
 Line did state direct:b verified:b linked:b
+Member id:u email did:n disabled:b version:i
+Access disabled:b version:i
+Invitation id:u email expires
+Integration provider mode
 Invite email
 Issued invite id:u
 Inventory did ingress secret_ref
@@ -21,7 +25,7 @@ Usage held:i spent:i currency
 Error code request_id:u
 Status ok:b?
 Claim claimed:b
-Number id:u did state ver:i registered:n
+Number id:u did state ver:i registered:n ingress
 Audit id:u action created""".splitlines():
     n, *fields = row.split()
     p = {}
@@ -73,6 +77,10 @@ post export Call[]
 post telegram/link Link
 delete telegram/link
 post telegram/confirm Status Consent
+get admin/members Member[]
+post admin/members/{id}/access Status Access
+get admin/integrations Integration[]
+get admin/invitations Invitation[]
 post admin/invitations Issued Invite
 delete admin/invitations/{id}
 get admin/lines Number[]

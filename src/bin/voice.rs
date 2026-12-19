@@ -105,6 +105,21 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         v["did"].as_str()
     ));
     let w = row.get("ws");
+    // Never queue another workspace behind a changing member's privacy receipt.
+    ensure!(
+        sqlx::query_scalar::<_, bool>(
+            "select pg_try_advisory_xact_lock(hashtextextended($1::uuid::text,0))"
+        )
+        .bind(w)
+        .fetch_one(&mut *t)
+        .await?
+    );
+    ensure!(
+        sqlx::query_scalar::<_, bool>("select not disabled from accounts where ws=$1")
+            .bind(w)
+            .fetch_one(&mut *t)
+            .await?
+    );
     let assignment = row.get("id");
     scope(&mut t, w).await?;
     sqlx::query("insert into seen values($1,now())")

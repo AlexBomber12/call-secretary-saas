@@ -175,10 +175,12 @@ async fn route(
         .await
         .map_err(|_| anyhow::anyhow!("403"))?;
         let inv: Option<String> = f.get("invite");
-        let u = sqlx::query("select * from accounts where issuer=$1 and sub=$2")
+        // Serialize session creation with member suspension, after the provider exchange.
+        let mut callback = p.begin().await?;
+        let u = sqlx::query("select * from accounts where issuer=$1 and sub=$2 for share")
             .bind(issuer())
             .bind(&sub)
-            .fetch_optional(&p)
+            .fetch_optional(&mut *callback)
             .await?;
         if u.as_ref().is_some_and(|x| x.get("disabled")) {
             bail!("403")
@@ -188,9 +190,10 @@ async fn route(
             || inv.is_some()
                 && u.as_ref()
                     .is_some_and(|x| x.get::<Option<Uuid>, _>("ws").is_none());
-        if pending && !sqlx::query_scalar::<_,bool>("select exists(select from invites where token=$1 and email=$2 and not used and expires>now())").bind(&inv).bind(&email).fetch_one(&p).await?{bail!("403")}
+        if pending && !sqlx::query_scalar::<_,bool>("select exists(select from invites where token=$1 and email=$2 and not used and expires>now())").bind(&inv).bind(&email).fetch_one(&mut *callback).await?{bail!("403")}
         let k = token();
-        sqlx::query("insert into sessions(token,uid,issuer,sub,email,invite,expires) values($1,$2,$3,$4,$5,$6,now()+make_interval(mins=>$7))").bind(hash(&k)).bind(if pending{None}else{uid}).bind(issuer()).bind(sub).bind(email).bind(inv).bind(if pending{10}else{720}).execute(&p).await?;
+        sqlx::query("insert into sessions(token,uid,issuer,sub,email,invite,expires) values($1,$2,$3,$4,$5,$6,now()+make_interval(mins=>$7))").bind(hash(&k)).bind(if pending{None}else{uid}).bind(issuer()).bind(sub).bind(email).bind(inv).bind(if pending{10}else{720}).execute(&mut *callback).await?;
+        callback.commit().await?;
         return Ok(cookie(Redirect::to("/").into_response(), &k));
     }
     let mut tx = p.begin().await?;
@@ -245,9 +248,59 @@ async fn route(
             {
                 bail!("409")
             }
-            exec!("insert into audit(actor,action) values($1,$2)", uid, path);
+            if !matches!(parts.as_slice(), ["admin", "members", _, "access"]) {
+                exec!("insert into audit(actor,action) values($1,$2)", uid, path);
+            }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "invitations"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,email,expires from invites where not used and expires>now() order by expires desc,id)r"
+                )
+            }
+            ("GET", ["admin", "members"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select u.id,u.email,u.disabled,u.access_version as version,l.did from accounts u left join assignments a on a.ws=u.ws and a.ended is null left join lines l on l.id=a.line where not u.admin and u.ws is not null order by u.email,u.id)r"
+                )
+            }
+            ("GET", ["admin", "integrations"]) => {
+                // Deployment mode only. No credential probes or external health requests.
+                out=V::Array(["Google OIDC","Asterisk PJSIP","OpenAI Realtime","OpenAI Responses","Telegram"].iter().map(|name| json!({"provider":name,"mode":if sandbox(){"synthetic"}else{"unverified"}})).collect());
+            }
+            ("POST", ["admin", "members", id, "access"]) => {
+                let target = uuid(id)?;
+                let disabled = v["disabled"].as_bool().ok_or(anyhow::anyhow!("422"))?;
+                let version = v["version"].as_i64().ok_or(anyhow::anyhow!("422"))?;
+                let w=sqlx::query_scalar::<_,Uuid>("update accounts set disabled=$2, access_version=access_version+1 where id=$1 and not admin and ws is not null and disabled<>$2 and access_version=$3 returning ws")
+                    .bind(target).bind(disabled).bind(version).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("409"))?;
+                // Fence admission only for this account while the receipt commits.
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
+                    .bind(w)
+                    .execute(&mut *tx)
+                    .await?;
+                let action = if disabled { "disable" } else { "enable" };
+                if disabled {
+                    scope(&mut tx, w).await?;
+                    exec!("delete from sessions where uid=$1", target);
+                    exec!("delete from challenges where ws=$1", w);
+                    exec!("delete from link_index where ws=$1", w);
+                    exec!(
+                        "update bindings set revoked=now(),link=null where ws=$1 and revoked is null",
+                        w
+                    );
+                    exec!(
+                        "update jobs set state=case when state='running' then 'unknown' else 'blocked' end,fence=null where ws=$1 and kind='send' and state in ('pending','running')",
+                        w
+                    );
+                }
+                exec!(
+                    "insert into audit(actor,action,target) values($1,$2,$3)",
+                    uid,
+                    action,
+                    target
+                );
+                privacy::record(action, w).await?;
+            }
             ("POST", ["admin", "invitations"]) => {
                 let k = token();
                 let email = field(&v, "email")?.to_lowercase();
@@ -280,7 +333,7 @@ async fn route(
             }
             ("GET", ["admin", "lines"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(jsonb_build_object('id',id,'did',did,'state',state,'registered',registered,'ver',ver) order by did),'[]') from lines"
+                    "select coalesce(jsonb_agg(jsonb_build_object('id',id,'did',did,'ingress',ingress,'state',state,'registered',registered,'ver',ver) order by did),'[]') from lines"
                 )
             }
             ("POST", ["admin", "lines", id, "transition"]) => {

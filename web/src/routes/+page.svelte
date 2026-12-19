@@ -5,6 +5,7 @@
   };
 
   import { onMount } from "svelte";
+  import { operator } from "../operator";
   import { copy } from "../catalog";
   import type { components } from "../api";
   type S = components["schemas"];
@@ -34,6 +35,12 @@
   let health: S["Health"] | undefined = $state(),
     usage: S["Usage"] | undefined = $state(),
     audit: S["Audit"][] = $state([]);
+  let members: S["Member"][] = $state([]),
+    invites: S["Invitation"][] = $state([]),
+    integrations: S["Integration"][] = $state([]);
+  const panels = ["access", "numbers", "integrations", "audit"] as const;
+  let panel = $state<(typeof panels)[number]>("access");
+  let labels = $derived(operator[locale]);
   let page = $state(12),
     busy = $state(true),
     error = $state(""),
@@ -64,7 +71,10 @@
         "X-CSRF": "1",
         "Idempotency-Key": crypto.randomUUID(),
         "X-Cursor": cursor,
-        "X-Search": encodeURIComponent(query),
+        "X-Search":
+          path === "calls" || path === "export"
+            ? encodeURIComponent(query)
+            : "",
       },
       body: JSON.stringify(body),
     });
@@ -111,6 +121,10 @@
     }
     if (me?.admin) {
       if (!me.workspace) page = 14;
+      members = await api("admin/members");
+      invites = await api("admin/invitations");
+      integrations = await api("admin/integrations");
+      if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
       health = await api("admin/health");
       usage = await api("admin/usage");
@@ -378,70 +392,147 @@
       <div class="grid">
         <article>
           <h2>{t[36]}</h2>
-          {#each Object.entries(health) as [k, v]}<p>{k} · {v}</p>{/each}
+          {#each Object.entries(health) as [k, v]}<p>
+              {labels.metrics[k as keyof typeof labels.metrics] ?? k} · {v}
+            </p>{/each}
         </article>
         <article>
           <h2>{t[37]}</h2>
           EUR · {usage.spent / 1e6}
-          <p>Hold · {usage.held / 1e6}</p>
+          <p>{labels.metrics.held} · {usage.held / 1e6}</p>
         </article>
       </div>
-      <article>
-        <h2>{t[34]}</h2>
-        <label
-          >Email<input
-            type="email"
-            placeholder="u1@example.invalid"
-            bind:value={email}
-          /></label
-        >
-        <button
-          onclick={() =>
-            run(async () => {
-              const r = await api("admin/invitations", "POST", { email });
-              issued = r.invite;
-              issuedId = r.id;
-            })}>{t[34]}</button
-        >
-        {#if issued}<p>{issued}</p>
+      <nav aria-label={t[14]}>
+        {#each panels as section}
           <button
-            class="light"
+            data-panel={section}
+            class={{ light: panel !== section }}
+            aria-pressed={panel === section}
+            onclick={() => {
+              panel = section;
+              issued = "";
+              cancelled = false;
+              reason = "";
+            }}>{labels[section]}</button
+          >
+        {/each}
+      </nav>
+      {#if panel === "access"}
+        <article data-admin="members">
+          <h2>{labels.members}</h2>
+          {#each members as m}
+            <div class="setting">
+              <div>
+                <strong>{m.email}</strong>
+                <p>{m.did || "—"}</p>
+              </div>
+              <button
+                data-member={m.disabled ? "disabled" : "enabled"}
+                disabled={busy}
+                class={{ danger: !m.disabled }}
+                onclick={() => {
+                  if (confirm(m.disabled ? t[50] : labels.warning))
+                    change("admin/members/" + m.id + "/access", {
+                      version: m.version,
+                      disabled: !m.disabled,
+                    });
+                }}>{m.disabled ? labels.enable : labels.disable}</button
+              >
+            </div>
+          {:else}<p>{labels.empty}</p>{/each}
+        </article>
+        <article>
+          <h2>{t[34]}</h2>
+          <label
+            >Email<input
+              type="email"
+              placeholder="u1@example.invalid"
+              bind:value={email}
+            /></label
+          >
+          <button
             onclick={() =>
               run(async () => {
-                await api("admin/invitations/" + issuedId, "DELETE");
-                issued = "";
-              })}>{t[56]}</button
-          >{/if}
-      </article>
-      <article>
-        <h2>{t[35]}</h2>
-        <label>DID<input bind:value={did} /></label>
-        <label>Ingress<input bind:value={ingress} /></label><label
-          >Secret reference<input bind:value={secret_ref} /></label
-        >
-        <button
-          onclick={() => change("admin/lines", { did, ingress, secret_ref })}
-          >{t[35]}</button
-        >
-      </article>
-      <label>{t[59]}<input bind:value={reason} /></label>
-      <label><input type="checkbox" bind:checked={cancelled} />{t[58]}</label>
-      {#each lines as l}<article>
-          <strong>{l.did}</strong> · {l.state}
-          <p>SIP · {l.registered || "—"}</p>
-          {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
-            <button
-              onclick={() =>
-                change(
-                  "admin/lines/" + l.id + "/transition",
-                  { state, ver: l.ver, cancelled, reason },
-                  "POST",
-                  true,
-                )}>{state}</button
-            >{/each}
-        </article>{/each}
-      <h2>{t[38]}</h2>
-      {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
+                const r = await api("admin/invitations", "POST", { email });
+                issued = r.invite;
+                issuedId = r.id;
+                email = "";
+                await refresh();
+              })}>{t[34]}</button
+          >
+          {#if issued}<p>{issued}</p>{/if}
+          <h3>{labels.pending}</h3>
+          {#each invites as invitation}
+            <div class="setting">
+              <div>
+                <strong>{invitation.email}</strong>
+                <p>{labels.until} {date(invitation.expires)}</p>
+              </div>
+              <button
+                class="light"
+                disabled={busy}
+                onclick={() =>
+                  change(
+                    "admin/invitations/" + invitation.id,
+                    {},
+                    "DELETE",
+                    true,
+                  )}>{t[56]}</button
+              >
+            </div>
+          {:else}<p>{labels.empty}</p>{/each}
+        </article>
+      {:else if panel === "numbers"}
+        <article>
+          <h2>{t[35]}</h2>
+          <p>{labels.inventory}</p>
+          <label>DID<input bind:value={did} /></label>
+          <label>{labels.route}<input bind:value={ingress} /></label><label
+            >{labels.ref}<input bind:value={secret_ref} /></label
+          >
+          <button
+            onclick={() => change("admin/lines", { did, ingress, secret_ref })}
+            >{t[35]}</button
+          >
+        </article>
+        <label>{t[59]}<input bind:value={reason} /></label>
+        <label><input type="checkbox" bind:checked={cancelled} />{t[58]}</label>
+        {#each lines as l}<article>
+            <strong>{l.did}</strong> · {labels.states[
+              l.state as keyof typeof labels.states
+            ] ?? l.state}
+            <p>{labels.route} · {l.ingress}</p>
+            <p>SIP · {l.registered ? date(l.registered) : labels.unknown}</p>
+            {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
+              <button
+                onclick={() =>
+                  change(
+                    "admin/lines/" + l.id + "/transition",
+                    { state, ver: l.ver, cancelled, reason },
+                    "POST",
+                    true,
+                  )}
+                >{labels.actions[state as keyof typeof labels.actions]}</button
+              >{/each}
+          </article>{/each}
+      {:else if panel === "integrations"}
+        <article>
+          <h2>{labels.provider}</h2>
+          <p>{labels.description}</p>
+          {#each integrations as item}
+            <div class="setting">
+              <strong>{item.provider}</strong><span
+                >{item.mode === "synthetic"
+                  ? labels.test
+                  : labels.unknown}</span
+              >
+            </div>
+          {/each}
+        </article>
+      {:else}
+        <h2>{t[38]}</h2>
+        {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
+      {/if}
     {/if}
   {/if}
   <footer>{t[49]} {t[29]}</footer>
@@ -505,6 +596,22 @@
     border-radius: 22px;
     padding: clamp(18px, 3vw, 34px);
     margin: 18px 0;
+  }
+  .setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-top: 1px solid #dce5dc;
+    padding: 16px 0;
+  }
+  .setting p {
+    margin: 2px 0 0;
+  }
+  article {
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
   .message {
     color: inherit;

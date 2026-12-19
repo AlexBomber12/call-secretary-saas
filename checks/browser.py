@@ -208,4 +208,37 @@ wait("!document.body.innerText.includes('+390600001')")
 print(
     "PASS browser enrollment, reload, DTMF x2, skipped Telegram, search, detail, disconnect"
 )
+step = 15
+click("header button")
+click("form button")
+click("p:nth-of-type(1) a")
+wait(
+    'document.querySelector("[data-admin=members]")?.innerText.includes("u1@example.invalid")'
+)
+assert not js("document.body.innerText.includes('marker-42')")
+js("window.confirm=()=>true")
+click("[data-member]")
+wait("document.querySelector('[data-member]')?.dataset.member==='disabled'")
+request("Page.reload")
+wait("document.querySelector('[data-member]')?.dataset.member==='disabled'")
+js("window.confirm=()=>true")
+click("[data-member]")
+wait("document.querySelector('[data-member]')?.dataset.member==='enabled'")
+click("[data-panel=integrations]")
+wait("document.body.innerText.includes('OpenAI Realtime')")
+assert not js("document.body.innerText.includes('marker-42')")
+for width in (360, 1280):
+    request(
+        "Emulation.setDeviceMetricsOverride",
+        width=width,
+        height=820,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+    for panel in ("access", "numbers", "integrations", "audit"):
+        click("[data-panel=" + panel + "]")
+        assert js("document.documentElement.scrollWidth") <= width
+print(
+    "PASS operator panel, suspension across reload, isolated integration view and mobile widths"
+)
 chrome.terminate()

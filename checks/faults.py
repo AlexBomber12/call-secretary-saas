@@ -178,6 +178,50 @@ sql("delete from slots where rate='fixture'")
 time.sleep(0.6)
 assert not monitor()["hold"]
 print("PASS last reservation race")
+for collection in ("members", "invitations", "integrations"):
+    assert s.get(BASE + "admin/" + collection).status_code == 403
+    assert op.get(BASE + "admin/" + collection).status_code == 200
+issued = post(op, "admin/invitations", email="u9@example.invalid").json()
+invites = op.get(BASE + "admin/invitations")
+assert issued["invite"] not in invites.text and "token" not in invites.text
+pending = next(x for x in invites.json() if x["id"] == issued["id"])
+assert set(pending) == {"id", "email", "expires"}
+assert op.delete(
+    BASE + "admin/invitations/" + pending["id"],
+    headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+).ok
+blocked_session, cb = callback_for(9, issued["invite"])
+assert blocked_session.get(cb, allow_redirects=False).status_code == 403
+members = op.get(BASE + "admin/members").json()
+assert len(members) == 3 and all(
+    set(x) == {"id", "email", "disabled", "version", "did"} for x in members
+)
+member = next(x for x in members if x["did"] == "+390600002")
+target = "admin/members/" + member["id"] + "/access"
+assert post(s, target, disabled=True, version=0).status_code == 403
+assert (
+    post(
+        op,
+        "admin/members/" + sql("select id from accounts where admin") + "/access",
+        disabled=True,
+        version=0,
+    ).status_code
+    == 409
+)
+assert post(op, target, disabled=True, version=member["version"]).ok
+assert holders[2].get(BASE + "me").status_code == 401 and s.get(BASE + "me").ok
+denied(route(2))
+assert post(op, target, disabled=False, version=member["version"]).status_code == 409
+assert post(op, target, disabled=False, version=member["version"] + 1).ok
+assert holders[2].get(BASE + "me").status_code == 401
+holders[2] = login(2)
+assert not holders[2].get(BASE + "line").json()["linked"]
+assert s.get(BASE + "line").json()["linked"]
+assert count("audit where action in ('disable','enable')") == 2
+assert all(x["mode"] == "synthetic" for x in op.get(BASE + "admin/integrations").json())
+print(
+    "PASS operator projections, invite revocation, guarded suspension, stale update and new login"
+)
 # A disabled identity cannot use a previously valid session.
 sql(
     "update accounts set disabled=true where ws=(select ws from assignments join lines on line=lines.id where did='+390600001')"
