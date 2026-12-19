@@ -6,6 +6,7 @@
 
   import { onMount } from "svelte";
   import { personal } from "../personal";
+  import { controls } from "../controls";
   import { operator } from "../operator";
   import { copy } from "../catalog";
   import type { components } from "../api";
@@ -42,6 +43,72 @@
   const panels = ["access", "numbers", "integrations", "audit"] as const;
   let panel = $state<(typeof panels)[number]>("access");
   let labels = $derived(operator[locale]);
+  const rates = [
+    "input",
+    "output",
+    "context",
+    "transcription",
+    "summary",
+    "fixed",
+  ] as const;
+  const services = {
+    realtime: "OpenAI Realtime",
+    responses: "OpenAI Responses",
+    google: "Google OIDC",
+    telegram: "Telegram",
+  };
+  let ui = $derived(controls[locale]);
+  let configs = $state<S["Profile"][]>([]);
+  let draft = $state<S["Profile"]>({
+    target: "realtime",
+    version: 0,
+    slot: "A",
+  });
+  let saved = $state(false);
+  let preview = $state<S["Preview"]>();
+  let snapshot = $state("");
+  let current = $derived(configs.find((c) => c.target === draft.target));
+  function editProfile(target: string) {
+    saved = false;
+    preview = undefined;
+    draft = {
+      ...(configs.find((c) => c.target === target) ?? {
+        target,
+        version: 0,
+        ...(target === "tariff"
+          ? {
+              input: 3,
+              output: 8,
+              context: 2,
+              transcription: 4,
+              summary: 5,
+              fixed: 1,
+            }
+          : target.startsWith("sip-")
+            ? { slot: "A", host: "", port: 5061, transport: "tls", account: "" }
+            : { slot: "A" }),
+      }),
+    };
+  }
+  function reviewProfile() {
+    run(async () => {
+      preview = undefined;
+      saved = false;
+      snapshot = JSON.stringify(draft);
+      preview = await api("admin/config/preview", "POST", draft);
+    });
+  }
+  function saveProfile() {
+    if (!preview || snapshot !== JSON.stringify(draft) || !confirm(ui.confirm))
+      return;
+    const body = { ...draft, proof: preview.proof };
+    preview = undefined;
+    run(async () => {
+      await api("admin/config", "POST", body);
+      await refresh();
+      saved = true;
+    });
+  }
   let ai = $derived(personal[locale]);
   let consent = $state(false),
     accessKey = $state("");
@@ -137,6 +204,8 @@
       members = await api("admin/members");
       invites = await api("admin/invitations");
       integrations = await api("admin/integrations");
+      configs = await api("admin/config");
+      editProfile(draft.target);
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
       health = await api("admin/health");
@@ -624,6 +693,100 @@
             </div>
           {/each}
         </article>
+        <article>
+          <h2>{ui.title}</h2>
+          <p>{ui.hint}</p>
+          <fieldset disabled={busy}>
+            <label
+              >{ui.target}<select
+                data-config="target"
+                value={draft.target}
+                onchange={(e) => editProfile(e.currentTarget.value)}
+              >
+                {#each Object.entries(services) as [id, title]}<option
+                    value={id}>{title}</option
+                  >{/each}
+                <option value="tariff">{ui.rates}</option>
+                {#each lines.filter( (l) => ["available", "suspended"].includes(l.state) ) as l}
+                  <option value={"sip-" + l.id}>SIP · {l.did}</option>
+                {/each}
+              </select></label
+            >
+            <strong data-config="version"
+              >{saved ? ui.saved : ui.previous} · v{draft.version}
+              {draft.slot ? "· " + (current?.slot ?? "A") : ""}</strong
+            >
+            {#if draft.target === "tariff"}
+              <p>{ui.units}</p>
+              <div class="prices">
+                {#each rates as k, i}
+                  <label
+                    >{ui.names[i]}<input
+                      type="number"
+                      min="1"
+                      step="1"
+                      bind:value={draft[k]}
+                    /></label
+                  >
+                {/each}
+              </div>
+            {:else}
+              <label
+                >{ui.slot}<select data-config="slot" bind:value={draft.slot}
+                  ><option>A</option><option>B</option></select
+                ></label
+              >
+              {#if draft.target.startsWith("sip-")}
+                <label
+                  >{ui.host}<input
+                    autocomplete="off"
+                    placeholder="sip.example.invalid"
+                    bind:value={draft.host}
+                  /></label
+                >
+                <label
+                  >{ui.account}<input
+                    autocomplete="off"
+                    bind:value={draft.account}
+                  /></label
+                >
+                <div class="prices">
+                  <label
+                    >{ui.port}<input
+                      type="number"
+                      min="1"
+                      max="65535"
+                      bind:value={draft.port}
+                    /></label
+                  >
+                  <label
+                    >{ui.transport}<select bind:value={draft.transport}
+                      >{#each ["tls", "tcp", "udp"] as protocol}<option
+                          value={protocol}>{protocol.toUpperCase()}</option
+                        >{/each}</select
+                    ></label
+                  >
+                </div>
+              {/if}
+            {/if}
+            <button data-config="preview" class="light" onclick={reviewProfile}
+              >{ui.preview}</button
+            >
+            {#if preview && snapshot === JSON.stringify(draft)}
+              <h3>
+                {ui.review} · v{preview.version}
+                {draft.slot ? "· " + draft.slot : ""}
+              </h3>
+              {#if preview.registration}<pre>{preview.registration}</pre>{/if}
+              {#if preview.hold}<p data-config="hold">
+                  {ui.quote} · {preview.hold} µEUR
+                </p>{/if}
+              <button data-config="apply" onclick={saveProfile}
+                >{ui.apply}</button
+              >
+            {/if}
+          </fieldset>
+        </article>
       {:else}
         <h2>{t[38]}</h2>
         {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
@@ -691,6 +854,24 @@
     border-radius: 22px;
     padding: clamp(18px, 3vw, 34px);
     margin: 18px 0;
+  }
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .prices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 12px;
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: #edf5f2;
+    padding: 12px;
+    border-radius: 10px;
   }
   .setting {
     display: flex;

@@ -239,6 +239,27 @@ wait("document.querySelector('[data-member]')?.dataset.member==='enabled'")
 click("[data-panel=integrations]")
 wait("document.body.innerText.includes('OpenAI Realtime')")
 assert not js("document.body.innerText.includes('marker-42')")
+step = 16
+def select_value(selector, value):
+    js(f"""var sel=document.querySelector('{selector}'); sel.value='{value}'; sel.dispatchEvent(new Event('change',{{bubbles:true}}))""")
+    time.sleep(.2)
+
+select_value("[data-config=slot]", "B")
+click("[data-config=preview]")
+wait("document.querySelector('[data-config=apply]') !== null")
+select_value("[data-config=slot]", "A")
+assert js("document.querySelector('[data-config=apply]') === null")
+select_value("[data-config=slot]", "B")
+click("[data-config=preview]")
+click("[data-config=apply]")
+wait("document.querySelector('[data-config=version]')?.innerText.includes('v1')")
+request("Page.reload")
+click("[data-panel=integrations]")
+wait("document.querySelector('[data-config=slot]')?.value==='B'")
+select_value("[data-config=target]", "tariff")
+click("[data-config=preview]")
+wait("document.querySelector('[data-config=hold]')?.innerText.includes('341')")
+print("PASS operator key preview invalidation, apply, reload and tariff quote")
 for width in (360, 1280):
     request(
         "Emulation.setDeviceMetricsOverride",
