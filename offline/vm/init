@@ -67,7 +67,7 @@ if [ "$FULL" = yes ]; then
  python3 -u /checks/browser.py
 fi
 if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
-if [ '@MODE@' = mcp ];then python3 -u /checks/mcp.py; python3 -u /checks/control.py;fi
+if [ '@MODE@' = mcp ];then python3 -u /checks/oauth_flow.py; python3 -u /checks/mcp.py; python3 -u /checks/control.py;fi
 if [ '@MODE@' = faults ];then PBX_KEY=$pbx_key API_ROOT=$api_root VOICE_ROOT=$voice_root python3 -u /checks/faults.py;fi
 if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
 echo LAB PASS
