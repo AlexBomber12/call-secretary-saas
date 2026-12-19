@@ -12,7 +12,7 @@ See [pilot checks and limitations](docs/PILOT-CLOSEOUT.md) for the personal OAut
 
 See [member and operator scenarios](docs/SCENARIOS.md) for what works offline and what remains before pilot use. [Provider control checks](docs/CONTROL-CHECKS.md) cover key selection, pause, SIP drafts and tariffs.
 
-For the synthetic mailbox, code login, role-specific encrypted storage and key rotation see [Identity and vault](docs/IDENTITY-VAULT.md). No live email transport is enabled.
+For the synthetic mailbox, code login, role-specific encrypted storage and key rotation see [Identity and vault](docs/IDENTITY-VAULT.md). [Mail controls](docs/SMTP.md) cover Proton SMTP with STARTTLS, test submission and rollback to Postmark. No live email transport is enabled.
 
 See [Asterisk operations](docs/ASTERISK.md) for the operator-controlled registration rehearsal, rollback and failure handling. Only an internal synthetic SIP peer is eligible.
 

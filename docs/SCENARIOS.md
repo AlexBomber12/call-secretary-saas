@@ -6,6 +6,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 |---|---|---|
 | Visitor reads a localized explanation on a phone | PASS offline | T13, closed rehearsal |
 | Invited member signs in via verified Google identity | PASS offline | T02, synthetic issuer. Google credentials pending |
+| Operator checks Proton SMTP, rotates a token, tests submission and restores Postmark | PASS offline | [M02–M05](SMTP.md). No live mailbox or relay |
 | Member signs in with an email code | PASS offline | E01–E02, new invitation or returning mailbox identity. Test mailbox only |
 | Three members claim unique numbers under contention | PASS offline | T03, no partial enrollment |
 | Member verifies direct and forwarded calls | Partial | T04 DTMF, carrier forwarding not qualified |

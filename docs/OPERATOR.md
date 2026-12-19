@@ -23,6 +23,10 @@ Use Management → Integrations. Choose the service or line, inspect the current
 
 If a change conflicts with a more recent update, reload and verify the current member or line before deciding again. Never edit database rows to bypass a hold. See [SERVER prerequisites](SERVER.md) before considering installation.
 
+## Email
+
+Open Management → Mail for a separate [Proton SMTP check, token rotation, test and rollback](SMTP.md). A test uses the saved sender and profile. Checking a draft never submits a message. The transport is synthetic in the lab.
+
 ## Cost review
 
 In Settings, a member sees lifetime totals for their workspace. The operator's Costs panel covers the 100 latest closed slots, without the caller, member address, workspace ID or messages. Identify the slot by its full UUID. Use only a synthetic invoice line assigned to that slot. Never guess from a timestamp. Select OpenAI or carrier, enter an opaque line ID of 8 to 128 ASCII letters, digits, dots, underscores or hyphens and the amount in integer microeuros. One EUR is 1,000,000 microeuros. Check the preview and confirm the exact slot, provider and amount. Reopen to verify the result. Changes require a new preview. Duplicate lines and a second invoice for the same provider and slot are rejected.
