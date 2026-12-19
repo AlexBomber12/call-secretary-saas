@@ -87,8 +87,14 @@ def wait(expr):
     raise AssertionError("browser at step " + str(step))
 
 
+def reload_page():
+    started = js("performance.timeOrigin")
+    request("Page.reload")
+    wait(f"performance.timeOrigin > {started} && document.readyState==='complete'")
+
+
 def click(selector):
-    wait("document.querySelector(" + json.dumps(selector) + ")!==null")
+    wait("document.querySelector(" + json.dumps(selector) + ")?.matches(':not(:disabled)')")
     js("document.querySelector(" + json.dumps(selector) + ").click()")
     time.sleep(0.3)
 
@@ -159,7 +165,7 @@ step = 3
 click("main > button")
 step = 4
 wait("document.querySelector('article h3')?.innerText.includes('1/2')")
-request("Page.reload")
+reload_page()
 for i in [1, 2]:
     step = 4 + i
     wait(f"document.querySelector('article h3')?.innerText.includes('{i}/2')")
@@ -206,7 +212,7 @@ js("window.confirm=()=>true")
 click("[data-mcp=consent]")
 click("[data-mcp=issue]")
 wait("document.querySelector('[data-mcp=token]')?.value.length===43")
-request("Page.reload")
+reload_page()
 wait("document.querySelector('nav') !== null")
 click("nav button:nth-child(2)")
 wait("document.querySelector('[data-mcp=revoke]') !== null")
@@ -231,7 +237,7 @@ assert not js("document.body.innerText.includes('marker-42')")
 js("window.confirm=()=>true")
 click("[data-member]")
 wait("document.querySelector('[data-member]')?.dataset.member==='disabled'")
-request("Page.reload")
+reload_page()
 wait("document.querySelector('[data-member]')?.dataset.member==='disabled'")
 js("window.confirm=()=>true")
 click("[data-member]")
@@ -250,12 +256,14 @@ wait("document.querySelector('[data-config=apply]') !== null")
 select_value("[data-config=slot]", "A")
 assert js("document.querySelector('[data-config=apply]') === null")
 select_value("[data-config=slot]", "B")
+click("[data-config=pause]")
 click("[data-config=preview]")
 click("[data-config=apply]")
 wait("document.querySelector('[data-config=version]')?.innerText.includes('v1')")
-request("Page.reload")
+reload_page()
 click("[data-panel=integrations]")
 wait("document.querySelector('[data-config=slot]')?.value==='B'")
+assert js("document.querySelector('[data-config=pause]').checked")
 select_value("[data-config=target]", "tariff")
 click("[data-config=preview]")
 wait("document.querySelector('[data-config=hold]')?.innerText.includes('341')")

@@ -736,6 +736,15 @@
                   ><option>A</option><option>B</option></select
                 ></label
               >
+              {#if ["responses", "telegram", "realtime"].includes(draft.target)}
+                <label
+                  ><input
+                    type="checkbox"
+                    data-config="pause"
+                    bind:checked={draft.paused}
+                  />{ui.pause}</label
+                >
+              {/if}
               {#if draft.target.startsWith("sip-")}
                 <label
                   >{ui.host}<input

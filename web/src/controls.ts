@@ -1,5 +1,6 @@
 export const controls = {
   ru: {
+    pause: "Приостановить новые операции. Уже начатые могут завершиться.",
     title: "Настройки провайдеров",
     target: "Сервис или линия",
     slot: "Ключ на сервере",
@@ -28,6 +29,7 @@ export const controls = {
     previous: "Сейчас",
   },
   it: {
+    pause: "Sospendi nuove operazioni. Quelle in corso possono terminare.",
     title: "Impostazioni dei fornitori",
     target: "Servizio o linea",
     slot: "Chiave sul server",
@@ -56,6 +58,7 @@ export const controls = {
     previous: "Attuale",
   },
   en: {
+    pause: "Pause new operations. Work already started may finish.",
     title: "Provider settings",
     target: "Service or line",
     slot: "Server key",
