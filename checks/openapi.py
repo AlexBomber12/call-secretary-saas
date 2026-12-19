@@ -20,6 +20,10 @@ Challenge code
 Confirm forwarded:b
 Consent full:b
 Link token
+Grant active:b subscribed:b expires:n
+Authorize consent:b
+Task id:u created version:i title state
+Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
 Error code request_id:u
@@ -77,6 +81,11 @@ post export Call[]
 post telegram/link Link
 delete telegram/link
 post telegram/confirm Status Consent
+get mcp Grant
+post mcp Link Authorize
+delete mcp
+get tasks Task[]
+post tasks/{id}/cancel Status Cancel
 get admin/members Member[]
 post admin/members/{id}/access Status Access
 get admin/integrations Integration[]
@@ -124,14 +133,45 @@ get admin/audit Audit[]""".splitlines():
     if len(body) > 1:
         op["requestBody"] = dict(content=content(body[1]), required=True)
     paths.setdefault("/" + path, {})[m] = op
+paths["/mcp/rpc"] = {
+    "post": {
+        "description": "Sandbox MCP Streamable HTTP. No browser cookies or Origin. See docs/MCP.md.",
+        "security": [{"personalGrant": []}],
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["jsonrpc", "method"],
+                        "properties": {
+                            "jsonrpc": {"const": "2.0"},
+                            "method": {"type": "string"},
+                            "params": {"type": "object"},
+                        },
+                    }
+                }
+            },
+        },
+        "responses": {
+            "200": {"description": "JSON-RPC response"},
+            "202": {"description": "Notification accepted"},
+            "401": {"description": "Grant unavailable"},
+            "403": {"description": "Browser requests forbidden"},
+        },
+    }
+}
 with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.0.0"),
+            info=dict(title="Family Secretary", version="1.1.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
-            components=dict(schemas=schemas),
+            components=dict(
+                schemas=schemas,
+                securitySchemes={"personalGrant": {"type": "http", "scheme": "bearer"}},
+            ),
         ),
         f,
         indent=2,

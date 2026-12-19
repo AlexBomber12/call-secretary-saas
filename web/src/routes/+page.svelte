@@ -5,6 +5,7 @@
   };
 
   import { onMount } from "svelte";
+  import { personal } from "../personal";
   import { operator } from "../operator";
   import { copy } from "../catalog";
   import type { components } from "../api";
@@ -41,6 +42,11 @@
   const panels = ["access", "numbers", "integrations", "audit"] as const;
   let panel = $state<(typeof panels)[number]>("access");
   let labels = $derived(operator[locale]);
+  let ai = $derived(personal[locale]);
+  let consent = $state(false),
+    accessKey = $state("");
+  let grant: S["Grant"] | undefined = $state(),
+    tasks: S["Task"][] = $state([]);
   let page = $state(12),
     busy = $state(true),
     error = $state(""),
@@ -89,6 +95,10 @@
     } catch (e) {
       if (e === 401) {
         me = undefined;
+        accessKey = issued = link = code = "";
+        tasks = [];
+        members = [];
+        invites = [];
         items = [];
         detail = undefined;
       }
@@ -113,6 +123,9 @@
       if (e !== 401) throw e;
     });
     if (me?.workspace) {
+      grant = await api("mcp");
+      if (!grant?.active) accessKey = "";
+      tasks = await api("tasks");
       line = await api("line").catch((e) => {
         if (e !== 404) throw e;
       });
@@ -241,6 +254,8 @@
       {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
             class={{ light: page !== n }}
             onclick={() => {
+              accessKey = "";
+              consent = false;
               page = n;
               detail = undefined;
             }}>{t[n]}</button
@@ -380,6 +395,86 @@
           onclick={() => change("telegram/link", {}, "DELETE", true)}
           >{t[56]}</button
         >
+      </article>
+      <article>
+        <h2>{ai.title}</h2>
+        <p>{ai.scope}</p>
+        {#if grant?.active && grant.expires}
+          <p>{ai.active} {date(grant.expires)}</p>
+          <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
+          {#if accessKey}
+            <label
+              >{ai.token}<input
+                data-mcp="token"
+                readonly
+                type="password"
+                autocomplete="off"
+                value={accessKey}
+                onfocus={(e) => e.currentTarget.select()}
+              /></label
+            >
+            <button
+              onclick={() =>
+                run(async () => {
+                  await navigator.clipboard.writeText(accessKey);
+                  accessKey = "";
+                })}>{ai.copy}</button
+            >
+            <button class="light" onclick={() => (accessKey = "")}
+              >{ai.hide}</button
+            >
+          {/if}
+          <button
+            data-mcp="revoke"
+            disabled={busy}
+            onclick={() => change("mcp", {}, "DELETE", true)}
+            >{ai.revoke}</button
+          >
+        {:else}
+          <label
+            ><input
+              data-mcp="consent"
+              type="checkbox"
+              bind:checked={consent}
+            />{ai.consent}</label
+          >
+          <button
+            data-mcp="issue"
+            disabled={!consent || busy}
+            onclick={() =>
+              run(async () => {
+                accessKey = (await api("mcp", "POST", { consent })).token;
+                consent = false;
+                await refresh();
+              })}>{ai.issue}</button
+          >
+        {/if}
+      </article>
+      <article>
+        <h2>{ai.tasks}</h2>
+        {#each tasks as task}
+          <div class="setting">
+            <div>
+              <strong>{task.title}</strong>
+              <p>
+                {task.state === "draft" ? ai.draft : ai.cancelled} · {date(
+                  task.created,
+                )}
+              </p>
+            </div>
+            {#if task.state === "draft"}<button
+                disabled={busy}
+                class="light"
+                onclick={() =>
+                  change(
+                    "tasks/" + task.id + "/cancel",
+                    { version: task.version },
+                    "POST",
+                    true,
+                  )}>{ai.cancel}</button
+              >{/if}
+          </div>
+        {:else}<p>{ai.empty}</p>{/each}
       </article>
       {#if line}<p>{t[29]}</p>
         <button
