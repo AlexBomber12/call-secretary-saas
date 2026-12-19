@@ -5,7 +5,7 @@ postgres (PostgreSQL) 17.12
 PASS SIPp denied conflicting destination
 PASS capacity race and callback replay
 PASS two DTMF confirmations x3
-return time 0.4801397999999999
+return time 0.5201670000000007
 PASS first call and delivery
 PASS swapped media rejected twice
 triples 1
@@ -15,8 +15,8 @@ triples 16
 triples 21
 triples 26
 triples 31
-PASS first 20 matched SIP fixture windows; return p50 seconds 0.5001093999999995
-PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95 0.5000969999999967 0.5201388000000016
+PASS first 20 matched SIP fixture windows; return p50/p95 seconds 0.5001327999999958 0.5208296000000061
+PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95 0.48065520000000106 0.5208323999999891
 PASS 33 overlapping intervals across three workspaces
 PASS 103 unique usage entries including 3 controls
 PASS browser languages x widths

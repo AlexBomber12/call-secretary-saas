@@ -18,6 +18,7 @@ python3 offline/vm/fetch.py --browser
 ## Verification
 
 ```sh
+python3 checks/test_matrix.py
 python3 checks/matrix.py
 python3 checks/run.py fast
 cargo build --offline --locked --target x86_64-unknown-linux-musl --features sandbox
@@ -27,6 +28,8 @@ python3 checks/run.py vm
 
 Set ACCEL to whpx for Windows or use tcg for emulation. The time-sensitive assertions need adequate CPU. QEMU selects a 4 GiB guest with two CPUs. Set QEMU to the absolute binary path if necessary. With installed Chrome set BROWSER_PATH to the executable. checks/run.py writes a redacted JSON summary below .run/<git revision>/. Run individual suites with python3 offline/vm/run.py quick, browser, faults, limits or full. The limits suite waits five real minutes. Each mode reconstructs its initramfs from the cache. Use one mode per invocation. VM diagnostics are optional and for synthetic fixtures only. Do not publish raw process logs. The fast SQL probe uses PGlite. The VM uses PostgreSQL 17 with runtime roles and starts with offline/seed.sql. checks/reference.py accepts a path to the read-only pinned legacy Git checkout. Run with python3 -I -B and use audioop-lts on Python 3.13 or later. It reads only the pinned audio module and transport, runs 20 in-memory windows and never opens a legacy store.
 
+The matrix prints the test IDs, suites and requirements. After preparation use `python3 checks/matrix.py --run T14` to execute one gate, or `python3 checks/matrix.py --run --legacy "$LEGACY_PATH"` to run all suites once each on a Linux host with local Docker, the prepared reference image and VM assets. The runner propagates failures and marks a missing reference argument BLOCKED. Suite results still require inspection of the specific assertions. Avoid concurrent compiler workloads during media tests. One VM run stopped on an unverified DTMF challenge under concurrent load. Retain all failed attempts separately and never count incomplete calls.
+
 ### Windows build used in development
 
 Use a temporary CARGO_HOME, RUSTUP_HOME and an ASCII CARGO_TARGET_DIR outside the checkout. The GNU linker rejected the original Cyrillic target directory. The host toolchain was x86_64-pc-windows-gnu with MinGW. For Linux cross compilation use rust-lld on PATH under the host toolchain lib/rustlib/x86_64-pc-windows-gnu/bin. Set CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER to rust-lld, CC_x86_64_unknown_linux_musl to a wrapper for Zig 0.14.1 cc -target x86_64-linux-musl that removes cc-rs's extra --target argument, and AR_x86_64_unknown_linux_musl to a wrapper for zig ar. Do not install a system service for the VM.
@@ -34,6 +37,28 @@ Use a temporary CARGO_HOME, RUSTUP_HOME and an ASCII CARGO_TARGET_DIR outside th
 ## Compose
 
 Run `python3 offline/compose.py test` for a disposable three-user load run, or `python3 offline/compose.py site` for interactive enrollment. Running these commands builds local images, generates a unique project and random credentials, starts a private network and destroys only this project's disposable volumes at exit. The web port binds to 127.0.0.1:8443. The certificate is temporary and self-signed. Use a disposable browser profile. Never disable certificate checks globally. There is no SIP registration. The synthetic caller shares the gateway network namespace. The internal web origin is https://localhost:8443. If the engine cannot publish a port on an internal network keep the network isolated. Use the VM browser suite instead. Do not add a public network to a synthetic service.
+
+Use a local Linux Engine for interactive mode. Docker Desktop may put the private bridge outside the host network namespace. The launcher binds only a loopback TCP relay, checks the page using the exact temporary certificate and forwards encrypted bytes to nginx on the private bridge. No container publishes a port. A missing route fails the launcher. Keep the network private.
+
+On this workstation the test engine lives in a separate Alpine WSL2 distribution named CSFamilyLab. Ubuntu-24.04 remains the default. To restart the lab after shutdown, run `wsl -d CSFamilyLab --exec dockerd --host unix:///var/run/docker.sock` in a dedicated terminal. In another terminal open `wsl -d CSFamilyLab` from the project root and run the Linux commands. End the dedicated engine with Ctrl+C when finished. Do not start a second engine if one is already running. A clean source test can use a temporary Git archive.
+
+```sh
+lab=$(mktemp -d)
+git -c safe.directory="$PWD" archive HEAD | tar -xf - -C "$lab"
+(cd "$lab" && python3 offline/compose.py test)
+(cd "$lab" && echo quit | python3 offline/compose.py site)
+```
+
+## Paired legacy comparison
+
+Build an empty local reference environment with no source in the build context. Pass a read-only Git checkout containing the pinned object as the sole argument. Use an absolute path visible in the Linux environment.
+
+```sh
+docker --context default build -t family-reference:offline - < offline/reference.Dockerfile
+python3 offline/reference.py "$LEGACY_PATH"
+```
+
+The launcher reads eight Python modules with git show, streams a tar archive in memory into a disposable container with no network adapter, uses an empty synthetic SQLite directory and discards it at exit. No existing database, configuration, customer, recording or token is read. The fixture supplies matched synthetic routes and answers, bypassing legacy daemon startup and vendor clients. The pinned controller still permits only a single active call. Each fixture uses the same SIP caller, tone, synthetic speech, first non-silent RTP observation and exact return bin as the first 20 positives of the new service. Compare the lower median and nearest-rank p95 separately. A sequential baseline on another Asterisk version does not establish a performance improvement.
 
 ## User walkthrough
 
@@ -49,7 +74,7 @@ Use the operator tab for invitations, inventory, suspension and redacted metrics
 
 For rollback in the lab run the faults suite. It suspends one line, proves admission denial, restores its previous local route, verifies a new message, exercises quarantine and checks a new tenant has no inherited history. A production rollback would require the original, separately verified gateway target and a drained line. Keep all other routes unchanged. Never roll back data by replacing a binary.
 
-Restore only into a new isolated instance with all applications stopped. checks/restore.py demonstrates encrypted snapshots in memory and independent ledger replay against two isolated databases. No path in the drill enables accounts or replays work. Invalidate tokens, quarantine bindings, lines and jobs, and keep unresolved holds. If the watermark, deletion history or owner mapping is missing, keep the copy offline. The lab volume and watermark are on one host. Before a pilot use independent protected storage and reject rollback of both ledger and watermark. Expire snapshots before their suppression records. No externally usable archive key is generated by the drill.
+Restore only into a new isolated instance with all applications stopped. checks/restore.py demonstrates encrypted snapshots in memory and independent ledger replay against two isolated databases. No path in the drill enables accounts or replays work. Invalidate tokens, quarantine bindings, lines and jobs, and keep unresolved holds. If the watermark, deletion history or owner mapping is missing, keep the copy offline. The API is a single writer for privacy changes. It syncs the event and size marker to the ledger volume, syncs its directory and waits for a receipt from a second PostgreSQL cluster before committing the change. The receipt contains offsets and SHA-256 digests, with append-only privileges. Keep this cluster outside the application backup. The writer checks its in-memory head while running and compares the complete prefix before opening the API. A mismatch, incomplete rename, failed receipt or 16 MiB limit requires operator investigation. Preserve both sides and keep ingress and workers stopped. Do not truncate to the last matching event or create an empty witness. Restore refuses database connections from runtime roles and suppresses all restored authority, including transitions whose exact target state cannot be reconstructed. Inspect ownership, holds, delivery and revocations separately before any manual clearance. Offline clusters use independent volumes on a shared host. Simultaneous rollback of all durable copies across a restart cannot be detected locally. Before a pilot place the witness in an independent protected failure domain. Expire snapshots before their suppression records. No externally usable archive key is generated by the drill.
 
 All live gates L00, L01, L02, L03 and L04 are pending separate authorization. After closing offline gaps the next SERVER step is an approved read-only L01 inventory of versions, routes, port ownership, backup policy and registration freshness. Require separate approval for every subsequent live integration. L00 carrier qualification precedes expansion. Rehearse L04 on the L02 route before L03.
 

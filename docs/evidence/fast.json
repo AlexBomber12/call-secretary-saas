@@ -1,19 +1,19 @@
 {
-  "revision": "347fdc2c3031095e789114f5cee4c0a2fe00264f",
+  "revision": "d3f5a80bdc1714f38d832f3bce91245d9e3d039c",
   "checks": {
     "fmt": {
       "status": "PASS",
-      "seconds": 1.77,
+      "seconds": 1.99,
       "evidence": []
     },
     "clippy": {
       "status": "PASS",
-      "seconds": 1.47,
+      "seconds": 3.39,
       "evidence": []
     },
     "rust": {
       "status": "PASS",
-      "seconds": 5.19,
+      "seconds": 6.73,
       "evidence": [
         "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
         "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
@@ -26,43 +26,43 @@
     },
     "release": {
       "status": "PASS",
-      "seconds": 1.18,
+      "seconds": 16.49,
       "evidence": []
     },
     "release-guard": {
       "status": "PASS",
-      "seconds": 0.68,
+      "seconds": 1.18,
       "evidence": [
         "PASS release interlock 16 startup probes"
       ]
     },
     "sql": {
       "status": "PASS",
-      "seconds": 2.58,
+      "seconds": 2.01,
       "evidence": [
         "PASS T03 sequential capacity, T06 scope commit/rollback/error"
       ]
     },
     "client": {
       "status": "PASS",
-      "seconds": 1.88,
+      "seconds": 1.34,
       "evidence": []
     },
     "check": {
       "status": "PASS",
-      "seconds": 6.73,
+      "seconds": 7.29,
       "evidence": [
         "svelte-check found 0 errors and 0 warnings"
       ]
     },
     "lint": {
       "status": "PASS",
-      "seconds": 1.22,
+      "seconds": 1.05,
       "evidence": []
     },
     "build": {
       "status": "PASS",
-      "seconds": 9.49,
+      "seconds": 7.9,
       "evidence": []
     },
     "types": {
@@ -72,9 +72,9 @@
     },
     "viewport": {
       "status": "PASS",
-      "seconds": 9.28,
+      "seconds": 8.93,
       "evidence": [
-        "  6 passed (7.3s)"
+        "  6 passed (6.9s)"
       ]
     }
   }
