@@ -124,10 +124,10 @@ def local_site():
 def interactive():
     print("https://localhost:8443 · synthetic identities only")
     while True:
-        action = input("verify or call or quit > ").strip()
+        action = input("mail, verify, call or quit > ").strip()
         if action == "quit":
             break
-        if action in ("verify", "call"):
+        if action in ("mail", "verify", "call"):
             run(
                 "run",
                 "--rm",

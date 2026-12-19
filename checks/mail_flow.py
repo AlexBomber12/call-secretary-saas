@@ -43,6 +43,10 @@ start("other@example.invalid",invite)
 assert inbox()==[]
 s=start(invite=invite)
 code=latest(1)
+import sys
+display=subprocess.run([sys.executable,"/checks/manual.py","mail"],input=address+"\n",text=True,capture_output=True)
+assert display.returncode==0 and code in display.stdout
+print("PASS terminal-only synthetic mailbox lookup")
 assert verify(requests.Session(),code)==403
 start(invite=invite)
 assert len(inbox())==1
@@ -78,6 +82,8 @@ for c in s.cookies:
     c.secure=False
 assert s.get(BASE+"line").json()["did"]=="+390600001"
 assert not s.get(BASE+"me").json()["admin"]
+assert s.get(BASE+"admin/vault").status_code==403
+assert post(s,"admin/vault",target="google",slot="B",version=0,generation=1).status_code==403
 assert post(s,"logout").ok
 advance()
 s=start()
