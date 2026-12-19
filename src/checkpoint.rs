@@ -13,7 +13,7 @@ use tokio::sync::{Mutex, OnceCell};
 use uuid::Uuid;
 
 static RECEIPTS: OnceCell<PgPool> = OnceCell::const_new();
-static WRITER: Mutex<()> = Mutex::const_new(());
+static WRITER: Mutex<Option<(i64, String)>> = Mutex::const_new(None);
 const DIR: &str = "/ledger";
 const LIMIT: u64 = 16 * 1024 * 1024;
 
@@ -61,7 +61,8 @@ pub async fn init(primary: &PgPool) -> Result<()> {
         .connect(&url)
         .await?;
     ensure!(sqlx::query_scalar::<_,bool>("select current_user='cs_checkpoint' and not has_table_privilege('checkpoints','UPDATE,DELETE,TRUNCATE')").fetch_one(&pool).await?);
-    if verified(&pool).await?.0 == 0 {
+    let head = verified(&pool).await?;
+    if head.0 == 0 {
         ensure!(
             !sqlx::query_scalar::<_, bool>(
                 "select exists(select from accounts where ws is not null)"
@@ -71,15 +72,21 @@ pub async fn init(primary: &PgPool) -> Result<()> {
             "missing suppression history"
         );
     }
+    *WRITER.lock().await = Some(head);
     RECEIPTS.set(pool)?;
     Ok(())
 }
 pub async fn record(action: &'static str, target: Uuid) -> Result<()> {
-    let _guard = WRITER.lock().await;
+    let mut head = WRITER.lock().await;
     let pool = RECEIPTS
         .get()
         .ok_or(anyhow::anyhow!("checkpoint unavailable"))?;
-    let (offset, previous) = verified(pool).await?;
+    let current = verified(pool).await?;
+    ensure!(
+        head.as_ref() == Some(&current),
+        "checkpoint moved outside writer"
+    );
+    let (offset, previous) = current;
     let (end, digest) = tokio::task::spawn_blocking(move || -> Result<_> {
         let dir = Path::new(DIR);
         let path = dir.join("events");
@@ -107,8 +114,9 @@ pub async fn record(action: &'static str, target: Uuid) -> Result<()> {
     .bind(offset)
     .bind(end)
     .bind(previous)
-    .bind(digest)
+    .bind(&digest)
     .execute(pool)
     .await?;
+    *head = Some((end, digest));
     Ok(())
 }

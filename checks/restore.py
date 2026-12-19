@@ -43,6 +43,16 @@ def plan(data, watermark, checkpoint):
     return result
 
 
+def substitute(data):
+    first, rest = data.split(b"\n", 1)
+    seq, action, _, _ = first.split()
+    row = b" ".join((seq, action, str(uuid.uuid4()).encode()))
+    digest = base64.urlsafe_b64encode(hashlib.sha256(row).digest()).rstrip(b"=")
+    changed = row + b" " + digest + b"\n" + rest
+    assert len(changed) == len(data) and changed != data
+    return changed
+
+
 def inspect(snapshot, name, deleted, kept):
     assert name in ("old_copy", "new_copy")
     subprocess.run(["createdb", name], check=True)
@@ -53,12 +63,32 @@ def inspect(snapshot, name, deleted, kept):
         ).strip()
 
     key, iv, blob = snapshot
+    # Deny new application connections even if a dump changes object grants.
+    psql(f"revoke connect on database {name} from public".encode())
     psql(AESGCM(key).decrypt(iv, blob, b"family-test"))
     psql(b"""begin; truncate sessions,flows,invites,challenges,link_index;
  update bindings set revoked=now(),link=null,confirmed=false;
  update lines set state='quarantine' where state!='retired';
  update jobs set state='blocked',fence=null;
  update slots set state='blocked' where state='active';commit;""")
+    assert psql(f"select count(*) from calls where id='{deleted}'".encode()) == (
+        b"1" if name == "old_copy" else b"0"
+    )
+    assert psql(b"select count(*) from utterances where body like 'marker-8 / %'") == (
+        b"1" if name == "old_copy" else b"0"
+    )
+    # pg_dump excludes grants. Recreate only the two SELECT grants for an RLS probe.
+    ws = uuid.UUID(psql(f"select ws from calls where id='{kept}'".encode()).decode())
+    psql(b"grant select on calls,utterances to cs_api")
+    for scope, expected in [(ws, b"1"), (uuid.uuid4(), b"0")]:
+        assert (
+            psql(
+                f"""begin; set local role cs_api; set local app.ws='{scope}';
+        select count(*) from calls join utterances using(ws,id) where id='{kept}' and body='marker-106 / desk1' and summary=body; rollback;""".encode()
+            )
+            == expected
+        )
+    print("PASS pre-replay retention and scoped read", name)
     data = Path("/ledger/events").read_bytes()
     mark = int(Path("/ledger/watermark").read_text())
     from checkpoint import latest
@@ -66,6 +96,7 @@ def inspect(snapshot, name, deleted, kept):
     observed = latest()
     previous = b"".join(data.splitlines(keepends=True)[:-1])
     for damaged, local in [
+        (substitute(data), mark),
         (data[:-1], mark),
         (previous, len(previous)),
         (data, mark - 1),
@@ -73,7 +104,14 @@ def inspect(snapshot, name, deleted, kept):
         try:
             plan(damaged, local, observed)
         except ValueError:
-            pass
+            assert (
+                psql(
+                    b"select bool_and(not has_database_privilege(rolname,current_database(),'CONNECT')) from pg_roles where rolname in ('cs_api','cs_voice')"
+                )
+                == b"t"
+            )
+            assert psql(b"select count(*) from lines where state='active'") == b"0"
+            assert psql(b"select count(*) from jobs where state!='blocked'") == b"0"
         else:
             raise AssertionError("rollback allowed")
     ids = plan(data, mark, observed)

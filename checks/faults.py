@@ -28,7 +28,7 @@ def check(f, timeout=4):
         time.sleep(0.1)
 
 
-def start(proc):
+def start(proc, errors=subprocess.DEVNULL):
     return subprocess.Popen(
         [proc],
         env={
@@ -36,7 +36,7 @@ def start(proc):
             "DATABASE_URL": f"postgres://cs_{proc}@postgres/family_test",
         },
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=errors,
     )
 
 
@@ -373,7 +373,16 @@ check(
 print("PASS isolated suspend/resume", time.monotonic() - start_time)
 from restore import backup, inspect
 
+bind(997)
+call(1, n=106)
+check(lambda: s.get(BASE + "calls").json()[0]["summary"] == "marker-106 / desk1")
+check(lambda: capture()[-1]["chat_id"] == 997)
+sent_count = len(capture())
 older = backup()
+call(1, n=107)
+check(lambda: len(capture()) == sent_count + 1)
+assert s.delete(BASE + "telegram/link", headers=headers).ok
+print("PASS sent and revoked after older backup")
 expired = sql("select id from calls where summary like 'marker-8 / %' limit 1")
 assert expired
 sql(f"update calls set ended=now()-interval '31 days' where id='{expired}'")
@@ -385,7 +394,8 @@ assert count(f"utterances where id='{expired}'") == 0
 assert count(f"jobs where id='{expired}'") == 0
 print("PASS retention removed content and dependent jobs")
 deleted = holders[2].get(BASE + "calls").json()[0]["id"]
-kept = s.get(BASE + "calls").json()[0]["id"]
+kept = sql("select id from calls where summary='marker-106 / desk1'")
+assert kept
 assert holders[2].delete(BASE + "calls/" + deleted, headers=headers).ok
 assert holders[2].get(BASE + "calls/" + deleted).status_code == 404
 assert post(holders[2], "line/disconnect").ok
@@ -518,21 +528,48 @@ events, mark = Path("/ledger/events"), Path("/ledger/watermark")
 complete = events.read_bytes()
 previous = b"".join(complete.splitlines(keepends=True)[:-1])
 try:
-    events.write_bytes(previous)
-    mark.write_text(str(len(previous)))
-    stale = start("api")
-    assert stale.wait(timeout=6) != 0
+    from restore import substitute
+
+    for damaged in (previous, substitute(complete)):
+        events.write_bytes(damaged)
+        mark.write_text(str(len(damaged)))
+        stale = start("api", subprocess.PIPE)
+        assert stale.wait(timeout=6) != 0
+        assert b"suppression checkpoint mismatch" in stale.stderr.read()
+        assert len(capture()) == sent_count + 1
+    print("PASS rejected equal-length substitution and joint rollback before startup")
 finally:
     events.write_bytes(complete)
     mark.write_text(str(len(complete)))
 repaired = start("api")
 time.sleep(0.7)
-assert repaired.poll() is None
+assert repaired.poll() is None and op.get(BASE + "admin/health", timeout=2).ok
+from checkpoint import witness
+
+# Deliberate matching rollback of BOTH stores behind the live writer.
+witness(
+    "create table saved as select * from checkpoints order by end_byte desc limit 1; delete from checkpoints where end_byte=(select end_byte from saved)",
+    role="postgres",
+)
+try:
+    events.write_bytes(previous)
+    mark.write_text(str(len(previous)))
+    assert not s.delete(BASE + "calls/" + kept, headers=headers).ok
+    assert s.get(BASE + "calls/" + kept).ok
+    assert events.read_bytes() == previous
+finally:
+    events.write_bytes(complete)
+    mark.write_text(str(len(complete)))
+    witness(
+        "insert into checkpoints select * from saved; drop table saved", role="postgres"
+    )
+print("PASS active API rejected rollback of both stores")
 repaired.kill()
 repaired.wait()
 print("PASS API refused joint rollback and resumed with complete witnessed prefix")
 inspect(older, "old_copy", deleted, kept)
 inspect(backup(), "new_copy", deleted, kept)
+assert len(capture()) == sent_count + 1 and connections() == 0
 restarted = start("voice")
 time.sleep(0.6)
 assert restarted.poll() is None
