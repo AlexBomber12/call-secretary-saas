@@ -1151,12 +1151,14 @@
                 ? mc.accepted
                 : mailOutcome === "rejected"
                   ? mc.rejected
-                  : mc.unknown}
+                  : mailOutcome === "blocked"
+                    ? mc.blocked
+                    : mc.unknown}
             </p>{/if}
           <h3>{mc.stats}</h3>
           <p>
             {mc.accepted} · {activeMail.accepted}<br />{mc.rejected} · {activeMail.rejected}<br
-            />{mc.unknown} · {activeMail.unknown}
+            />{mc.unknown} · {activeMail.unknown}<br />{mc.blocked} · {activeMail.blocked}
           </p>
           {#if activeMail.unknown}<p>{mc.notice}</p>{/if}
         </article>

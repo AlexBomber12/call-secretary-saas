@@ -17,7 +17,7 @@ SipRetry line:u epoch:i
 SipPlan before:i after:i epoch:i config proof
 MailDraft provider sender slot version:i
 MailApply provider sender slot version:i proof
-MailProfile provider sender slot version:i accepted:i rejected:i unknown:i
+MailProfile provider sender slot version:i accepted:i rejected:i blocked:i unknown:i
 MailProof proof
 MailTest version:i
 MailResult outcome

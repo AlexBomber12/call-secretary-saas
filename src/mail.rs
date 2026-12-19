@@ -51,7 +51,7 @@ async fn current(t: &mut Tx) -> Result<V> {
 
 pub async fn status(t: &mut Tx) -> Result<V> {
     let mut v = current(t).await?;
-    let stats:V=sqlx::query_scalar("select jsonb_build_object('accepted',count(*) filter(where outcome='accepted'),'rejected',count(*) filter(where outcome='rejected'),'unknown',count(*) filter(where outcome='unknown')) from mail_attempts")
+    let stats:V=sqlx::query_scalar("select jsonb_build_object('accepted',count(*) filter(where outcome='accepted'),'rejected',count(*) filter(where outcome='rejected'),'blocked',count(*) filter(where outcome='blocked'),'unknown',count(*) filter(where outcome='unknown')) from mail_attempts")
  .fetch_one(&mut **t).await?;
     v.as_object_mut()
         .unwrap()
@@ -112,10 +112,15 @@ pub async fn configure(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V
     Ok(json!({"proof":proof}))
 }
 
+enum Transport {
+    Postmark,
+    Proton(String),
+    Blocked,
+}
 struct Dispatch {
     id: Uuid,
     sender: String,
-    key: Option<String>,
+    key: Transport,
 }
 async fn prepare(t: &mut Tx, expected: Option<i64>) -> Result<Dispatch> {
     let v = current(t).await?;
@@ -127,11 +132,17 @@ async fn prepare(t: &mut Tx, expected: Option<i64>) -> Result<Dispatch> {
     let key = match provider {
         "proton" => {
             let slot = field(&v, "slot")?;
-            let generation = vault::lock(t, "smtp", slot).await?;
+            let credential = async {
+                let generation = vault::lock(t, "smtp", slot).await?;
+                vault::smtp(t, slot, generation).await
+            }
+            .await;
             ensure!(current(t).await?["version"] == version, "409");
-            Some(vault::smtp(t, slot, generation).await?)
+            credential
+                .map(Transport::Proton)
+                .unwrap_or(Transport::Blocked)
         }
-        "postmark" => None,
+        "postmark" => Transport::Postmark,
         _ => bail!("409"),
     };
     let id = sqlx::query_scalar(
@@ -180,8 +191,11 @@ async fn deliver(
     let send = async {
         ensure!(valid_sender(to));
         match &d.key {
-            Some(token) => smtp::submit(&d.sender, token, Some((to, subject, body))).await,
-            None => postmark(&d.sender, to, subject, body).await,
+            Transport::Blocked => Ok("blocked"),
+            Transport::Proton(token) => {
+                smtp::submit(&d.sender, token, Some((to, subject, body))).await
+            }
+            Transport::Postmark => postmark(&d.sender, to, subject, body).await,
         }
     };
     let result = tokio::time::timeout(std::time::Duration::from_secs(6), send)

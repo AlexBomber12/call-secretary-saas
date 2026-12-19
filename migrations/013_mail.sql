@@ -14,6 +14,6 @@ create table mail_attempts (
  version bigint not null check(version>=0),
  purpose text not null check(purpose in ('login','test')),
  started timestamptz not null default now(),
- outcome text not null default 'unknown' check(outcome in ('unknown','accepted','rejected'))
+ outcome text not null default 'unknown' check(outcome in ('unknown','accepted','rejected','blocked'))
 );
 grant select,insert,update(outcome) on mail_attempts to cs_api;

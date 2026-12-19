@@ -2911,6 +2911,9 @@
           "rejected": {
             "type": "integer"
           },
+          "blocked": {
+            "type": "integer"
+          },
           "unknown": {
             "type": "integer"
           }
@@ -2922,6 +2925,7 @@
           "version",
           "accepted",
           "rejected",
+          "blocked",
           "unknown"
         ]
       },

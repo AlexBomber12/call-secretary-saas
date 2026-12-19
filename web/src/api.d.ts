@@ -2761,6 +2761,7 @@ export interface components {
             version: number;
             accepted: number;
             rejected: number;
+            blocked: number;
             unknown: number;
         };
         MailProof: {
