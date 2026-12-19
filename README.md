@@ -6,6 +6,8 @@ Start with [the setup and operator guide](docs/LAB.md) and [verification results
 
 For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
 
+For the operator panel, member-authorized AI access and signed local events see the [operator guide](docs/OPERATOR.md), [MCP guide](docs/MCP.md) and [regression record](docs/AI-CHECKS.md).
+
 ## Start here
 
 1. Read [AGENTS.md](AGENTS.md) for engineering, isolation and evidence requirements.

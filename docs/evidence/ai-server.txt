@@ -1,0 +1,7 @@
+PASS isolated Compose policy
+PASS no IPv4 default route on running services
+PASS clean clusters, forced RLS, disabled roles and append-only receipts
+PASS both release binaries refused startup
+PASS static website available, API and OIDC closed
+PASS Asterisk has no endpoints, registrations or calls
+PASS disposable project removed
