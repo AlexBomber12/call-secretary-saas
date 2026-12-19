@@ -96,12 +96,14 @@ assert s.get(BASE+"line").json()["did"]=="+390600001"
 advance()
 start()
 assert len(inbox())==5
+from smtp_flow import exercise
+exercise(op,s,start,advance,verify,inbox,latest)
 m=op.get(BASE+"admin/members").json()[0]
 assert post(op,"admin/members/"+m["id"]+"/access",disabled=True,version=0).ok
 assert s.get(BASE+"me").status_code==401
 rev=post(op,"admin/invitations",email="rev@example.invalid").json()
 r=start("rev@example.invalid",rev["invite"])
-c=latest(6)
+c=latest(7)
 sql("update invites set used=true")
 assert verify(r,c)==403
 print("PASS email invitation, neutral denial, browser binding, expiry, attempt cap, resend and single-use race")
