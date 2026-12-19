@@ -1,0 +1,445 @@
+use anyhow::{Result, bail};
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{OriginalUri, State},
+    http::{HeaderMap, Method, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+};
+use secretary::{providers::*, *};
+use serde_json::{Value as V, json};
+use sqlx::{PgPool, Row};
+use std::collections::HashMap;
+use uuid::Uuid;
+#[path = "../worker.rs"]
+mod worker;
+#[tokio::main]
+async fn main() -> Result<()> {
+    let p = pool().await?;
+    tokio::spawn(worker::run(p.clone()));
+    axum::serve(
+        tokio::net::TcpListener::bind("0.0.0.0:8080").await?,
+        Router::new()
+            .fallback(handler)
+            .layer(axum::extract::DefaultBodyLimit::max(16384))
+            .with_state(p),
+    )
+    .await?;
+    Ok(())
+}
+fn reply(v: V) -> Response {
+    axum::Json(v).into_response()
+}
+fn err(n: u16) -> Response {
+    let status = StatusCode::from_u16(n).unwrap();
+    (status,axum::Json(json!({"code":status.canonical_reason().unwrap_or("error"),"request_id":Uuid::new_v4()}))).into_response()
+}
+fn cookie(mut r: Response, k: &str) -> Response {
+    r.headers_mut().insert(
+        "set-cookie",
+        format!(
+            "__Host-cs={k}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={}",
+            if k.is_empty() { 0 } else { 43200 }
+        )
+        .parse()
+        .unwrap(),
+    );
+    r
+}
+async fn handler(
+    State(p): State<PgPool>,
+    OriginalUri(uri): OriginalUri,
+    m: Method,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
+    let mut r = route(p, uri, m, h, b)
+        .await
+        .unwrap_or_else(|e| err(e.to_string().parse().unwrap_or(503)));
+    r.headers_mut()
+        .insert("cache-control", "no-store".parse().unwrap());
+    r
+}
+fn field<'a>(v: &'a V, k: &str) -> Result<&'a str> {
+    v[k].as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+        .ok_or(anyhow::anyhow!("422"))
+}
+fn uuid(s: &str) -> Result<Uuid> {
+    Ok(s.parse().map_err(|_| anyhow::anyhow!("404"))?)
+}
+async fn route(
+    p: PgPool,
+    uri: axum::http::Uri,
+    m: Method,
+    h: HeaderMap,
+    b: Bytes,
+) -> Result<Response> {
+    let Some(path) = uri.path().strip_prefix("/api/v1/") else {
+        bail!("404")
+    };
+    let verb = m.as_str();
+    let header = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let browser = hash(
+        header("cookie")
+            .split(';')
+            .find_map(|x| x.trim().strip_prefix("__Host-cs="))
+            .unwrap_or_default(),
+    );
+    let v: V = if b.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&b).map_err(|_| anyhow::anyhow!("422"))?
+    };
+    if path == "openapi.json" {
+        return Ok(reply(serde_json::from_str(include_str!(
+            "../../openapi.json"
+        ))?));
+    }
+    if path == "telegram/update" && verb == "POST" {
+        if header("x-telegram-bot-api-secret-token") != env("BOT_WEBHOOK") {
+            bail!("403")
+        }
+        let msg = &v["message"];
+        let chat = msg["chat"]["id"].as_i64().unwrap_or_default();
+        if chat <= 0 || msg["chat"]["type"] != "private" || msg["from"]["id"] != chat {
+            bail!("403")
+        }
+        let link = hash(
+            field(msg, "text")?
+                .strip_prefix("/start ")
+                .unwrap_or_default(),
+        );
+        let mut tx = p.begin().await?;
+        let w: Uuid = sqlx::query_scalar(
+            "delete from link_index where link=$1 and expires>now() returning ws",
+        )
+        .bind(&link)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(anyhow::anyhow!("403"))?;
+        scope(&mut tx, w).await?;
+        sqlx::query("update bindings set chat=$2,link=null where link=$1 and expires>now() and revoked is null").bind(link).bind(chat).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return Ok(reply(json!({})));
+    }
+    if verb != "GET" && (header("origin") != env("ORIGIN") || header("x-csrf") != "1") {
+        bail!("403")
+    }
+    if path == "auth/start" && verb == "POST" {
+        let (key, state, pkce, nonce) = (token(), token(), token(), token());
+        sqlx::query("insert into flows(browser,state,nonce,pkce,invite) values($1,$2,$3,$4,$5)")
+            .bind(hash(&key))
+            .bind(hash(&state))
+            .bind(&nonce)
+            .bind(&pkce)
+            .bind(v["invite"].as_str().filter(|s| !s.is_empty()).map(hash))
+            .execute(&p)
+            .await?;
+        return Ok(cookie(
+            reply(json!({"url":login(&state,&nonce,&pkce)?})),
+            &key,
+        ));
+    }
+    if path == "auth/callback" && verb == "GET" {
+        let q = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect::<HashMap<_, _>>();
+        let f = sqlx::query(
+            "delete from flows where browser=$1 and state=$2 and expires>now() returning *",
+        )
+        .bind(browser)
+        .bind(hash(q.get("state").map_or("", String::as_str)))
+        .fetch_optional(&p)
+        .await?
+        .ok_or(anyhow::anyhow!("403"))?;
+        let (sub, email) = exchange(
+            q.get("code").map_or("", String::as_str),
+            f.get("nonce"),
+            f.get("pkce"),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("403"))?;
+        let inv: Option<String> = f.get("invite");
+        let u = sqlx::query("select * from accounts where issuer=$1 and sub=$2")
+            .bind(issuer())
+            .bind(&sub)
+            .fetch_optional(&p)
+            .await?;
+        if u.as_ref().is_some_and(|x| x.get("disabled")) {
+            bail!("403")
+        }
+        let uid = u.as_ref().map(|x| x.get::<Uuid, _>("id"));
+        let pending = uid.is_none()
+            || inv.is_some()
+                && u.as_ref()
+                    .is_some_and(|x| x.get::<Option<Uuid>, _>("ws").is_none());
+        if pending && !sqlx::query_scalar::<_,bool>("select exists(select from invites where token=$1 and email=$2 and not used and expires>now())").bind(&inv).bind(&email).fetch_one(&p).await?{bail!("403")}
+        let k = token();
+        sqlx::query("insert into sessions(token,uid,issuer,sub,email,invite,expires) values($1,$2,$3,$4,$5,$6,now()+make_interval(mins=>$7))").bind(hash(&k)).bind(if pending{None}else{uid}).bind(issuer()).bind(sub).bind(email).bind(inv).bind(if pending{10}else{720}).execute(&p).await?;
+        return Ok(cookie(Redirect::to("/").into_response(), &k));
+    }
+    let mut tx = p.begin().await?;
+    macro_rules! exec {($q:expr $(,$b:expr)*)=>{sqlx::query($q)$(.bind($b))*.execute(&mut *tx).await?.rows_affected()}}
+    macro_rules! val {($q:expr $(,$b:expr)*)=>{sqlx::query_scalar::<_,V>($q)$(.bind($b))*.fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("404"))?}}
+    let s=sqlx::query("select s.*,a.ws,a.admin from sessions s left join accounts a on a.id=s.uid where s.token=$1 and s.expires>now() and not coalesce(a.disabled,false) for update of s").bind(&browser).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("401"))?;
+    let uid: Option<Uuid> = s.get("uid");
+    let ws: Option<Uuid> = s.get("ws");
+    let admin = s.get::<Option<bool>, _>("admin").unwrap_or(false);
+    if (verb, path) == ("POST", "logout") {
+        exec!("delete from sessions where token=$1", &browser);
+        tx.commit().await?;
+        return Ok(cookie(reply(json!({})), ""));
+    }
+    if (verb, path) == ("GET", "me") {
+        return Ok(reply(
+            json!({"pending":uid.is_none(),"workspace":ws.is_some(),"admin":admin}),
+        ));
+    }
+    if uid.is_none() && (verb, path) == ("POST", "enrollment/claim") {
+        let w:Option<Uuid>=sqlx::query_scalar("select claim(invite,issuer,sub,email) from sessions where token=$1 and expires>clock_timestamp()").bind(&browser).fetch_optional(&mut *tx).await?.flatten();
+        let w = w.ok_or(anyhow::anyhow!("409"))?;
+        let k = token();
+        exec!(
+            "update sessions set token=$1,uid=(select id from accounts where ws=$2),invite=null,expires=now()+interval '12 hours' where token=$3",
+            hash(&k),
+            w,
+            &browser
+        );
+        tx.commit().await?;
+        return Ok(cookie(reply(json!({"claimed":true})), &k));
+    }
+    let uid = uid.ok_or(anyhow::anyhow!("403"))?;
+    let parts = path.split('/').collect::<Vec<_>>();
+    let mut out = json!({"ok":true});
+    if path.starts_with("admin/") {
+        if !admin {
+            bail!("403")
+        }
+        if verb != "GET" {
+            let key = header("idempotency-key");
+            if key.len() < 16
+                || exec!(
+                    "insert into actions values($1,$2) on conflict do nothing",
+                    uid,
+                    hash(key)
+                ) != 1
+            {
+                bail!("409")
+            }
+            exec!("insert into audit(actor,action) values($1,$2)", uid, path);
+        }
+        match (verb, parts.as_slice()) {
+            ("POST", ["admin", "invitations"]) => {
+                let k = token();
+                let email = field(&v, "email")?.to_lowercase();
+                if !email.ends_with("@example.invalid") && sandbox() {
+                    bail!("422")
+                }
+                out = val!(
+                    "insert into invites(token,email) values($1,$2) returning jsonb_build_object('id',id)",
+                    hash(&k),
+                    email
+                );
+                out["invite"] = json!(k)
+            }
+            ("DELETE", ["admin", "invitations", id]) => {
+                if exec!(
+                    "update invites set used=true where id=$1 and not used",
+                    uuid(id)?
+                ) == 0
+                {
+                    bail!("404")
+                }
+            }
+            ("POST", ["admin", "lines"]) => {
+                exec!(
+                    "insert into lines(did,ingress,secret_ref) values($1,$2,$3)",
+                    field(&v, "did")?,
+                    field(&v, "ingress")?,
+                    field(&v, "secret_ref")?
+                );
+            }
+            ("GET", ["admin", "lines"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(jsonb_build_object('id',id,'did',did,'state',state,'registered',registered,'ver',ver) order by did),'[]') from lines"
+                )
+            }
+            ("POST", ["admin", "lines", id, "transition"]) => {
+                let next = field(&v, "state")?;
+                field(&v, "reason")?;
+                if exec!(
+                    "update lines set state=$2 where id=$1 and ver=$3 and ((state='active' and $2='suspended') or (state='suspended' and $2='active') or (state='quarantine' and ($2='retired' or ($2='available' and $4))))",
+                    uuid(id)?,
+                    next,
+                    v["ver"].as_i64().unwrap_or(-1),
+                    v["cancelled"] == true
+                ) == 0
+                {
+                    bail!("409")
+                }
+            }
+            ("GET", ["admin", "audit"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(a)),'[]') from (select * from audit order by created desc limit 100)a"
+                )
+            }
+            ("GET", ["admin", "health"]) => {
+                out = val!(
+                    "select jsonb_build_object('active',count(*) filter(where state='active'),'blocked',count(*) filter(where state='blocked'),'failures',(select count(*) from events),'uncertain',(select count(*) from jobs where state in ('blocked','unknown'))) from slots"
+                )
+            }
+            ("GET", ["admin", "usage"]) => {
+                out = val!(
+                    "select jsonb_build_object('held',coalesce(sum(hold),0),'spent',coalesce(sum(spent),0),'currency','EUR') from slots"
+                )
+            }
+            _ => bail!("404"),
+        }
+    } else {
+        let w = ws.ok_or(anyhow::anyhow!("403"))?;
+        scope(&mut tx, w).await?;
+        match (verb, parts.as_slice()) {
+            ("GET", ["line"]) => {
+                out = val!(
+                    "select jsonb_build_object('did',l.did,'state',l.state,'direct',a.direct,'verified',c.verified is not null and c.browser=$2 and c.expires>now(),'linked',exists(select from bindings where confirmed and revoked is null)) from assignments a join lines l on l.id=a.line left join challenges c on c.assignment=a.id where a.ws=$1 and a.ended is null",
+                    w,
+                    &browser
+                )
+            }
+            ("POST", ["line", "challenges"]) => {
+                use rand::Rng;
+                let code = format!("{:06}", rand::thread_rng().gen_range(0..1000000));
+                if exec!(
+                    "insert into challenges(ws,assignment,ver,browser,digest,expires) select a.ws,a.id,a.ver,$2,$3,now()+interval '5 minutes' from assignments a join lines l on a.line=l.id where a.ws=$1 and a.ended is null and l.state='pending' on conflict(ws) do update set digest=$3,browser=$2,verified=null,attempts=3,expires=excluded.expires where challenges.expires<now()+interval '4 minutes'",
+                    w,
+                    &browser,
+                    digest(&format!("{w}:{code}"))
+                ) == 0
+                {
+                    bail!("429")
+                }
+                out = json!({"code":code})
+            }
+            ("POST", ["line", "confirm"]) => {
+                let forwarded = v["forwarded"] == true;
+                let line=sqlx::query_scalar::<_,Uuid>("update assignments a set direct=true from challenges c where a.id=c.assignment and a.ver=c.ver and a.direct=$1 and a.ended is null and c.browser=$2 and c.verified is not null and c.expires>now() returning a.line").bind(forwarded).bind(&browser).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("409"))?;
+                exec!("delete from challenges");
+                if forwarded
+                    && exec!(
+                        "update lines set state='active' where id=$1 and state='pending'",
+                        line
+                    ) == 0
+                {
+                    bail!("409")
+                }
+            }
+            ("GET", ["assistant"]) => {
+                out = val!("select settings||jsonb_build_object('version',v) from assistants")
+            }
+            ("PATCH", ["assistant"]) => {
+                if !["marin", "cedar"].contains(&field(&v, "voice")?)
+                    || !["language", "summary"]
+                        .iter()
+                        .all(|k| matches!(v[*k].as_str(), Some("it" | "en" | "ru")))
+                    || field(&v, "name")?.chars().count() > 40
+                    || v["greeting"].as_str().is_none_or(|s| s.len() > 256)
+                    || !v["enabled"].is_boolean()
+                    || !(1..=30).contains(&v["days"].as_i64().unwrap_or(0))
+                {
+                    bail!("422")
+                }
+                if exec!(
+                    "update assistants set settings=$1,v=v+1 where v=$2",
+                    &v,
+                    v["version"].as_i64().unwrap_or(-1)
+                ) == 0
+                {
+                    bail!("409")
+                }
+            }
+            ("GET", ["calls"]) | ("POST", ["export"]) => {
+                let cursor = header("x-cursor");
+                let search = header("x-search");
+                if search.len() > 512 {
+                    bail!("422")
+                }
+                let query = url::form_urlencoded::parse(format!("q={search}").as_bytes())
+                    .next()
+                    .unwrap()
+                    .1
+                    .into_owned();
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,started,outcome,summary,right(caller,2) as suffix from calls where ($1::uuid is null or (started,id)<(select started,id from calls where id=$1)) and strpos(lower(coalesce(summary,'')),lower($2))>0 order by started desc,id desc limit 30)r",
+                    if cursor.is_empty() {
+                        None
+                    } else {
+                        Some(uuid(cursor)?)
+                    },
+                    query
+                )
+            }
+            ("GET", ["calls", id]) => {
+                out = val!(
+                    "select jsonb_build_object('id',id,'started',started,'outcome',outcome,'summary',summary,'transcript',(select jsonb_agg(body order by seq) from utterances where id=$1)) from calls where id=$1",
+                    uuid(id)?
+                )
+            }
+            ("DELETE", ["calls", id]) => {
+                if exec!(
+                    "delete from calls where id=$1 and ended is not null",
+                    uuid(id)?
+                ) == 0
+                {
+                    bail!("404")
+                }
+            }
+            ("POST", ["telegram", "link"]) => {
+                let t = token();
+                exec!(
+                    "insert into link_index values($1,$2,now()+interval '5 minutes')",
+                    hash(&t),
+                    w
+                );
+                exec!(
+                    "insert into bindings(ws,browser,link,expires) values($1,$2,$3,now()+interval '5 minutes')",
+                    w,
+                    &browser,
+                    hash(&t)
+                );
+                out = json!({"token":t})
+            }
+            ("POST", ["telegram", "confirm"]) => {
+                if exec!(
+                    "update bindings set confirmed=true,full_text=$2 where chat is not null and not confirmed and browser=$1 and revoked is null and expires>now()",
+                    &browser,
+                    v["full"] == true
+                ) == 0
+                {
+                    bail!("409")
+                }
+            }
+            ("DELETE", ["telegram", "link"]) | ("POST", ["line", "disconnect"]) => {
+                if verb == "POST" {
+                    exec!(
+                        "update lines set state='quarantine' where id in(select line from assignments where ws=$1 and ended is null)",
+                        w
+                    );
+                    exec!(
+                        "update assignments set ended=now() where ws=$1 and ended is null",
+                        w
+                    );
+                    exec!("delete from challenges");
+                }
+                exec!("update bindings set revoked=now(),link=null where revoked is null");
+                exec!(
+                    "update jobs set state='blocked',fence=null where ws=$1 and kind='send' and state in ('pending','running')",
+                    w
+                );
+            }
+            _ => bail!("404"),
+        }
+    }
+    tx.commit().await?;
+    Ok(reply(out))
+}
