@@ -66,7 +66,10 @@ def inspect(snapshot, name, deleted, kept):
     # Deny new application connections even if a dump changes object grants.
     psql(f"revoke connect on database {name} from public".encode())
     psql(AESGCM(key).decrypt(iv, blob, b"family-test"))
-    psql(b"""begin; truncate sessions,flows,invites,challenges,link_index;
+    assert psql(b"select count(*) from ai_grants") == (
+        b"1" if name == "old_copy" else b"0"
+    )
+    psql(b"""begin; update accounts set disabled=true; truncate sessions,flows,invites,challenges,link_index,ai_grants,ai_subscriptions,ai_events;
  update bindings set revoked=now(),link=null,confirmed=false;
  update lines set state='quarantine' where state!='retired';
  update jobs set state='blocked',fence=null;
@@ -121,6 +124,10 @@ def inspect(snapshot, name, deleted, kept):
         psql(f"delete from calls where id='{cid}'".encode())
     for table in [
         "sessions",
+        "accounts where not disabled",
+        "ai_grants",
+        "ai_subscriptions",
+        "ai_events",
         "invites",
         "challenges",
         "flows",

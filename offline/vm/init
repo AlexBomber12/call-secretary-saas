@@ -32,7 +32,7 @@ export CHECKPOINT_URL=postgres://cs_checkpoint@127.0.0.1:5433/checkpoint_test
 createdb family_test
 export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
-export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32)
+export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
 python3 /offline/peer.py >/tmp/peer 2>&1 &
 DATABASE_URL=postgres://cs_api@postgres/family_test api >/tmp/api 2>&1 &
 export API_PID=$!
@@ -59,6 +59,7 @@ if [ "$FULL" = yes ]; then
  python3 -u /checks/browser.py
 fi
 if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
+if [ '@MODE@' = mcp ];then python3 -u /checks/mcp.py;fi
 if [ '@MODE@' = faults ];then python3 -u /checks/faults.py;fi
 if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
 echo LAB PASS

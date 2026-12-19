@@ -29,6 +29,8 @@ services:
     volumes: [receipts:/var/lib/postgresql/data]
     networks: [checkpoints]
   peer:
+    environment:
+      MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
     build: {context: ., target: peer}
     command: ["python3","/offline/peer.py"]
   voice:
@@ -51,6 +53,7 @@ services:
     environment:
       <<: *common
       BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
       CHECKPOINT_URL: postgres://cs_checkpoint:${CHECKPOINT_PASSWORD:?}@witness/checkpoint_test
       DATABASE_URL: postgres://cs_api:${API_PASSWORD:?}@postgres/family_test
   web:

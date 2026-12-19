@@ -22,6 +22,8 @@ pub async fn expire(p: &PgPool) -> Result<()> {
         t.commit().await?;
     }
     for q in [
+        "delete from ai_grants where expires<=now()",
+        "delete from ai_subscriptions where expires<=now()",
         "delete from sessions where expires<now()",
         "delete from flows where expires<now()",
         "delete from link_index where expires<now()",

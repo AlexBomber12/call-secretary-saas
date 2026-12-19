@@ -422,7 +422,11 @@ call(1, n=106)
 check(lambda: s.get(BASE + "calls").json()[0]["summary"] == "marker-106 / desk1")
 check(lambda: capture()[-1]["chat_id"] == 997)
 sent_count = len(capture())
+assert post(s, "mcp", consent=True).ok
+assert count("ai_grants") == 1
 older = backup()
+assert s.delete(BASE + "mcp", headers=headers).ok
+assert count("ai_grants") == 0
 call(1, n=107)
 check(lambda: len(capture()) == sent_count + 1)
 assert s.delete(BASE + "telegram/link", headers=headers).ok

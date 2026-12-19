@@ -260,6 +260,38 @@ async def audio(r):
     return ws
 
 
+event_capture = []
+
+
+@routes.post("/event")
+async def receive_event(r):
+    import hmac
+
+    raw = await r.read()
+    ts = r.headers["webhook-timestamp"]
+    event_id = r.headers["webhook-id"]
+    if abs(int(ts) - time.time()) > 60 or not r.headers.get("X-MCP-Subscription-Id"):
+        raise web.HTTPForbidden()
+    signed = (event_id + "." + ts + ".").encode() + raw
+    tag = hmac.digest(os.environ["MCP_FIXTURE_KEY"].encode(), signed, "sha256")
+    if not hmac.compare_digest(
+        r.headers["webhook-signature"], "v1," + base64.b64encode(tag).decode()
+    ):
+        raise web.HTTPForbidden()
+    event = json.loads(raw)
+    if event.get("type") == "verification":
+        return web.json_response({"challenge": event["challenge"]})
+    if event.get("eventId") != event_id or event.get("name") != "secretary.updated":
+        raise web.HTTPBadRequest()
+    event_capture.append(event)
+    return web.Response(status=502 if len(event_capture) == 1 else 204)
+
+
+@routes.get("/event-capture")
+async def captured_events(r):
+    return web.json_response(event_capture)
+
+
 webapp = web.Application()
 webapp.add_routes(routes)
 web.run_app(webapp, port=8000, access_log=None)

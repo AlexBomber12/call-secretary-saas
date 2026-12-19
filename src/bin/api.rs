@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 #[path = "../checkpoint.rs"]
 mod checkpoint;
+#[path = "../personal.rs"]
+mod personal;
 #[path = "../privacy.rs"]
 mod privacy;
 #[path = "../worker.rs"]
@@ -22,6 +24,9 @@ async fn main() -> Result<()> {
     let p = pool().await?;
     checkpoint::init(&p).await?;
     tokio::spawn(worker::run(p.clone()));
+    if sandbox() && std::env::var_os("MCP_FIXTURE_KEY").is_some() {
+        tokio::spawn(personal::deliver(p.clone()));
+    }
     let maintenance = p.clone();
     tokio::spawn(async move {
         loop {
@@ -105,6 +110,9 @@ async fn route(
     } else {
         serde_json::from_slice(&b).map_err(|_| anyhow::anyhow!("422"))?
     };
+    if path == "mcp/rpc" && sandbox() {
+        return personal::rpc(&p, verb, &h, v).await;
+    }
     if path == "openapi.json" {
         return Ok(reply(serde_json::from_str(include_str!(
             "../../openapi.json"
@@ -265,7 +273,7 @@ async fn route(
             }
             ("GET", ["admin", "integrations"]) => {
                 // Deployment mode only. No credential probes or external health requests.
-                out=V::Array(["Google OIDC","Asterisk PJSIP","OpenAI Realtime","OpenAI Responses","Telegram"].iter().map(|name| json!({"provider":name,"mode":if sandbox(){"synthetic"}else{"unverified"}})).collect());
+                out=V::Array(["Google OIDC","Asterisk PJSIP","OpenAI Realtime","OpenAI Responses","Telegram","MCP"].iter().map(|name| json!({"provider":name,"mode":if sandbox(){"synthetic"}else{"unverified"}})).collect());
             }
             ("POST", ["admin", "members", id, "access"]) => {
                 let target = uuid(id)?;
@@ -282,6 +290,7 @@ async fn route(
                 if disabled {
                     scope(&mut tx, w).await?;
                     exec!("delete from sessions where uid=$1", target);
+                    exec!("delete from ai_grants where ws=$1", w);
                     exec!("delete from challenges where ws=$1", w);
                     exec!("delete from link_index where ws=$1", w);
                     exec!(
@@ -375,6 +384,49 @@ async fn route(
         let w = ws.ok_or(anyhow::anyhow!("403"))?;
         scope(&mut tx, w).await?;
         match (verb, parts.as_slice()) {
+            ("GET", ["mcp"]) if sandbox() => {
+                out = val!(
+                    "select jsonb_build_object('active',exists(select from ai_grants where ws=$1 and expires>now()),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",
+                    w
+                );
+            }
+            ("POST", ["mcp"]) | ("DELETE", ["mcp"]) if sandbox() => {
+                if verb == "POST" && v["consent"] != true {
+                    bail!("422")
+                }
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))")
+                    .bind(w)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                let removed = exec!("delete from ai_grants where ws=$1", w);
+                if removed > 0 {
+                    privacy::record("ai_revoke", w).await?;
+                }
+                if verb == "POST" {
+                    let secret = token();
+                    exec!(
+                        "insert into ai_grants(ws,digest,expires) values($1,$2,now()+interval '24 hours')",
+                        w,
+                        hash(&secret)
+                    );
+                    out = json!({"token":secret});
+                }
+            }
+            ("GET", ["tasks"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,title,state,version,created from outbound_tasks order by created desc,id desc limit 30)r"
+                );
+            }
+            ("POST", ["tasks", id, "cancel"]) => {
+                if exec!(
+                    "update outbound_tasks set state='cancelled',version=version+1 where id=$1 and version=$2 and state='draft'",
+                    uuid(id)?,
+                    v["version"].as_i64().unwrap_or(-1)
+                ) != 1
+                {
+                    bail!("409")
+                }
+            }
             ("GET", ["line"]) => {
                 out = val!(
                     "select jsonb_build_object('did',l.did,'state',l.state,'direct',a.direct,'verified',c.verified is not null and c.browser=$2 and c.expires>now(),'linked',exists(select from bindings where confirmed and revoked is null)) from assignments a join lines l on l.id=a.line left join challenges c on c.assignment=a.id where a.ws=$1 and a.ended is null",
@@ -505,7 +557,12 @@ async fn route(
                         "update assignments set ended=now() where ws=$1 and ended is null",
                         w
                     );
+                    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))")
+                        .bind(w)
+                        .execute(&mut *tx)
+                        .await?;
                     exec!("delete from challenges");
+                    exec!("delete from ai_grants where ws=$1", w);
                 }
                 privacy::record(
                     if verb == "POST" {
