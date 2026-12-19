@@ -1,6 +1,20 @@
 # Call Secretary
 
-Private, self-hosted AI call assistant for a 3-person family pilot. The website, operator panel, Rust backend and isolated voice sessions are implementation targets. This repository starts with the reviewed requirements and working rules. It contains no running service yet.
+Self-hosted AI call assistant for an invite-only three-person pilot. The owner changed the repository to public after the initial design. Registration and all application data remain private. This branch runs a synthetic lab only. Live startup is interlocked.
+
+Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
+
+For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
+
+For the operator panel, member-authorized AI access and signed local events see the [operator guide](docs/OPERATOR.md), [MCP guide](docs/MCP.md) and [regression record](docs/AI-CHECKS.md).
+
+See [pilot checks and limitations](docs/PILOT-CLOSEOUT.md) for the personal OAuth connection, measured usage, invoice review, login email transport and locked installation rehearsal.
+
+See [member and operator scenarios](docs/SCENARIOS.md) for what works offline and what remains before pilot use. [Provider control checks](docs/CONTROL-CHECKS.md) cover key selection, pause, SIP drafts and tariffs.
+
+For the synthetic mailbox, code login, role-specific encrypted storage and key rotation see [Identity and vault](docs/IDENTITY-VAULT.md). [Mail controls](docs/SMTP.md) cover Proton SMTP with STARTTLS, test submission and rollback to Postmark. No live email transport is enabled.
+
+See [Asterisk operations](docs/ASTERISK.md) for the operator-controlled registration rehearsal, rollback and failure handling. Only an internal synthetic SIP peer is eligible.
 
 ## Start here
 
@@ -10,4 +24,4 @@ Private, self-hosted AI call assistant for a 3-person family pilot. The website,
 
 ## Acceptance
 
-T01–T17 are pending implementation. Use real local PostgreSQL and Asterisk, a browser, synthetic calls and controlled provider substitutes. Keep the existing Python service separate. L00–L04 require independent live authorization. No carrier, payment, notification or deployment actions are authorized by this repository.
+See the evidence report for the individual T01–T17 gates. Use real local PostgreSQL and Asterisk, a browser, synthetic calls and controlled provider substitutes. Keep the existing Python service separate. L00–L04 require independent live authorization. No carrier, payment, notification or deployment actions are authorized by this repository.

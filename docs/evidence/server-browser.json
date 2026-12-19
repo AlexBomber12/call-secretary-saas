@@ -1,0 +1,20 @@
+{
+  "revision": "27820dd346e6b806b50c82b44ef2d6812354c86a",
+  "checks": {
+    "browser": {
+      "status": "PASS",
+      "seconds": 50.09,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS browser languages x widths",
+        "PASS web restart during RTP",
+        "PASS browser enrollment, reload, DTMF x2, skipped Telegram, search, detail, disconnect",
+        "LAB PASS"
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "revision": "afa1dfd488a0a7fe34c2e479e06a75f36d71f845",
+  "checks": {
+    "browser": {
+      "status": "PASS",
+      "seconds": 64.65,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS browser languages x widths",
+        "PASS web restart during RTP",
+        "PASS explicit MCP consent, one-time reveal and browser revocation",
+        "PASS browser enrollment, reload, DTMF x2, skipped Telegram, search, detail, disconnect",
+        "PASS operator key preview invalidation, apply, reload and tariff quote",
+        "PASS operator panel, suspension across reload, isolated integration view and mobile widths",
+        "LAB PASS"
+      ]
+    }
+  }
+}

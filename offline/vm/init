@@ -1,0 +1,75 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/libexec/postgresql17
+/bin/busybox --install -s
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/shm /dev/pts /run/postgresql /var/log/asterisk /var/lib/asterisk/sounds
+chmod 1777 /tmp /dev/shm
+ip link set lo up
+hostname localhost
+ip addr add 192.0.2.10/32 dev lo
+ip link
+ls /usr/libexec
+which initdb
+python3 -c 'import jwt,aiohttp,requests; print("peer ok")'
+asterisk -V
+sipp -v | head -3
+( set -e
+python3 /checks/guard.py
+mkdir /ledger
+postgres --version
+chown postgres /data /run/postgresql
+su postgres -c 'initdb -D /data/pg -A trust --no-locale -E UTF8 >/dev/null && pg_ctl -D /data/pg -l /data/log -o "-c log_min_error_statement=panic -c log_statement=none" start'
+export PGUSER=postgres
+mkdir /checkpoint
+mount -t tmpfs -o size=256m tmpfs /checkpoint
+chown postgres /checkpoint
+su postgres -c 'initdb -D /checkpoint/pg -A trust --no-locale -E UTF8 >/dev/null && pg_ctl -D /checkpoint/pg -l /checkpoint/log -o "-p 5433 -c log_min_error_statement=panic" start'
+createdb -p 5433 checkpoint_test
+psql -p 5433 -d checkpoint_test -Xq -1 -v ON_ERROR_STOP=1 -f /offline/checkpoint.sql
+export CHECKPOINT_URL=postgres://cs_checkpoint@127.0.0.1:5433/checkpoint_test
+createdb family_test
+export PGDATABASE=family_test
+for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
+export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
+python3 /offline/peer.py >/tmp/peer 2>&1 &
+pbx_key=$(openssl rand -hex 32)
+api_root=$(openssl rand -hex 32)
+voice_root=$(openssl rand -hex 32)
+PBX_KEY=$pbx_key LAB_VAULT_KEY=$api_root DATABASE_URL=postgres://cs_api@postgres/family_test api >/tmp/api 2>&1 &
+export API_PID=$!
+LAB_VAULT_KEY=$voice_root DATABASE_URL=postgres://cs_voice@postgres/family_test voice >/tmp/voice 2>&1 &
+export VOICE_PID=$! VM_ONLY=ramfs
+PBX_KEY=$pbx_key PBX_MODE=synthetic sh /gateway/start.sh >/tmp/ast 2>&1 &
+sleep 3
+asterisk -rx 'pjsip show endpoints' 2>/dev/null | grep -q line3
+sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -timeout_error >/tmp/sip 2>&1 || { tail -8 /tmp/sip; exit 1; }
+echo PASS SIPp denied conflicting destination
+export FULL=no
+if [ '@MODE@' = full ];then export FULL=yes; fi
+if [ '@MODE@' = sip ]; then
+ PBX_KEY=$pbx_key python3 -u /checks/sip.py
+elif [ '@MODE@' = identity ]; then
+ python3 -u /checks/mail_flow.py
+ python3 -u /checks/vault_flow.py
+elif [ '@MODE@' = browser ]; then
+ python3 -u /checks/browser.py
+else
+ python3 -u /checks/journey.py
+fi
+if [ "$FULL" = yes ]; then
+ test "$(psql -Atc "select count(*),sum(spent),sum(hold),count(distinct ws) from slots join usage_events using(id)")" = '103|35123|0|3'
+ test "$(psql -Atc "select count(*) from slots s join calls c using(ws,id) join usage_events e using(id) where s.spent=e.units and s.hold=0")" = 103
+ test "$(psql -Atf /checks/overlap.sql)" = 33
+ echo PASS 33 overlapping intervals across three workspaces
+ echo PASS 103 unique usage entries including 3 controls
+ python3 -u /checks/browser.py
+fi
+if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
+if [ '@MODE@' = mcp ];then python3 -u /checks/oauth_flow.py; python3 -u /checks/billing.py; python3 -u /checks/mcp.py; python3 -u /checks/control.py;fi
+if [ '@MODE@' = faults ];then PBX_KEY=$pbx_key API_ROOT=$api_root VOICE_ROOT=$voice_root python3 -u /checks/faults.py;fi
+if grep -q 'marker-' /tmp/ast /tmp/api /tmp/voice /tmp/peer /data/log;then exit 1;fi
+echo LAB PASS
+)
+poweroff -f

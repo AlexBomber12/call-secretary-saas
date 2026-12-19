@@ -1,0 +1,92 @@
+# Invoke through offline/compose.py. Build while connected, run internally.
+x-common: &common
+  MODE: synthetic
+  ORIGIN: https://localhost:8443
+  CONTROL_KEY: ${CONTROL_KEY:?generate a disposable key}
+services:
+  postgres:
+    build: {context: ., target: db}
+    environment:
+      POSTGRES_DB: family_test
+      POSTGRES_PASSWORD: ${PG_ADMIN:?}
+      API_PASSWORD: ${API_PASSWORD:?}
+      VOICE_PASSWORD: ${VOICE_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d family_test"]
+      interval: 2s
+      retries: 20
+    volumes: [family:/var/lib/postgresql/data]
+  witness:
+    build: {context: ., target: witness}
+    environment:
+      POSTGRES_DB: checkpoint_test
+      POSTGRES_PASSWORD: ${CHECKPOINT_ADMIN:?}
+      CHECKPOINT_PASSWORD: ${CHECKPOINT_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d checkpoint_test"]
+      interval: 2s
+      retries: 20
+    volumes: [receipts:/var/lib/postgresql/data]
+    networks: [checkpoints]
+  peer:
+    environment:
+      MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
+    build: {context: ., target: peer}
+    command: ["python3","/offline/peer.py"]
+  voice:
+    build: {context: ., target: runtime}
+    command: ["/bin/voice"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *common
+      LAB_VAULT_KEY: ${VOICE_ROOT:?}
+      DATABASE_URL: postgres://cs_voice:${VOICE_PASSWORD:?}@postgres/family_test
+  api:
+    networks: [default,checkpoints]
+    volumes: [ledger:/ledger]
+    build: {context: ., target: runtime}
+    command: ["/bin/api"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      peer: {condition: service_started}
+      witness: {condition: service_healthy}
+    environment:
+      <<: *common
+      BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
+      CHECKPOINT_URL: postgres://cs_checkpoint:${CHECKPOINT_PASSWORD:?}@witness/checkpoint_test
+      PBX_KEY: ${PBX_KEY:?}
+      LAB_VAULT_KEY: ${API_ROOT:?}
+      DATABASE_URL: postgres://cs_api:${API_PASSWORD:?}@postgres/family_test
+  web:
+    build: {context: ., target: web}
+    depends_on: [api,peer]
+  asterisk:
+    build: {context: ., target: pbx}
+    depends_on: [voice]
+    environment:
+      CONTROL_KEY: ${CONTROL_KEY:?}
+      PBX_MODE: synthetic
+      PBX_KEY: ${PBX_KEY:?}
+    volumes: [spool:/var/spool/asterisk/events, sipstate:/var/lib/cs-sip]
+  acceptance:
+    profiles: [checks]
+    build: {context: ., target: test}
+    network_mode: service:asterisk
+    depends_on: [api,asterisk]
+    environment:
+      BOT_WEBHOOK: ${BOT_WEBHOOK:?}
+      FULL: "yes"
+    command: ["python3","-u","/checks/journey.py"]
+networks:
+  checkpoints:
+    internal: true
+  default:
+    internal: true
+volumes:
+  family:
+  spool:
+  sipstate:
+  ledger:
+  receipts:

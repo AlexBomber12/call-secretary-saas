@@ -1,0 +1,22 @@
+Docker Engine 29.9.3 / Compose 5.7.2 / Alpine WSL2
+git archive bef7ec734bc76a6e58f1d7248c4292eed64f5e18
+echo quit | python3 offline/compose.py site
+PASS internal network without default route, egress canary unreachable
+PASS loopback HTTPS with temporary certificate
+python3 offline/compose.py test
+PASS internal network without default route, egress canary unreachable
+PASS capacity race and callback replay
+PASS two DTMF confirmations x3
+return time 0.48032472199997756
+PASS first call and delivery
+PASS swapped media rejected twice
+triples 1
+triples 6
+triples 11
+triples 16
+triples 21
+triples 26
+triples 31
+PASS first 20 matched SIP fixture windows; return p50/p95 seconds 0.48012790899997526 0.480171208999991
+PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95 0.4801445089999561 0.5201455090000309
+PASS exit code 0, zero project containers or volumes after cleanup

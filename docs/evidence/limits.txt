@@ -1,0 +1,12 @@
+Asterisk 22.9.0
+ SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.
+PASS NIC-less canary
+postgres (PostgreSQL) 17.12
+PASS SIPp denied conflicting destination
+PASS capacity race and callback replay
+PASS two DTMF confirmations x3
+return time 0.5207950999999973
+PASS first call and delivery
+PASS idle cap 20.008178400000002
+PASS duration cap 300.00208280000004
+LAB PASS

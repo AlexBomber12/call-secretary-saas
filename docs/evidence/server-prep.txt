@@ -1,0 +1,9 @@
+27820dd346e6b806b50c82b44ef2d6812354c86a
+python3 checks/server_prep.py test
+PASS isolated Compose policy
+PASS no IPv4 default route on running services
+PASS clean clusters, forced RLS, disabled roles and append-only receipts
+PASS both release binaries refused startup
+PASS static website available, API and OIDC closed
+PASS Asterisk has no endpoints, registrations or calls
+PASS disposable project removed

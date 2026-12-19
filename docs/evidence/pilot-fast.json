@@ -1,0 +1,81 @@
+{
+  "revision": "0b516aff7bc88986c3bb95cd160f597ed69abdb2",
+  "checks": {
+    "fmt": {
+      "status": "PASS",
+      "seconds": 0.33,
+      "evidence": []
+    },
+    "clippy": {
+      "status": "PASS",
+      "seconds": 3.84,
+      "evidence": []
+    },
+    "rust": {
+      "status": "PASS",
+      "seconds": 10.39,
+      "evidence": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ]
+    },
+    "release": {
+      "status": "PASS",
+      "seconds": 40.1,
+      "evidence": []
+    },
+    "release-guard": {
+      "status": "PASS",
+      "seconds": 1.3,
+      "evidence": [
+        "PASS release interlock 16 startup probes"
+      ]
+    },
+    "sql": {
+      "status": "PASS",
+      "seconds": 2.58,
+      "evidence": [
+        "PASS T03 sequential capacity, T06 scope commit/rollback/error"
+      ]
+    },
+    "client": {
+      "status": "PASS",
+      "seconds": 1.25,
+      "evidence": []
+    },
+    "check": {
+      "status": "PASS",
+      "seconds": 6.61,
+      "evidence": [
+        "svelte-check found 0 errors and 0 warnings"
+      ]
+    },
+    "lint": {
+      "status": "PASS",
+      "seconds": 1.22,
+      "evidence": []
+    },
+    "build": {
+      "status": "PASS",
+      "seconds": 8.42,
+      "evidence": []
+    },
+    "types": {
+      "status": "PASS",
+      "seconds": 0.06,
+      "evidence": []
+    },
+    "viewport": {
+      "status": "PASS",
+      "seconds": 13.34,
+      "evidence": [
+        "  6 passed (10.9s)"
+      ]
+    }
+  }
+}

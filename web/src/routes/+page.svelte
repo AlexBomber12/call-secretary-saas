@@ -1,0 +1,1771 @@
+<script lang="ts">
+  const preventDefault = (fn: () => void) => (e: SubmitEvent) => {
+    e.preventDefault();
+    fn();
+  };
+
+  import { onMount } from "svelte";
+  import { personal } from "../personal";
+  import { sipCopy } from "../sip";
+  import { controls } from "../controls";
+  import { operator } from "../operator";
+  import { copy } from "../catalog";
+  import type { components } from "../api";
+  type S = components["schemas"];
+  const preparing = import.meta.env.VITE_SERVER_PREP === "1";
+  const closed = {
+    ru: [
+      "Приём звонков отключён",
+      "Семейный сервис готовится к запуску. Вход пока закрыт.",
+    ],
+    it: [
+      "Chiamate disattivate",
+      "Il servizio è in preparazione. Accesso non ancora disponibile.",
+    ],
+    en: [
+      "Calls disabled",
+      "The family service is being prepared. Sign-in is closed.",
+    ],
+  };
+  let locale: keyof typeof copy = $state("ru");
+  let t = $derived(copy[locale]);
+  let mailStep = $state(0),
+    address = $state(""),
+    otp = $state(""),
+    retryAt = $state(0),
+    clock = $state(0);
+  const mailbox = {
+    ru: [
+      "Войти по email",
+      "Адрес почты",
+      "Получить код",
+      "Если адрес подходит, код придёт на почту. Введите его здесь в течение 5 минут. Для Google-аккаунта используйте Google.",
+      "Код из письма",
+      "Войти",
+      "Отправить снова",
+      "Назад",
+      "Код недействителен или истёк. Проверьте код или запросите новый.",
+    ],
+    it: [
+      "Accedi con email",
+      "Indirizzo email",
+      "Richiedi codice",
+      "Se l’indirizzo è abilitato, riceverai un codice. Inseriscilo qui entro 5 minuti. Per un account Google usa Google.",
+      "Codice ricevuto",
+      "Accedi",
+      "Invia di nuovo",
+      "Indietro",
+      "Codice non valido o scaduto. Verifica o richiedine un altro.",
+    ],
+    en: [
+      "Sign in with email",
+      "Email address",
+      "Send code",
+      "If eligible, you will receive a code. Enter it here within 5 minutes. For a Google account use Google.",
+      "Email code",
+      "Sign in",
+      "Resend",
+      "Back",
+      "Invalid or expired code. Check it or request another.",
+    ],
+  };
+  let mail = $derived(mailbox[locale]);
+  function sendCode() {
+    run(async () => {
+      await api("auth/email/start", "POST", { email: address, invite });
+      otp = "";
+      mailStep = 2;
+      clock = Date.now();
+      retryAt = clock + 60000;
+    });
+  }
+  $effect(() => {
+    if (mailStep !== 2) return;
+    const timer = setInterval(() => (clock = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  let connection = $state<S["OAuthPending"]>();
+  const oauthText = {
+    ru: [
+      "Подключение ChatGPT · тестовый клиент",
+      "Разрешить этому приложению читать все ваши сохранённые сообщения и расшифровки, создавать, изменять и отменять черновики исходящих задач? Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Звонки не выполняются.",
+      "Разрешить",
+      "Отказать",
+    ],
+    en: [
+      "Connect ChatGPT · test client",
+      "Allow this client to read all your retained messages and transcripts and manage outbound drafts? This replaces your previous grant for 24 hours. Revoke in Settings. No calls will be placed.",
+      "Allow",
+      "Deny",
+    ],
+    it: [
+      "Collega ChatGPT · client di prova",
+      "Consenti al client di leggere tutti i tuoi messaggi e le trascrizioni conservati e gestire le bozze in uscita? Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Nessuna chiamata verrà effettuata.",
+      "Consenti",
+      "Nega",
+    ],
+  };
+  let authCopy = $derived(oauthText[locale]);
+  function decide(allow: boolean) {
+    run(async () =>
+      location.assign(
+        (
+          await api("oauth/consent", "POST", {
+            ticket: connection?.ticket,
+            allow,
+          })
+        ).url,
+      ),
+    );
+  }
+  let me: S["Me"] | undefined = $state(),
+    line: S["Line"] | undefined = $state(),
+    a: S["Assistant"] | undefined = $state(),
+    detail: S["Detail"] | undefined = $state();
+  let items: S["Call"][] = $state([]);
+  let lines: S["Number"][] = $state([]);
+  let health: S["Health"] | undefined = $state(),
+    usage: S["Usage"] | undefined = $state(),
+    audit: S["Audit"][] = $state([]);
+  let members: S["Member"][] = $state([]),
+    invites: S["Invitation"][] = $state([]),
+    integrations: S["Integration"][] = $state([]);
+  let totals = $state<S["Totals"]>(),
+    charges = $state<S["Charge"][]>([]),
+    chargeId = $state(""),
+    provider = $state("openai"),
+    reference = $state(""),
+    amount = $state(0);
+  let charge = $derived(charges.find((c) => c.id === chargeId));
+  const costLabels = {
+    ru: [
+      "Расходы",
+      "Оценка",
+      "По счетам",
+      "Для лимита",
+      "Токены входа и выхода",
+      "Звонок",
+      "Поставщик",
+      "Оператор связи",
+      "Код строки счёта",
+      "Сумма в микроевро",
+      "Проверить",
+      "Записать без возможности отмены",
+      "Получено отчётов",
+      "За всё время",
+    ],
+    en: [
+      "Costs",
+      "Estimate",
+      "Invoiced",
+      "Budget usage",
+      "Input and output tokens",
+      "Call",
+      "Provider",
+      "Carrier",
+      "Invoice line ID",
+      "Amount in microeuros",
+      "Preview",
+      "Record permanently",
+      "Receipts",
+      "All time",
+    ],
+    it: [
+      "Costi",
+      "Stima",
+      "Fatturato",
+      "Uso del budget",
+      "Token in entrata e uscita",
+      "Chiamata",
+      "Fornitore",
+      "Operatore",
+      "ID riga fattura",
+      "Importo in microeuro",
+      "Anteprima",
+      "Registra definitivamente",
+      "Ricevute",
+      "Totale storico",
+    ],
+  };
+  let bill = $derived(costLabels[locale]);
+  let invoice = $derived({
+    id: chargeId,
+    provider,
+    reference,
+    amount,
+    currency: "EUR",
+  });
+  let billPreview = $state<{ request: S["Invoice"]; plan: S["InvoicePlan"] }>();
+  function clearInvoice() {
+    reference = "";
+    amount = 0;
+    billPreview = undefined;
+  }
+  function reviewInvoice() {
+    const request = { ...invoice };
+    run(async () => {
+      billPreview = {
+        request,
+        plan: await api("admin/charges/preview", "POST", request),
+      };
+    });
+  }
+  function recordInvoice() {
+    if (
+      !billPreview ||
+      JSON.stringify(invoice) !== JSON.stringify(billPreview.request) ||
+      !confirm(
+        [t[50], chargeId, provider, reference, amount + " µEUR"].join("\n"),
+      )
+    )
+      return;
+    const body = { ...billPreview.request, proof: billPreview.plan.proof };
+    billPreview = undefined;
+    run(async () => {
+      await api("admin/charges", "POST", body);
+      reference = "";
+      amount = 0;
+      await refresh();
+    });
+  }
+  import { mailCopy } from "../mail";
+  let mc = $derived(mailCopy[locale]);
+  let activeMail = $state<S["MailProfile"]>();
+  let mailDraft = $state<S["MailDraft"]>({
+    provider: "postmark",
+    slot: "A",
+    sender: "secretary@example.invalid",
+    version: 0,
+  });
+  let checkedMail = $state<{ snapshot: string; proof: string }>();
+  let mailOutcome = $state("");
+  let vault = $state<S["Slot"][]>([]);
+  let credential = $derived(
+    vault.find((s) => s.target === "smtp" && s.slot === mailDraft.slot),
+  );
+  function clearCheck() {
+    checkedMail = undefined;
+    mailOutcome = "";
+  }
+  async function loadMail() {
+    activeMail = await api("admin/mail");
+    if (activeMail) {
+      const { provider, slot, sender, version } = activeMail;
+      mailDraft = { provider, slot, sender, version };
+    }
+    checkedMail = undefined;
+  }
+  function mailAction(action: "rotate" | "check" | "apply" | "test") {
+    if (!activeMail || busy) return;
+    const request = { ...mailDraft };
+    const proof = checkedMail?.proof;
+    if (
+      action === "apply" &&
+      (!proof ||
+        checkedMail?.snapshot !== JSON.stringify(request) ||
+        !confirm(
+          [t[50], request.provider, request.sender, request.slot].join("\n"),
+        ))
+    )
+      return;
+    if (action === "rotate" && !confirm(ui.replace)) return;
+    if (action === "test" && !confirm(mc.confirm + " " + activeMail.sender))
+      return;
+    clearCheck();
+    run(async () => {
+      try {
+        if (action === "rotate") {
+          await api("admin/vault", "POST", {
+            target: "smtp",
+            slot: request.slot,
+            version: request.version,
+            generation: credential?.generation,
+          });
+          for (let i = 0; i < 16; i++) {
+            vault = await api("admin/vault");
+            if (credential?.state !== "pending") break;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        } else if (action === "check") {
+          const plan = await api("admin/mail/check", "POST", request);
+          checkedMail = {
+            proof: plan.proof,
+            snapshot: JSON.stringify(request),
+          };
+        } else if (action === "apply") {
+          await api("admin/mail", "POST", { ...request, proof });
+          await loadMail();
+        } else {
+          mailOutcome = (
+            await api("admin/mail/test", "POST", { version: request.version })
+          ).outcome;
+          await loadMail();
+        }
+        audit = await api("admin/audit");
+      } catch (e) {
+        if (e === 409 || e === 422) {
+          error = mc.failure;
+          return;
+        }
+        throw e;
+      }
+    });
+  }
+  const panels = [
+    "mail",
+    "charges",
+    "access",
+    "numbers",
+    "integrations",
+    "asterisk",
+    "audit",
+  ] as const;
+  let panel = $state<(typeof panels)[number]>("access");
+  let labels = $derived(operator[locale]);
+  const rates = [
+    "input",
+    "output",
+    "context",
+    "transcription",
+    "summary",
+    "fixed",
+  ] as const;
+  const services = {
+    realtime: "OpenAI Realtime",
+    responses: "OpenAI Responses",
+    google: "Google OIDC",
+    telegram: "Telegram",
+  };
+  let ui = $derived(controls[locale]);
+  let sx = $derived(sipCopy[locale]);
+  let routes = $state<S["SipStatus"][]>([]);
+  let pendingSip = $state<{ plan: S["SipPlan"]; request: S["SipRequest"] }>();
+  async function loadSip() {
+    pendingSip = undefined;
+    routes = await api("admin/sip");
+  }
+  function reviewSip(row: S["SipStatus"], action: string) {
+    pendingSip = undefined;
+    run(async () => {
+      const request = {
+        line: row.line,
+        epoch: row.epoch,
+        version: row.draft,
+        action,
+      };
+      const plan = await api("admin/sip/preview", "POST", request);
+      pendingSip = { request, plan };
+    });
+  }
+  function commitSip(row: S["SipStatus"], retry = false) {
+    const proposal = pendingSip;
+    pendingSip = undefined;
+    run(async () => {
+      if (retry)
+        await api("admin/sip/reconcile", "POST", {
+          line: row.line,
+          epoch: row.epoch,
+        });
+      else if (proposal && proposal.request.line === row.line)
+        await api("admin/sip", "POST", {
+          ...proposal.request,
+          proof: proposal.plan.proof,
+        });
+      else return;
+      for (let i = 0; i < 16; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await loadSip();
+        if (routes.find((r) => r.line === row.line)?.outcome !== "pending")
+          break;
+      }
+      await refresh();
+    });
+  }
+  let configs = $state<S["Profile"][]>([]);
+  let draft = $state<S["Profile"]>({
+    target: "realtime",
+    version: 0,
+    slot: "A",
+  });
+  let saved = $state(false);
+  let preview = $state<S["Preview"]>();
+  let snapshot = $state("");
+  let current = $derived(configs.find((c) => c.target === draft.target));
+  let selected = $derived(
+    vault.find((s) => s.target === draft.target && s.slot === draft.slot),
+  );
+  function rotate() {
+    if (!selected || !confirm(ui.replace)) return;
+    const { target, slot, generation } = selected;
+    const version = draft.version;
+    preview = undefined;
+    saved = false;
+    run(async () => {
+      await api("admin/vault", "POST", { target, slot, generation, version });
+      for (let i = 0; i < 12; i++) {
+        vault = await api("admin/vault");
+        if (
+          vault.find((s) => s.target === target && s.slot === slot)?.state !==
+          "pending"
+        )
+          break;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    });
+  }
+  function editProfile(target: string) {
+    saved = false;
+    preview = undefined;
+    draft = {
+      ...(configs.find((c) => c.target === target) ?? {
+        target,
+        version: 0,
+        ...(target === "tariff"
+          ? {
+              input: 3,
+              output: 8,
+              context: 2,
+              transcription: 4,
+              summary: 5,
+              fixed: 1,
+            }
+          : target.startsWith("sip-")
+            ? {
+                slot: "A",
+                host: "sip.example.invalid",
+                port: 5070,
+                transport: "udp",
+                account: "",
+              }
+            : { slot: "A" }),
+      }),
+    };
+  }
+  function reviewProfile() {
+    run(async () => {
+      preview = undefined;
+      saved = false;
+      snapshot = JSON.stringify(draft);
+      preview = await api("admin/config/preview", "POST", draft);
+    });
+  }
+  function saveProfile() {
+    if (!preview || snapshot !== JSON.stringify(draft) || !confirm(ui.confirm))
+      return;
+    const body = { ...draft, proof: preview.proof };
+    preview = undefined;
+    run(async () => {
+      await api("admin/config", "POST", body);
+      await refresh();
+      saved = true;
+    });
+  }
+  let ai = $derived(personal[locale]);
+  let consent = $state(false),
+    accessKey = $state("");
+  let grant: S["Grant"] | undefined = $state(),
+    tasks: S["Task"][] = $state([]);
+  let page = $state(12),
+    busy = $state(true),
+    error = $state(""),
+    invite = $state(""),
+    code = $state(""),
+    link = $state(""),
+    email = $state(""),
+    issued = $state(""),
+    issuedId = $state(""),
+    query = $state(""),
+    did = $state(""),
+    ingress = $state(""),
+    secret_ref = $state(""),
+    reason = $state("");
+  let full = $state(false),
+    cancelled = $state(false);
+  const languages = ["it", "ru", "en"];
+  async function api(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    cursor = "",
+  ) {
+    const r = await fetch("/api/v1/" + path, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF": "1",
+        "Idempotency-Key": crypto.randomUUID(),
+        "X-Cursor": cursor,
+        "X-Search":
+          path === "calls" || path === "export"
+            ? encodeURIComponent(query)
+            : "",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw r.status;
+    return r.json();
+  }
+  async function run(fn: () => Promise<unknown>) {
+    busy = true;
+    error = "";
+    try {
+      await fn();
+    } catch (e) {
+      if (e === 401) {
+        me = undefined;
+        accessKey = issued = link = code = "";
+        tasks = [];
+        members = [];
+        invites = [];
+        items = [];
+        detail = undefined;
+      }
+      error =
+        e === 403 && mailStep === 2
+          ? mail[8]
+          : t[
+              e === 403
+                ? 40
+                : e === 409
+                  ? 41
+                  : e === 429
+                    ? 43
+                    : e instanceof TypeError
+                      ? 42
+                      : 48
+            ];
+    } finally {
+      busy = false;
+    }
+  }
+  async function refresh() {
+    me = await api("me").catch((e) => {
+      if (e !== 401) throw e;
+    });
+    if (me?.workspace) {
+      totals = await api("costs");
+      connection = await api("oauth/request");
+      grant = await api("mcp");
+      if (!grant?.active) accessKey = "";
+      tasks = await api("tasks");
+      line = await api("line").catch((e) => {
+        if (e !== 404) throw e;
+      });
+      a = await api("assistant");
+      items = await api("calls");
+    }
+    if (me?.admin) {
+      if (!me.workspace) page = 14;
+      members = await api("admin/members");
+      invites = await api("admin/invitations");
+      integrations = await api("admin/integrations");
+      configs = await api("admin/config");
+      vault = await api("admin/vault");
+      await loadMail();
+      editProfile(draft.target);
+      if (!invites.some((item) => item.id === issuedId)) issued = "";
+      lines = await api("admin/lines");
+      health = await api("admin/health");
+      charges = await api("admin/charges");
+      if (!charges.some((c) => c.id === chargeId)) {
+        clearInvoice();
+        chargeId = charges[0]?.id ?? "";
+      }
+      usage = await api("admin/usage");
+      audit = await api("admin/audit");
+    }
+  }
+  function change(
+    path: string,
+    body: unknown = {},
+    method = "POST",
+    ask = false,
+  ) {
+    if (ask && !confirm(t[50])) return;
+    run(async () => {
+      await api(path, method, body);
+      code = link = "";
+      detail = undefined;
+      await refresh();
+    });
+  }
+  function date(s: string) {
+    return new Date(s).toLocaleString(locale, { timeZone: "Europe/Rome" });
+  }
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(items)], { type: "application/json" }),
+    );
+    const el = document.createElement("a");
+    el.href = url;
+    el.download = "messages.json";
+    el.click();
+    URL.revokeObjectURL(url);
+  }
+  onMount(() => {
+    const saved = localStorage.getItem("locale");
+    if (saved === "en" || saved === "it" || saved === "ru") locale = saved;
+    document.documentElement.lang = locale;
+    if (!preparing) run(refresh);
+  });
+</script>
+
+{#snippet expenses(c: S["Totals"])}
+  <p>
+    {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
+    · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
+  </p>
+  <small>{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}</small>
+{/snippet}
+
+<header>
+  <strong><span>◖)))</span> Call Secretary</strong>
+  <select
+    aria-label="Language"
+    bind:value={locale}
+    onchange={(e) => {
+      localStorage.setItem("locale", e.currentTarget.value);
+      document.documentElement.lang = e.currentTarget.value;
+    }}
+    ><option value="ru">Русский</option><option value="it">Italiano</option
+    ><option value="en">English</option></select
+  >
+  {#if me}<button
+      class="light"
+      onclick={() =>
+        run(async () => {
+          await api("logout", "POST");
+          location.replace("/");
+        })}>{t[15]}</button
+    >{/if}
+</header>
+<main>
+  <div role="status">
+    {busy ? t[46] : error}
+    {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
+  </div>
+  {#if preparing}
+    <section>
+      <h1>{closed[locale][0]}</h1>
+      <p>{closed[locale][1]}</p>
+    </section>
+  {:else if !me}
+    <div class="hero">
+      <section>
+        <small>● {t[47]}</small>
+        <h1>{t[0]}</h1>
+        <p>{t[1]}</p>
+        <div class="wave" aria-hidden="true">
+          {#each Array(48) as _, i}<i
+              style:height={12 +
+                Math.abs(Math.sin(i * 0.47) * Math.cos(i * 0.12)) * 88 +
+                "%"}
+            ></i>{/each}
+        </div>
+      </section>
+      <article>
+        <h2>{t[2]}</h2>
+        <form
+          onsubmit={preventDefault(() =>
+            run(async () => {
+              if (mailStep) return;
+              location.assign(
+                (await api("auth/start", "POST", { invite })).url,
+              );
+            }),
+          )}
+        >
+          <label
+            >{t[3]}<input
+              type="password"
+              autocomplete="off"
+              bind:value={invite}
+            /></label
+          >
+          <p>{t[5]}</p>
+          {#if !mailStep}<button disabled={busy}>{t[4]} →</button>{/if}
+        </form>
+        {#if !mailStep}
+          <p>
+            <button
+              class="light"
+              data-email="open"
+              onclick={() => (mailStep = 1)}>{mail[0]}</button
+            >
+          </p>
+        {:else}
+          <form
+            onsubmit={preventDefault(() => {
+              if (mailStep === 1) {
+                sendCode();
+                return;
+              }
+              run(async () => {
+                await api("auth/email/verify", "POST", { code: otp });
+                otp = invite = address = "";
+                mailStep = 0;
+                await refresh();
+              });
+            })}
+          >
+            {#if mailStep === 1}
+              <label
+                >{mail[1]}<input
+                  data-email="address"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  bind:value={address}
+                /></label
+              >
+              <button data-email="start" disabled={busy}>{mail[2]}</button>
+            {:else}
+              <p>{mail[3]}</p>
+              <label
+                >{mail[4]}<input
+                  data-email="code"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="6"
+                  pattern={"[0-9]{6}"}
+                  required
+                  bind:value={otp}
+                /></label
+              >
+              <button data-email="verify" disabled={busy}>{mail[5]}</button>
+              <button
+                type="button"
+                class="light"
+                disabled={busy || clock < retryAt}
+                onclick={sendCode}
+                >{mail[6]}
+                {clock < retryAt
+                  ? Math.ceil((retryAt - clock) / 1000)
+                  : ""}</button
+              >
+            {/if}
+            <p>
+              <button
+                type="button"
+                class="light"
+                onclick={() => {
+                  mailStep--;
+                  otp = error = "";
+                }}>{mail[7]}</button
+              >
+            </p>
+          </form>
+        {/if}
+      </article>
+    </div>
+  {:else if me.workspace && connection?.pending}
+    <article>
+      <h1>{authCopy[0]}</h1>
+      <strong>{connection.client}</strong>
+      {#if line}<p>{line.did}</p>{/if}
+      <p>{authCopy[1]}</p>
+      <div class="setting">
+        <button data-oauth="allow" disabled={busy} onclick={() => decide(true)}
+          >{authCopy[2]}</button
+        ><button
+          data-oauth="deny"
+          class="light"
+          disabled={busy}
+          onclick={() => decide(false)}>{authCopy[3]}</button
+        >
+      </div>
+    </article>
+  {:else if me.pending}<h1>{t[2]}</h1>
+    <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
+  {:else}
+    <nav>
+      {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
+            class={{ light: page !== n }}
+            onclick={() => {
+              accessKey = "";
+              consent = false;
+              page = n;
+              detail = undefined;
+            }}>{t[n]}</button
+          >{/if}{/each}<button class="light" onclick={() => run(refresh)}
+        >{t[44]}</button
+      >
+    </nav>
+    {#if line && page !== 14}<article>
+        <small>{t[7]} · {line.state}</small>
+        <h2>{line.did}</h2>
+        {#if line.state === "pending"}
+          <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
+          <p>{t[line.direct ? 11 : 10]}</p>
+          <p>{t[54]}</p>
+          {#if line.verified}<button
+              onclick={() =>
+                change("line/confirm", { forwarded: line?.direct })}
+              >{t[9]}</button
+            >
+          {:else}<button
+              onclick={() =>
+                run(async () => {
+                  code = (await api("line/challenges", "POST")).code;
+                })}>{t[8]}</button
+            >
+            {#if code}<h2>{code}</h2>
+              {t[57]}
+              <button onclick={() => run(refresh)}>{t[44]}</button>{/if}{/if}
+        {/if}
+      </article>{/if}
+    {#if page === 12}
+      <h1>{t[12]}</h1>
+      <form class="row" onsubmit={preventDefault(() => run(refresh))}>
+        <input
+          aria-label={t[16]}
+          placeholder={t[16]}
+          bind:value={query}
+        /><button>{t[51]}</button><button
+          type="button"
+          class="light"
+          onclick={download}>{t[45]}</button
+        >
+      </form>
+      {#if detail}
+        <article>
+          <button class="light" onclick={() => (detail = undefined)}
+            >← {t[12]}</button
+          >
+          <h2>{date(detail.started)}</h2>
+          {detail.outcome}
+          <p>{detail.summary}</p>
+          <details>
+            <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
+                {text}
+              </p>{/each}
+          </details>
+          <button
+            class="danger"
+            onclick={() =>
+              change("calls/" + detail?.id, undefined, "DELETE", true)}
+            >{t[19]}</button
+          >
+        </article>
+      {:else}
+        {#each items as item}
+          <button
+            class="message"
+            onclick={() =>
+              run(async () => {
+                detail = await api("calls/" + item.id);
+              })}
+            ><small>{date(item.started)} · {item.outcome}</small><br
+            />{item.summary || "…"}</button
+          >
+        {:else}<p>{t[17]}</p>{/each}
+        {#if items.length && items.length % 30 === 0}<button
+            onclick={() =>
+              run(
+                async () =>
+                  (items = [
+                    ...items,
+                    ...(await api("calls", "GET", undefined, items.at(-1)?.id)),
+                  ]),
+              )}>{t[18]}</button
+          >{/if}
+      {/if}
+    {:else if page === 13 && a}
+      <h1>{t[13]}</h1>
+      {#if totals}<article>
+          <h2>{bill[0]} · {bill[13]}</h2>
+          {@render expenses(totals)}
+        </article>{/if}
+      <article>
+        <h2>{t[53]}</h2>
+        <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
+        <label
+          >{t[21]}<select bind:value={a.voice}
+            ><option>marin</option><option>cedar</option></select
+          ></label
+        >
+        <label>{t[22]}<input maxlength="120" bind:value={a.greeting} /></label>
+        <label
+          >{t[23]}<select bind:value={a.language}
+            >{#each languages as l}<option>{l}</option>{/each}</select
+          ></label
+        >
+        <label
+          >{t[24]}<select bind:value={a.summary}
+            >{#each languages as l}<option>{l}</option>{/each}</select
+          ></label
+        >
+        <label
+          >{t[25]}<input
+            type="number"
+            min="1"
+            max="30"
+            bind:value={a.days}
+          /></label
+        >
+        <label><input type="checkbox" bind:checked={a.enabled} />{t[26]}</label>
+        <button onclick={() => change("assistant", a, "PATCH")}>{t[27]}</button>
+      </article>
+      <article>
+        <h2>Telegram</h2>
+        <p>{t[30]}</p>
+        {#if !line?.linked}
+          <button
+            onclick={() =>
+              run(
+                async () => (link = (await api("telegram/link", "POST")).token),
+              )}>{t[31]}</button
+          >
+          {#if link}<p>/start {link}</p>
+            <label><input type="checkbox" bind:checked={full} />{t[32]}</label
+            ><button onclick={() => change("telegram/confirm", { full })}
+              >{t[33]}</button
+            >{/if}
+        {/if}
+        <button
+          class="light"
+          onclick={() => change("telegram/link", {}, "DELETE", true)}
+          >{t[56]}</button
+        >
+      </article>
+      <article>
+        <h2>{ai.title}</h2>
+        <p>{ai.scope}</p>
+        {#if grant?.active && grant.expires}
+          <p>{ai.active} {date(grant.expires)}</p>
+          <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
+          {#if accessKey}
+            <label
+              >{ai.token}<input
+                data-mcp="token"
+                readonly
+                type="password"
+                autocomplete="off"
+                value={accessKey}
+                onfocus={(e) => e.currentTarget.select()}
+              /></label
+            >
+            <button
+              onclick={() =>
+                run(async () => {
+                  await navigator.clipboard.writeText(accessKey);
+                  accessKey = "";
+                })}>{ai.copy}</button
+            >
+            <button class="light" onclick={() => (accessKey = "")}
+              >{ai.hide}</button
+            >
+          {/if}
+          <button
+            data-mcp="revoke"
+            disabled={busy}
+            onclick={() => change("mcp", {}, "DELETE", true)}
+            >{ai.revoke}</button
+          >
+        {:else}
+          <label
+            ><input
+              data-mcp="consent"
+              type="checkbox"
+              bind:checked={consent}
+            />{ai.consent}</label
+          >
+          <button
+            data-mcp="issue"
+            disabled={!consent || busy}
+            onclick={() =>
+              run(async () => {
+                accessKey = (await api("mcp", "POST", { consent })).token;
+                consent = false;
+                await refresh();
+              })}>{ai.issue}</button
+          >
+        {/if}
+      </article>
+      <article>
+        <h2>{ai.tasks}</h2>
+        {#each tasks as task}
+          <div class="setting">
+            <div>
+              <strong>{task.title}</strong>
+              <p>
+                {task.state === "draft" ? ai.draft : ai.cancelled} · {date(
+                  task.created,
+                )}
+              </p>
+            </div>
+            {#if task.state === "draft"}<button
+                disabled={busy}
+                class="light"
+                onclick={() =>
+                  change(
+                    "tasks/" + task.id + "/cancel",
+                    { version: task.version },
+                    "POST",
+                    true,
+                  )}>{ai.cancel}</button
+              >{/if}
+          </div>
+        {:else}<p>{ai.empty}</p>{/each}
+      </article>
+      {#if line}<p>{t[29]}</p>
+        <button
+          class="danger"
+          onclick={() => change("line/disconnect", {}, "POST", true)}
+          >{t[28]}</button
+        >{/if}
+    {:else if me.admin && health && usage}
+      <h1>{t[14]}</h1>
+      <div class="grid">
+        <article>
+          <h2>{t[36]}</h2>
+          {#each Object.entries(health) as [k, v]}<p>
+              {labels.metrics[k as keyof typeof labels.metrics] ?? k} · {v}
+            </p>{/each}
+        </article>
+        <article>
+          <h2>{t[37]}</h2>
+          EUR · {usage.spent / 1e6}
+          <p>{labels.metrics.held} · {usage.held / 1e6}</p>
+        </article>
+      </div>
+      <nav aria-label={t[14]}>
+        {#each panels as section}
+          <button
+            data-panel={section}
+            class={{ light: panel !== section }}
+            aria-pressed={panel === section}
+            onclick={() => {
+              panel = section;
+              clearCheck();
+              pendingSip = undefined;
+              billPreview = undefined;
+              if (section === "asterisk") {
+                routes = [];
+                run(loadSip);
+              }
+              issued = "";
+              cancelled = false;
+              reason = "";
+            }}
+            >{section === "asterisk"
+              ? "Asterisk"
+              : section === "charges"
+                ? bill[0]
+                : section === "mail"
+                  ? mc.title
+                  : labels[section]}</button
+          >
+        {/each}
+      </nav>
+      {#if panel === "access"}
+        <article data-admin="members">
+          <h2>{labels.members}</h2>
+          {#each members as m}
+            <div class="setting">
+              <div>
+                <strong>{m.email}</strong>
+                <p>{m.did || "—"}</p>
+              </div>
+              <button
+                data-member={m.disabled ? "disabled" : "enabled"}
+                disabled={busy}
+                class={{ danger: !m.disabled }}
+                onclick={() => {
+                  if (confirm(m.disabled ? t[50] : labels.warning))
+                    change("admin/members/" + m.id + "/access", {
+                      version: m.version,
+                      disabled: !m.disabled,
+                    });
+                }}>{m.disabled ? labels.enable : labels.disable}</button
+              >
+            </div>
+          {:else}<p>{labels.empty}</p>{/each}
+        </article>
+        <article>
+          <h2>{t[34]}</h2>
+          <label
+            >Email<input
+              type="email"
+              placeholder="u1@example.invalid"
+              bind:value={email}
+            /></label
+          >
+          <button
+            onclick={() =>
+              run(async () => {
+                const r = await api("admin/invitations", "POST", { email });
+                issued = r.invite;
+                issuedId = r.id;
+                email = "";
+                await refresh();
+              })}>{t[34]}</button
+          >
+          {#if issued}<p>{issued}</p>{/if}
+          <h3>{labels.pending}</h3>
+          {#each invites as invitation}
+            <div class="setting">
+              <div>
+                <strong>{invitation.email}</strong>
+                <p>{labels.until} {date(invitation.expires)}</p>
+              </div>
+              <button
+                class="light"
+                disabled={busy}
+                onclick={() =>
+                  change(
+                    "admin/invitations/" + invitation.id,
+                    {},
+                    "DELETE",
+                    true,
+                  )}>{t[56]}</button
+              >
+            </div>
+          {:else}<p>{labels.empty}</p>{/each}
+        </article>
+      {:else if panel === "mail" && activeMail}
+        <article>
+          <h2>{mc.title}</h2>
+          <p>{mc.local}</p>
+          <strong
+            data-mail="active"
+            data-version={activeMail.version}
+            style="overflow-wrap:anywhere"
+            >{mc.active} · {activeMail.provider} · {activeMail.sender} · {activeMail.slot}
+            · v{activeMail.version}</strong
+          >
+          <p>
+            <button
+              class="light"
+              disabled={busy}
+              data-mail="test"
+              onclick={() => mailAction("test")}>{mc.test}</button
+            >
+          </p>
+          {#if mailOutcome}<p
+              role="status"
+              data-mail="result"
+              data-outcome={mailOutcome}
+            >
+              {mailOutcome === "accepted"
+                ? mc.accepted
+                : mailOutcome === "rejected"
+                  ? mc.rejected
+                  : mailOutcome === "blocked"
+                    ? mc.blocked
+                    : mc.unknown}
+            </p>{/if}
+          <h3>{mc.stats}</h3>
+          <p>
+            {mc.accepted} · {activeMail.accepted}<br />{mc.rejected} · {activeMail.rejected}<br
+            />{mc.unknown} · {activeMail.unknown}<br />{mc.blocked} · {activeMail.blocked}
+          </p>
+          {#if activeMail.unknown}<p>{mc.notice}</p>{/if}
+        </article>
+        <article>
+          <label
+            >{mc.provider}<select
+              disabled={busy}
+              data-mail="provider"
+              bind:value={mailDraft.provider}
+              onchange={(e) => {
+                clearCheck();
+                if (e.currentTarget.value === "postmark") {
+                  mailDraft.sender = "secretary@example.invalid";
+                  mailDraft.slot = "A";
+                }
+              }}
+              ><option value="postmark">Postmark</option><option value="proton"
+                >Proton Mail SMTP</option
+              ></select
+            ></label
+          >
+          {#if mailDraft.provider === "proton"}
+            <p>SMTP · 587 · STARTTLS · AUTH PLAIN</p>
+            <label
+              >{mc.from}<input
+                disabled={busy}
+                type="email"
+                data-mail="sender"
+                bind:value={mailDraft.sender}
+                oninput={clearCheck}
+              /></label
+            >
+            <label
+              >{mc.slot}<select
+                disabled={busy}
+                data-mail="slot"
+                bind:value={mailDraft.slot}
+                onchange={clearCheck}
+                ><option>A</option><option>B</option></select
+              ></label
+            >
+            {#if credential}
+              <p data-mail="generation" data-revision={credential.generation}>
+                {ui.generation} · {credential.generation} · {ui.states[
+                  credential.state as keyof typeof ui.states
+                ] ?? labels.unknown}
+              </p>
+              {#if credential.slot !== activeMail.slot}
+                <button
+                  class="light"
+                  disabled={busy || credential.state === "pending"}
+                  data-mail="rotate"
+                  onclick={() => mailAction("rotate")}>{mc.rotate}</button
+                >
+              {/if}
+              <p>{mc.hint}</p>
+            {/if}
+          {/if}
+          <button
+            data-mail="check"
+            disabled={busy ||
+              (mailDraft.provider === "proton" &&
+                credential?.state !== "ready")}
+            onclick={() => mailAction("check")}
+            >{mailDraft.provider === "proton" ? mc.check : mc.review}</button
+          >
+          {#if checkedMail && checkedMail.snapshot === JSON.stringify(mailDraft)}
+            <p>{mailDraft.provider === "proton" ? mc.ready : mc.postmark}</p>
+            <p style="overflow-wrap:anywhere">
+              {mailDraft.provider} · {mailDraft.sender} · {mailDraft.slot}
+            </p>
+            <button
+              data-mail="apply"
+              disabled={busy}
+              onclick={() => mailAction("apply")}>{mc.apply}</button
+            >
+          {/if}
+        </article>
+      {:else if panel === "charges"}
+        {#if charge}
+          <article data-charge={charge.invoiced}>
+            <label
+              >{bill[5]}<select
+                data-bill-call
+                onchange={clearInvoice}
+                bind:value={chargeId}
+                >{#each charges as c}<option value={c.id}
+                    >{date(c.started)} · {c.id.slice(0, 8)}</option
+                  >{/each}</select
+              ></label
+            >
+            <p style="overflow-wrap:anywhere">{charge.id} · {charge.rate}</p>
+            {@render expenses(charge)}
+            <label
+              >{bill[6]}<select
+                data-bill-provider
+                onchange={clearInvoice}
+                bind:value={provider}
+                ><option value="openai">OpenAI</option><option value="carrier"
+                  >{bill[7]}</option
+                ></select
+              ></label
+            >
+            <label
+              >{bill[8]}<input
+                data-invoice="reference"
+                maxlength="128"
+                bind:value={reference}
+              /></label
+            >
+            <label
+              >{bill[9]}<input
+                data-invoice="amount"
+                type="number"
+                min="1"
+                max="1000000000"
+                bind:value={amount}
+              /></label
+            >
+            <button
+              data-invoice="preview"
+              disabled={busy ||
+                reference.length < 8 ||
+                !Number.isInteger(amount) ||
+                amount < 1 ||
+                !!(provider === "carrier" ? charge.carrier : charge.openai)}
+              onclick={reviewInvoice}>{bill[10]}</button
+            >
+            {#if billPreview && JSON.stringify(invoice) === JSON.stringify(billPreview.request)}
+              <p>
+                {bill[2]} · {billPreview.plan.invoiced} µEUR · {bill[3]} · {billPreview
+                  .plan.budget} µEUR
+              </p>
+              <button
+                data-invoice="apply"
+                disabled={busy}
+                onclick={recordInvoice}>{bill[11]}</button
+              >
+            {/if}
+          </article>
+        {:else}<p>{labels.empty}</p>{/if}
+      {:else if panel === "numbers"}
+        <article>
+          <h2>{t[35]}</h2>
+          <p>{labels.inventory}</p>
+          <label>DID<input bind:value={did} /></label>
+          <label>{labels.route}<input bind:value={ingress} /></label><label
+            >{labels.ref}<input bind:value={secret_ref} /></label
+          >
+          <button
+            onclick={() => change("admin/lines", { did, ingress, secret_ref })}
+            >{t[35]}</button
+          >
+        </article>
+        <label>{t[59]}<input bind:value={reason} /></label>
+        <label><input type="checkbox" bind:checked={cancelled} />{t[58]}</label>
+        {#each lines as l}<article>
+            <strong>{l.did}</strong> · {labels.states[
+              l.state as keyof typeof labels.states
+            ] ?? l.state}
+            <p>{labels.route} · {l.ingress}</p>
+            <p>SIP · {l.registered ? date(l.registered) : labels.unknown}</p>
+            {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
+              <button
+                onclick={() =>
+                  change(
+                    "admin/lines/" + l.id + "/transition",
+                    { state, ver: l.ver, cancelled, reason },
+                    "POST",
+                    true,
+                  )}
+                >{labels.actions[state as keyof typeof labels.actions]}</button
+              >{/each}
+          </article>{/each}
+      {:else if panel === "asterisk"}
+        <div class="setting">
+          <h2>Asterisk · PJSIP</h2>
+          <button class="light" disabled={busy} onclick={() => run(loadSip)}
+            >{t[44]}</button
+          >
+        </div>
+        <p>{sx.description}</p>
+        {#each routes as row (row.line)}
+          <article data-outcome={row.outcome}>
+            <div class="setting">
+              <strong>{row.did} · {row.ingress}</strong>
+              <span
+                >{row.registered
+                  ? sx.registered
+                  : row.healthy
+                    ? sx.ready
+                    : sx.unknown}</span
+              >
+            </div>
+            <p>
+              {sx.current} v{row.active} · {sx.draft} v{row.draft}
+              {#if row.previous !== null}
+                · {sx.previous} v{row.previous}{/if}
+            </p>
+            <strong
+              >{sx.states[row.outcome as keyof typeof sx.states] ??
+                labels.unknown}</strong
+            >
+            {#if ["blocked", "pending"].includes(row.outcome)}
+              <p>{sx.wait}</p>
+              {#if row.outcome === "blocked"}<button
+                  disabled={busy}
+                  onclick={() => commitSip(row, true)}>{sx.retry}</button
+                >{/if}
+            {:else if ["available", "suspended"].includes(row.state)}
+              <div class="setting">
+                <button
+                  data-sip="edit"
+                  class="light"
+                  disabled={busy}
+                  onclick={() =>
+                    run(async () => {
+                      await refresh();
+                      editProfile("sip-" + row.line);
+                      panel = "integrations";
+                    })}>{sx.edit}</button
+                >
+                {#if row.draft > 0 && row.active !== row.draft}<button
+                    data-sip="apply"
+                    disabled={busy || !row.healthy}
+                    onclick={() => reviewSip(row, "apply")}>{sx.apply}</button
+                  >{/if}
+                {#if row.previous !== null}<button
+                    class="light"
+                    data-sip="rollback"
+                    disabled={busy || !row.healthy}
+                    onclick={() => reviewSip(row, "rollback")}
+                    >{sx.rollback}</button
+                  >{/if}
+              </div>
+              {#if pendingSip?.request.line === row.line}
+                <section data-sip="plan">
+                  <h3>v{pendingSip.plan.before} → v{pendingSip.plan.after}</h3>
+                  <pre>{pendingSip.plan.config || sx.remove}</pre>
+                  <p>{sx.warning}</p>
+                  <div class="setting">
+                    <button
+                      data-sip="confirm"
+                      disabled={busy}
+                      onclick={() => commitSip(row)}>{sx.confirm}</button
+                    >
+                    <button
+                      class="light"
+                      onclick={() => (pendingSip = undefined)}
+                      >{sx.cancel}</button
+                    >
+                  </div>
+                </section>
+              {/if}
+            {:else}<p>{sx.locked}</p>{/if}
+          </article>
+        {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
+      {:else if panel === "integrations"}
+        <article>
+          <h2>{labels.provider}</h2>
+          <p>{labels.description}</p>
+          {#each integrations as item}
+            <div class="setting">
+              <strong>{item.provider}</strong><span
+                >{item.mode === "synthetic"
+                  ? labels.test
+                  : labels.unknown}</span
+              >
+            </div>
+          {/each}
+        </article>
+        <article>
+          <h2>{ui.title}</h2>
+          <p>{ui.hint}</p>
+          <fieldset disabled={busy}>
+            <label
+              >{ui.target}<select
+                data-config="target"
+                value={draft.target}
+                onchange={(e) => editProfile(e.currentTarget.value)}
+              >
+                {#each Object.entries(services) as [id, title]}<option
+                    value={id}>{title}</option
+                  >{/each}
+                <option value="tariff">{ui.rates}</option>
+                {#each lines.filter( (l) => ["available", "suspended"].includes(l.state) ) as l}
+                  <option value={"sip-" + l.id}>SIP · {l.did}</option>
+                {/each}
+              </select></label
+            >
+            <strong data-config="version"
+              >{saved ? ui.saved : ui.previous} · v{draft.version}
+              {draft.slot ? "· " + (current?.slot ?? "A") : ""}</strong
+            >
+            {#if draft.target === "tariff"}
+              <p>{ui.units}</p>
+              <div class="prices">
+                {#each rates as k, i}
+                  <label
+                    >{ui.names[i]}<input
+                      type="number"
+                      min="1"
+                      step="1"
+                      bind:value={draft[k]}
+                    /></label
+                  >
+                {/each}
+              </div>
+            {:else}
+              <label
+                >{ui.slot}<select data-config="slot" bind:value={draft.slot}
+                  ><option>A</option><option>B</option></select
+                ></label
+              >
+              {#if selected}
+                <div class="setting">
+                  <strong
+                    data-config="generation"
+                    data-generation={selected.generation}
+                    >{ui.generation} · {selected.generation} · {ui.states[
+                      selected.state as keyof typeof ui.states
+                    ] ?? labels.unknown}</strong
+                  >
+                  {#if (current?.slot ?? "A") !== selected.slot}
+                    <button
+                      class="light"
+                      data-config="rotate"
+                      disabled={selected.state === "pending"}
+                      onclick={rotate}>{ui.rotate}</button
+                    >
+                  {/if}
+                </div>
+              {/if}
+              {#if ["responses", "telegram", "realtime"].includes(draft.target)}
+                <label
+                  ><input
+                    type="checkbox"
+                    data-config="pause"
+                    bind:checked={draft.paused}
+                  />{ui.pause}</label
+                >
+              {/if}
+              {#if draft.target.startsWith("sip-")}
+                <label
+                  >{ui.host}<input
+                    autocomplete="off"
+                    placeholder="sip.example.invalid"
+                    bind:value={draft.host}
+                  /></label
+                >
+                <label
+                  >{ui.account}<input
+                    autocomplete="off"
+                    data-sip="account"
+                    bind:value={draft.account}
+                  /></label
+                >
+                <div class="prices">
+                  <label
+                    >{ui.port}<input
+                      type="number"
+                      min="1"
+                      max="65535"
+                      bind:value={draft.port}
+                    /></label
+                  >
+                  <label
+                    >{ui.transport}<select bind:value={draft.transport}
+                      >{#each ["tls", "tcp", "udp"] as protocol}<option
+                          value={protocol}>{protocol.toUpperCase()}</option
+                        >{/each}</select
+                    ></label
+                  >
+                </div>
+              {/if}
+            {/if}
+            <button
+              data-config="preview"
+              disabled={!!selected && selected.state !== "ready"}
+              class="light"
+              onclick={reviewProfile}>{ui.preview}</button
+            >
+            {#if preview && snapshot === JSON.stringify(draft)}
+              <h3>
+                {ui.review} · v{preview.version}
+                {draft.slot ? "· " + draft.slot : ""}
+              </h3>
+              {#if preview.registration}<pre>{preview.registration}</pre>{/if}
+              {#if preview.hold}<p data-config="hold">
+                  {ui.quote} · {preview.hold} µEUR
+                </p>{/if}
+              <button data-config="apply" onclick={saveProfile}
+                >{ui.apply}</button
+              >
+            {/if}
+          </fieldset>
+        </article>
+      {:else}
+        <h2>{t[38]}</h2>
+        {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
+      {/if}
+    {/if}
+  {/if}
+  <footer>{t[49]} {t[29]}</footer>
+</main>
+
+<style>
+  :global(body) {
+    margin: 0;
+    background: #f6f7f2;
+    color: #123831;
+    font:
+      16px/1.55 system-ui,
+      sans-serif;
+  }
+  :global(*) {
+    box-sizing: border-box;
+  }
+  header,
+  nav,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  header {
+    padding: 18px 6%;
+    border-bottom: 1px solid #dfe5df;
+    background: white;
+  }
+  header strong {
+    margin-right: auto;
+    letter-spacing: -0.7px;
+    font-size: 19px;
+  }
+  span {
+    color: #197668;
+    margin-right: 6px;
+  }
+  main {
+    width: min(90%, 1020px);
+    margin: 4vh auto;
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2 {
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+  }
+  h1 {
+    font-size: clamp(34px, 5vw, 62px);
+  }
+  p,
+  footer {
+    color: #47615b;
+  }
+  article,
+  .message {
+    background: white;
+    border: 1px solid #dce5dc;
+    border-radius: 22px;
+    padding: clamp(18px, 3vw, 34px);
+    margin: 18px 0;
+  }
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .prices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 12px;
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: #edf5f2;
+    padding: 12px;
+    border-radius: 10px;
+  }
+  .setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-top: 1px solid #dce5dc;
+    padding: 16px 0;
+  }
+  .setting p {
+    margin: 2px 0 0;
+  }
+  article {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .message {
+    color: inherit;
+    text-align: left;
+    width: 100%;
+    margin-bottom: 0;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    border: 1px solid #b4c6bf;
+    border-radius: 12px;
+    padding: 11px 15px;
+    max-width: 100%;
+    background: white;
+    color: inherit;
+  }
+  button {
+    background: #115c50;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+  }
+  button:hover {
+    box-shadow: 0 0 0 2px #64998c;
+  }
+  button:disabled {
+    opacity: 0.6;
+  }
+  :global(:focus-visible) {
+    outline: 3px solid #b65b14;
+    outline-offset: 3px;
+  }
+  .light {
+    background: #e2eee8;
+    color: #135145;
+  }
+  .danger {
+    background: #993e32;
+    margin-top: 12px;
+  }
+  label {
+    display: block;
+    margin: 16px 0;
+  }
+  label input:not([type="checkbox"]),
+  label select {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+  }
+  .hero,
+  .grid {
+    display: grid;
+    align-items: center;
+    gap: 3vw;
+    grid-template-columns: 1.35fr 1fr;
+  }
+  .hero {
+    margin: 10vh 0;
+  }
+  .hero p {
+    font-size: 18px;
+  }
+  .hero button {
+    width: 100%;
+  }
+  .wave {
+    display: flex;
+    align-items: center;
+    gap: 1%;
+    height: 90px;
+  }
+  i {
+    width: 1%;
+    background: #25927c;
+    border-radius: 8px;
+  }
+  small {
+    color: #196652;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+  }
+  footer {
+    margin-top: 48px;
+    padding-top: 22px;
+    border-top: 1px solid #d6dfd9;
+    font-size: 14px;
+  }
+  @media (max-width: 720px) {
+    .hero,
+    .grid {
+      display: block;
+      margin: 26px 0;
+    }
+    .wave {
+      height: 42px;
+    }
+    header {
+      gap: 4px;
+      padding: 12px 4%;
+    }
+    header select {
+      padding: 10px 5px;
+    }
+    main {
+      margin-top: 14px;
+    }
+  }
+</style>

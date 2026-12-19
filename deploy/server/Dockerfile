@@ -1,0 +1,38 @@
+FROM rust:1.94.0-bookworm@sha256:365468470075493dc4583f47387001854321c5a8583ea9604b297e67f01c5a4f AS compile
+WORKDIR /app
+COPY Cargo.toml Cargo.lock rust-toolchain.toml openapi.json ./
+COPY src src
+RUN cargo build --locked --release --no-default-features --bins
+
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
+COPY --from=compile /app/target/release/api /app/target/release/voice /bin/
+RUN mkdir /ledger && chown 65534:65534 /ledger
+USER 65534:65534
+
+FROM postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 AS records
+COPY migrations/*.sql /docker-entrypoint-initdb.d/
+COPY deploy/server/lock.sql /docker-entrypoint-initdb.d/999_lock.sql
+
+FROM postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 AS receipts
+COPY offline/checkpoint.sql /docker-entrypoint-initdb.d/001_receipts.sql
+RUN echo 'alter role cs_checkpoint nologin;' > /docker-entrypoint-initdb.d/999_lock.sql
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS gateway
+RUN apk add --no-cache asterisk=22.9.0-r0
+# No feature codes, fax, named ACLs, peer overrides or Stasis overrides.
+RUN for module in features acl udptl pjproject stasis; do touch "/etc/asterisk/$module.conf"; done
+COPY deploy/server/pbx/ /etc/asterisk/
+USER asterisk
+CMD ["asterisk","-f","-q"]
+
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS site
+WORKDIR /app
+COPY web/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN VITE_SERVER_PREP=1 npm run build
+FROM nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8 AS web
+COPY --from=site /app/build /srv/site
+COPY deploy/server/nginx.conf /etc/nginx/nginx.conf
+USER nginx
+ENTRYPOINT ["nginx","-g","daemon off;"]

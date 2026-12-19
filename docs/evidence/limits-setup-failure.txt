@@ -1,0 +1,9 @@
+74a0bfd5c3bcc374574b57589476410204c7584f
+python offline/vm/run.py limits
+PASS NIC-less canary
+PASS SIPp denied conflicting destination
+PASS capacity race and callback replay
+FAIL checks/journey.py:113 in setup
+assert s.get(BASE + "line").json()["verified"]
+AssertionError
+No idle or duration measurement in this attempt. Simultaneous Rust builds and VM tests. Cause unconfirmed.

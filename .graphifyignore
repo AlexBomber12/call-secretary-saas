@@ -1,0 +1,11 @@
+target/
+web/node_modules/
+web/.svelte-kit/
+web/build/
+web/test-results/
+.run/
+.codex/
+graphify-out/
+*.lock
+*.pem
+.env*

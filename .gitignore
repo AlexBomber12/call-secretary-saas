@@ -1,0 +1,12 @@
+/target/
+graphify-out/
+node_modules/
+.svelte-kit/
+build/
+.env
+*.pem
+__pycache__/
+.run/
+*.log
+test-results/
+.vscode/

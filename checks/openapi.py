@@ -1,0 +1,228 @@
+import json
+
+schemas = {}
+for row in """Me pending:b workspace:b admin:b
+Assistant name language summary voice greeting enabled:b days:i version:i
+Call id:u started outcome summary:n
+Detail id:u started outcome summary:n transcript:a
+Line did state direct:b verified:b linked:b
+Member id:u email did:n disabled:b version:i
+Access disabled:b version:i
+Invitation id:u email expires
+Integration provider mode
+SipStatus line:u did ingress state ver:i epoch:i active:i previous:j draft:i outcome healthy:b registered:b
+SipRequest line:u epoch:i version:i action
+SipApply line:u epoch:i version:i action proof
+SipRetry line:u epoch:i
+SipPlan before:i after:i epoch:i config proof
+MailDraft provider sender slot version:i
+MailApply provider sender slot version:i proof
+MailProfile provider sender slot version:i accepted:i rejected:i blocked:i unknown:i
+MailProof proof
+MailTest version:i
+MailResult outcome
+Slot target slot generation:i state
+Rotation target slot version:i generation:i
+Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
+Apply target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
+Preview proof hold:i registration version:i
+Invite email
+Issued invite id:u
+Inventory did ingress secret_ref
+Transition state reason ver:i cancelled:b?
+Start invite?
+OAuthPending pending:b client ticket
+Decision ticket allow:b
+EmailStart email invite?
+EmailVerify code
+URL url
+Challenge code
+Confirm forwarded:b
+Consent full:b
+Link token
+Grant active:b subscribed:b expires:n
+Authorize consent:b
+Task id:u created version:i title state
+Cancel version:i
+Health active:i blocked:i failures:i uncertain:i
+Usage held:i spent:i currency
+Totals input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Charge id:u state started rate input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Invoice id:u provider reference amount:i currency
+InvoiceApply id:u provider reference amount:i currency proof
+InvoicePlan budget:i invoiced:i proof
+Error code request_id:u
+Status ok:b?
+Claim claimed:b
+Number id:u did state ver:i registered:n ingress
+Audit id:u action created""".splitlines():
+    n, *fields = row.split()
+    p = {}
+    required = []
+    for f in fields:
+        k, _, t = f.rstrip("?").partition(":")
+        p[k] = dict(
+            type={
+                "i": "integer",
+                "b": "boolean",
+                "n": ["string", "null"],
+                "j": ["integer", "null"],
+                "a": ["array", "null"],
+            }.get(t, "string")
+        )
+        if t == "u":
+            p[k]["format"] = "uuid"
+        if t == "a":
+            p[k]["items"] = dict(type="string")
+        if not f.endswith("?"):
+            required.append(k)
+    schemas[n] = dict(type="object", properties=p, required=required)
+
+
+def content(n):
+    ref = {"$ref": "#/components/schemas/" + n.removesuffix("[]")}
+    return {
+        "application/json": {
+            "schema": dict(type="array", items=ref) if n.endswith("[]") else ref
+        }
+    }
+
+
+paths = {}
+for row in """post auth/start URL Start
+get oauth/request OAuthPending
+post oauth/consent URL Decision
+post auth/email/start Status EmailStart
+post auth/email/verify Status EmailVerify
+get auth/callback
+post logout
+get me Me
+post enrollment/claim Claim
+get line Line
+post line/challenges Challenge
+post line/confirm Status Confirm
+post line/disconnect
+get assistant Assistant
+patch assistant Status Assistant
+get calls Call[]
+get calls/{id} Detail
+delete calls/{id}
+post export Call[]
+post telegram/link Link
+delete telegram/link
+post telegram/confirm Status Consent
+get mcp Grant
+post mcp Link Authorize
+delete mcp
+get tasks Task[]
+post tasks/{id}/cancel Status Cancel
+get admin/members Member[]
+post admin/members/{id}/access Status Access
+get admin/integrations Integration[]
+get admin/config Profile[]
+get admin/sip SipStatus[]
+post admin/sip/preview SipPlan SipRequest
+post admin/sip SipPlan SipApply
+post admin/sip/reconcile Status SipRetry
+get admin/mail MailProfile
+post admin/mail/check MailProof MailDraft
+post admin/mail MailProof MailApply
+post admin/mail/test MailResult MailTest
+get admin/vault Slot[]
+post admin/vault Status Rotation
+post admin/config/preview Preview Profile
+post admin/config Preview Apply
+get admin/invitations Invitation[]
+post admin/invitations Issued Invite
+delete admin/invitations/{id}
+get admin/lines Number[]
+post admin/lines Status Inventory
+post admin/lines/{id}/transition Status Transition
+get admin/health Health
+get costs Totals
+get admin/charges Charge[]
+post admin/charges/preview InvoicePlan Invoice
+post admin/charges InvoicePlan InvoiceApply
+get admin/usage Usage
+get admin/audit Audit[]""".splitlines():
+    m, path, *body = row.split()
+    params = []
+
+    def param(name, where="header", required=True):
+        params.append(
+            {
+                "name": name,
+                "in": where,
+                "required": required,
+                "schema": {"type": "string"},
+            }
+        )
+
+    if "{id}" in path:
+        param("id", "path")
+    if m != "get":
+        param("X-CSRF")
+    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview","admin/charges/preview") and m != "get":
+        param("Idempotency-Key")
+    if path in ["calls", "export"]:
+        param("X-Search", required=False)
+        param("X-Cursor", required=False)
+    res = {"default": dict(description="Error", content=content("Error"))}
+    if path == "auth/callback":
+        param("code", "query")
+        param("state", "query")
+        res["303"] = dict(description="Browser redirect")
+    else:
+        res["200"] = dict(
+            description="Success", content=content(body[0] if body else "Status")
+        )
+    op = dict(parameters=params, responses=res)
+    if len(body) > 1:
+        op["requestBody"] = dict(content=content(body[1]), required=True)
+    paths.setdefault("/" + path, {})[m] = op
+paths["/mcp/rpc"] = {
+    "post": {
+        "description": "Sandbox MCP Streamable HTTP. No browser cookies or Origin. See docs/MCP.md.",
+        "security": [{"personalGrant": []}],
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["jsonrpc", "method"],
+                        "properties": {
+                            "jsonrpc": {"const": "2.0"},
+                            "method": {"type": "string"},
+                            "params": {"type": "object"},
+                        },
+                    }
+                }
+            },
+        },
+        "responses": {
+            "200": {"description": "JSON-RPC response"},
+            "202": {"description": "Notification accepted"},
+            "401": {"description": "Grant unavailable"},
+            "403": {"description": "Browser requests forbidden"},
+        },
+    }
+}
+paths["/oauth/authorize"]={"get":{"parameters":[{"name":k,"in":"query","required":True,"schema":{"type":"string"}} for k in ("client_id","state","redirect_uri","code_challenge","code_challenge_method","resource","scope","response_type")],"responses":{"303":{"description":"Consent through website"},"400":{"description":"Invalid authorization request"}}}}
+paths["/oauth/token"]={"post":{"requestBody":{"required":True,"content":{"application/x-www-form-urlencoded":{"schema":{"type":"object","required":["grant_type","client_id","resource"],"properties":{k:{"type":"string"} for k in ("grant_type","client_id","resource","redirect_uri","code","code_verifier","refresh_token")}}}}},"responses":{"200":{"description":"Bearer and rotating refresh token"},"400":{"description":"Invalid grant"}}}}
+with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
+    json.dump(
+        dict(
+            openapi="3.1.0",
+            info=dict(title="Family Secretary", version="1.6.0"),
+            servers=[dict(url="/api/v1")],
+            paths=paths,
+            components=dict(
+                schemas=schemas,
+                securitySchemes={"personalGrant": {"type": "http", "scheme": "bearer"}},
+            ),
+        ),
+        f,
+        indent=2,
+    )
+    f.write("\n")

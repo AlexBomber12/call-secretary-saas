@@ -1,0 +1,26 @@
+{
+  "name": "secretary-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint": "prettier --check src --plugin prettier-plugin-svelte",
+    "build": "vite build",
+    "client": "openapi-typescript ../openapi.json -o src/api.d.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@sveltejs/kit": "^2.48.0",
+    "@sveltejs/adapter-static": "^3",
+    "@sveltejs/vite-plugin-svelte": "^6",
+    "svelte": "^5",
+    "vite": "^7",
+    "typescript": "^5",
+    "svelte-check": "^4",
+    "@playwright/test": "^1.55",
+    "prettier": "^3",
+    "prettier-plugin-svelte": "^3",
+    "openapi-typescript": "^7",
+    "@types/node": "^24"
+  }
+}
