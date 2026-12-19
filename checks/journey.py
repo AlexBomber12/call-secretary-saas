@@ -63,3 +63,52 @@ if __name__=='__main__':
  assert owners[1].get(BASE+'calls').json()[0]['summary']=='marker-8 / desk1'
  assert len(requests.get('http://peer:8000/capture').json())==1
  print('PASS first call and delivery')
+ if os.getenv('FULL')=='yes':
+  import threading
+  from caller import WrongAudio
+  requests.post('http://peer:8000/swap').raise_for_status()
+  gate=threading.Barrier(2)
+  with concurrent.futures.ThreadPoolExecutor(3) as pool:
+   bad=[pool.submit(call,i,None,110+i,gate) for i in [1,2]]
+   for idx,t in enumerate(bad):
+    try:t.result()
+    except WrongAudio as e:assert abs(e.args[1]-(40+2*(112-idx)))<=1
+    else:raise AssertionError('swap missed')
+   print('PASS swapped media rejected twice',flush=True)
+   time.sleep(.8)
+   baseline={i:owners[i].get(BASE+'calls').json()[0]['id'] for i in [1,2]}
+   caps=len(requests.get('http://peer:8000/capture').json())
+   assert caps==3
+   times=[]
+   expected=[]
+   for j in range(34):
+    group=[(i,j*3+i-1) for i in range(1,4 if j<33 else 2)]
+    gate=threading.Barrier(len(group))
+    jobs=[pool.submit(call,i,None,n,gate) for i,n in group]
+    times.extend(t.result() for t in jobs)
+    expected+=group
+    if j%5==0:print('triples',j+1,flush=True)
+   time.sleep(1)
+   captured=requests.get('http://peer:8000/capture').json()[caps:]
+   assert len(captured)==100,len(captured)
+   for i,s in owners.items():
+    rows=[];cursor=''
+    while True:
+     part=s.get(BASE+'calls',headers={'X-Cursor':cursor}).json()
+     rows.extend(part)
+     if len(part)<30:break
+     cursor=part[-1]['id']
+    own=[n for k,n in expected if i==k]
+    assert len(rows)==len(own)+{1:2,2:1,3:0}[i]
+    if i in baseline:assert rows[len(own)]['id']==baseline[i]
+    for row,n in zip(rows,reversed(own)):
+     marker=f'marker-{n} / desk{i}'
+     assert row['summary']==marker and row['outcome']=='complete'
+     path=BASE+'calls/'+row['id']
+     assert s.get(path).json()['transcript']==[marker]
+     for k in owners:
+      if k!=i:assert owners[k].get(path).status_code==404
+     assert op.get(path).status_code==403
+     match=[x for x in captured if x['text'].startswith(marker+' · '+row['id'][:10])]
+     assert len(match)==1 and match[0]['chat_id']==i
+   print('PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95',sorted(times)[49],sorted(times)[94],flush=True)

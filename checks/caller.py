@@ -9,6 +9,7 @@ def tone(n):
 def speech(n):
  wav=subprocess.check_output(['espeak-ng','--stdout','-s','340','marker '+str(n)])[44:]
  return bytes(ulaw(struct.unpack_from('<h',wav,2*(i*22050//8000))[0]) for i in range(len(wav)*4000//22050))
+class WrongAudio(AssertionError):pass
 def call(line,code=None,n=None,gate=None,port=None):
  ip='127.0.0.1'
  target=(ip,5060)
@@ -27,7 +28,7 @@ def call(line,code=None,n=None,gate=None,port=None):
   send('INVITE','<'+dest+'>','\r\n'.join(['v=0',f'o=test 1 1 IN IP4 {ip}','s=test',f'c=IN IP4 {ip}','t=0 0',f'm=audio {rtp.getsockname()[1]} RTP/AVP 0 101','a=rtpmap:0 PCMU/8000','a=rtpmap:101 telephone-event/8000','a=fmtp:101 0-16','a=sendrecv','']))
   while True:
    msg=sip.recv(8192).decode()
-   if not msg.startswith('SIP/2.0 1'):break
+   if cid in msg and '1 INVITE' in msg and not msg.startswith('SIP/2.0 1'):break
   assert msg.startswith('SIP/2.0 200'),msg[:14]
   to=re.search('(?im)^To: (.*)',msg)[1].strip()
   uri=re.search('(?im)^Contact: <([^>]+)',msg)[1]
@@ -68,5 +69,5 @@ def call(line,code=None,n=None,gate=None,port=None):
   assert len(media)>=800,('missing return PCM',len(media))
   block=media[-800:]
   freq=sum(a<128<=b for a,b in zip(block,block[1:]))
-  assert abs(freq-40-2*n)<=1,('return frequency',freq,n)
+  if abs(freq-40-2*n)>1:raise WrongAudio('return frequency',freq,n)
   return first

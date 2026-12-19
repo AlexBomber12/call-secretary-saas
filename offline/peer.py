@@ -41,6 +41,11 @@ async def send(r):
  return web.json_response({'ok':True,'result':{'message_id':len(captures)}})
 @routes.get('/capture')
 async def capture(r):return web.json_response(captures)
+swap=[]
+@routes.post('/swap')
+async def negative(r):
+ swap.extend([asyncio.Future(),asyncio.Future()])
+ return web.json_response({})
 @routes.get('/realtime')
 async def audio(r):
  ws=web.WebSocketResponse(max_msg_size=65536)
@@ -61,10 +66,19 @@ async def audio(r):
    samples=struct.unpack('<2400h',block)[::3]
    # 100 ms tone, one of 120 bins. Measure zero crossings on the media itself.
    crossings=sum(a<0<=b for a,b in zip(samples,samples[1:]))
-   if max(samples)<2000 or crossings<40:continue
-   n=round((crossings-40)/2)
+   if any(max(samples[i:i+40])<2000 for i in range(0,800,40)) or crossings<39:continue
+   n=(crossings-39)//2
    if not 0<=n<120:continue
    done=True
+   if swap:
+    a,b=swap
+    if not a.done():
+     a.set_result((block,n))
+     block,n=await asyncio.wait_for(b,5)
+    else:
+     b.set_result((block,n))
+     block,n=a.result()
+     swap.clear()
    await ws.send_json({'type':'conversation.item.input_audio_transcription.completed','transcript':f'marker-{n} / {name}'})
    for _ in range(4):await ws.send_json({'type':'response.output_audio.delta','delta':base64.b64encode(block).decode()})
  return ws

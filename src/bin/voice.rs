@@ -87,7 +87,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         .as_secs();
     ensure!(now.abs_diff(v["time"].as_u64().unwrap_or_default()) <= 5);
     if v["event"] == true {
-        sqlx::query("insert into events select $1,now(),'gateway' where not exists(select from slots where id=$1) on conflict do nothing").bind(id).execute(p).await?;
+        sqlx::query("insert into events select $1,now(),'gateway' where not exists(select from seen where id=$1) on conflict do nothing").bind(id).execute(p).await?;
         s.write_all(b"OK").await?;
         return Ok(());
     }
@@ -196,6 +196,14 @@ async fn verify(s: &mut TcpStream, p: &PgPool, c: &Call) -> Result<()> {
         }
     }
 }
+// app_audiosocket closes TCP directly on channel hangup. Only EOF at a
+// frame boundary is a clean transport close. Truncation/reset is partial.
+async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u8>)> {
+    if r.peek(&mut [0]).await? == 0 {
+        return Ok((0, vec![]));
+    }
+    frame(r).await
+}
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
     let mut ws = timeout(sec(3), realtime()).await??;
     ws.send(Message::text(session(&c.settings).to_string()))
@@ -203,11 +211,12 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
     ws.send(Message::text(r#"{"type":"response.create"}"#))
         .await?;
     let (mut r, mut w) = s.into_split();
-    let mut read = Box::pin(frame(&mut r));
+    let mut read = Box::pin(next_frame(&mut r));
     let mut audio = VecDeque::new();
     let mut clock = interval(Duration::from_millis(20));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut seq = 0;
+    let mut speaking = false;
     let mut idle = Instant::now();
     let mut ready = false;
     loop {
@@ -219,9 +228,9 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         }
         next=&mut read=>{
         drop(read);
-        let (k,b)=match next{Ok(x)=>x,Err(_)=>return Ok(seq>0)};
-        read=Box::pin(frame(&mut r));
-        if k==0{return Ok(seq>0)}
+        let (k,b)=match next{Ok(x)=>x,Err(e)=>return Err(e)};
+        read=Box::pin(next_frame(&mut r));
+        if k==0{return Ok(seq>0 && !speaking)}
         if k==16 && ready{
         let msg=json!({"type":"input_audio_buffer.append","audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
@@ -233,17 +242,17 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
         "session.updated"=>ready=true,
-        "input_audio_buffer.speech_started"=>{audio.clear();idle=Instant::now()},
+        "input_audio_buffer.speech_started"=>{speaking=true;audio.clear();idle=Instant::now()},
         "response.output_audio.delta"=>{
         let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
         ensure!(audio.len()+pcm.len()/3<=48000);
         audio.extend(resample(&pcm,false));
         }
         "conversation.item.input_audio_transcription.completed"=>{
-        idle=Instant::now();seq+=1;ensure!(seq<=32);
+        idle=Instant::now();speaking=false;seq+=1;ensure!(seq<=32);
         let text=v["transcript"].as_str().unwrap_or_default();ensure!(!text.is_empty()&&text.len()<=4096);
         let mut t=p.begin().await?;scope(&mut t,c.w).await?;
-        ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>now() and state='active'").bind(c.id).bind(c.f).bind(seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
+        ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
         t.commit().await?;
         }
         "error"=>bail!("upstream"),_=>{}
@@ -282,6 +291,11 @@ async fn recover(p: &PgPool) -> Result<()> {
         .bind(r.get::<Uuid, _>("id"))
         .execute(&mut *t)
         .await?;
+        sqlx::query("insert into jobs(ws,id) values($1,$2) on conflict do nothing")
+            .bind(w)
+            .bind(r.get::<Uuid, _>("id"))
+            .execute(&mut *t)
+            .await?;
     }
     t.commit().await?;
     Ok(())

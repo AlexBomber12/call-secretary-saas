@@ -14,6 +14,7 @@ spool=pathlib.Path('/var/spool/asterisk/events')
 if __name__=='__main__' and sys.argv[1]=='replay':
  for file in list(spool.glob('*.evt'))[:128]:
   try:
+   if time.time()-file.stat().st_mtime<3:continue
    send(dict(id=file.stem,time=int(time.time()),event=True))
    file.unlink()
   except Exception:break
@@ -34,7 +35,7 @@ elif __name__=='__main__':
   if not all(re.match(r'^<?sip:'+re.escape(did)+'@',x) for x in pair):
    sys.exit(1)
   send(dict(id=cid,time=int(time.time()),ingress=route,did=did))
-  path.unlink()
+  path.unlink(missing_ok=True)
   print('SET VARIABLE CALL_UUID '+cid,flush=True)
   input()
  except Exception as e:print(type(e).__name__,file=sys.stderr);sys.exit(1)
