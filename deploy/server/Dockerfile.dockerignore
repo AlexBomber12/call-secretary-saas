@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!openapi.json
+!src/**/*.rs
+!migrations/*.sql
+!offline/checkpoint.sql
+!deploy/server/lock.sql
+!deploy/server/nginx.conf
+!deploy/server/pbx/*.conf
+!web/src/**
+!web/package*.json
+!web/*config.*
+!web/tsconfig.json

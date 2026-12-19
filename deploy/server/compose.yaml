@@ -1,0 +1,76 @@
+# Isolated release rehearsal only. No ingress, published ports or carrier profile.
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  restart: "no"
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"]
+x-build: &build
+  context: ../..
+  dockerfile: deploy/server/Dockerfile
+x-db: &db
+  restart: "no"
+  security_opt: [no-new-privileges:true]
+  healthcheck:
+    test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+    interval: 2s
+    retries: 20
+services:
+  web:
+    <<: *locked
+    build: {<<: *build, target: web}
+    networks: [edge]
+  api:
+    <<: *locked
+    build: {<<: *build, target: runtime}
+    command: [/bin/api]
+    networks: [edge, data, checkpoint]
+    volumes: [ledger:/ledger]
+    profiles: [probe]
+  voice:
+    <<: *locked
+    build: {<<: *build, target: runtime}
+    command: [/bin/voice]
+    networks: [data, media]
+    profiles: [probe]
+  asterisk:
+    <<: *locked
+    build: {<<: *build, target: gateway}
+    networks: [media]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /run/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /var/lib/asterisk:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /var/log/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /var/spool/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+  postgres:
+    <<: *db
+    build: {<<: *build, target: records}
+    networks: [data]
+    environment:
+      POSTGRES_DB: family
+      POSTGRES_PASSWORD_FILE: /run/secrets/primary
+    secrets: [primary]
+    volumes: [records:/var/lib/postgresql/data]
+  witness:
+    <<: *db
+    build: {<<: *build, target: receipts}
+    networks: [checkpoint]
+    environment:
+      POSTGRES_DB: receipts
+      POSTGRES_PASSWORD_FILE: /run/secrets/receipt
+    secrets: [receipt]
+    volumes: [receipts:/var/lib/postgresql/data]
+secrets:
+  primary: {environment: PREP_PRIMARY}
+  receipt: {environment: PREP_RECEIPT}
+networks:
+  data: {internal: true}
+  edge: {internal: true}
+  media: {internal: true}
+  checkpoint: {internal: true}
+volumes:
+  records: {}
+  receipts: {}
+  ledger: {}
