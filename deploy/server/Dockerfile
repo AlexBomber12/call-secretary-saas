@@ -19,6 +19,8 @@ RUN echo 'alter role cs_checkpoint nologin;' > /docker-entrypoint-initdb.d/999_l
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS gateway
 RUN apk add --no-cache asterisk=22.9.0-r0
+# No feature codes, fax, named ACLs, peer overrides or Stasis overrides.
+RUN for module in features acl udptl pjproject stasis; do touch "/etc/asterisk/$module.conf"; done
 COPY deploy/server/pbx/ /etc/asterisk/
 USER asterisk
 CMD ["asterisk","-f","-q"]

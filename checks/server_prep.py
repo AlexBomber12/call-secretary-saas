@@ -1,13 +1,18 @@
 """Disposable Linux-only packaging rehearsal. Never target a remote daemon."""
 
-import json, os, secrets, subprocess, sys, time
+import json, os, secrets, subprocess, sys, time, tempfile, atexit
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "cscheck" + secrets.token_hex(8)
+# Do not inherit Docker contexts, registry helpers or proxy credentials.
+home = tempfile.TemporaryDirectory(prefix="secretary-check-")
+atexit.register(home.cleanup)
+MANIFEST = (ROOT / "deploy/server/compose.yaml").read_text(encoding="utf-8")
 ENV = {
     "PATH": os.environ["PATH"],
-    "HOME": os.environ["HOME"],
+    "HOME": home.name,
+    "DOCKER_CONFIG": home.name,
     "PREP_PRIMARY": secrets.token_hex(32),
     "PREP_RECEIPT": secrets.token_hex(32),
 }
@@ -21,7 +26,9 @@ BASE = [
     "-p",
     PROJECT,
     "-f",
-    "deploy/server/compose.yaml",
+    "-",
+    "--project-directory",
+    "deploy/server",
     "--profile",
     "probe",
 ]
@@ -46,7 +53,7 @@ def compose(*args, check=True):
         [*BASE, *args],
         cwd=ROOT,
         env=ENV,
-        stdin=subprocess.DEVNULL,
+        input=MANIFEST,
         text=True,
         capture_output=True,
         check=check,
@@ -101,10 +108,18 @@ def validate(spec):
     for service, (target, nets) in LAYOUT.items():
         s = spec["services"][service]
         require(
-            not any(
-                s.get(k)
-                for k in "privileged ports network_mode devices cap_add pid ipc uts image entrypoint volumes_from configs extra_hosts user".split()
-            ),
+            set(s)
+            <= set(
+                "profiles restart command entrypoint networks security_opt volumes build".split()
+            )
+            | (
+                {"environment", "secrets", "healthcheck"}
+                if service in DB
+                else {"read_only", "cap_drop", "tmpfs", "pids_limit"}
+            )
+            and not s.get("entrypoint")
+            and s.get("profiles", [])
+            == (["probe"] if service in ("api", "voice") else []),
             service,
         )
         require(
@@ -131,6 +146,14 @@ def validate(spec):
             service,
         )
         if service in DB:
+            require(
+                s.get("healthcheck", {}).get("test")
+                == [
+                    "CMD-SHELL",
+                    "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB",
+                ],
+                service,
+            )
             db, key = DB[service]
             path = "/run/secrets/" + key
             require(
@@ -171,6 +194,13 @@ def verify_db(name, query):
 
 
 def probe():
+    for name in ("web", "postgres", "witness", "asterisk"):
+        routes = inside(name, "cat", "/proc/net/route").splitlines()
+        require(
+            routes and all(row.split()[1] != "00000000" for row in routes[1:]),
+            name + " default route",
+        )
+    print("PASS no IPv4 default route on running services", flush=True)
     verify_db(
         "postgres",
         """select not exists(select from accounts) and not exists(select from lines)
@@ -232,8 +262,15 @@ def probe():
         "endpoints",
     )
     require(
-        "0 active calls"
-        in inside("asterisk", "asterisk", "-rx", "core show channels count"),
+        "No objects found"
+        in inside("asterisk", "asterisk", "-rx", "pjsip show transports"),
+        "transports",
+    )
+    counts = inside(
+        "asterisk", "asterisk", "-rx", "core show channels count"
+    ).splitlines()
+    require(
+        {"0 active calls", "0 active channels"} <= {s.strip() for s in counts},
         "calls",
     )
     print("PASS Asterisk has no endpoints, registrations or calls", flush=True)
@@ -245,8 +282,8 @@ def main():
     print("PASS isolated Compose policy", flush=True)
     if sys.argv[1] == "check":
         return
-    compose("build")
     try:
+        compose("build")
         compose(
             "up",
             "--pull",
@@ -261,6 +298,21 @@ def main():
         probe()
     finally:
         compose("down", "--volumes", "--rmi", "local", "--timeout", "3")
+    for resource in ("container", "volume", "network"):
+        remaining = subprocess.check_output(
+            [
+                "docker",
+                "--context",
+                "default",
+                resource,
+                "ls",
+                "-q",
+                "--filter",
+                "label=com.docker.compose.project=" + PROJECT,
+            ],
+            env=ENV,
+        )
+        require(not remaining.strip(), resource + " cleanup")
     print("PASS disposable project removed")
 
 
