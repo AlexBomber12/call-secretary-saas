@@ -1,0 +1,49 @@
+{
+  "revision": "05806a216c2c43ffe1dd77cda75856f3031e868c",
+  "checks": {
+    "browser": {
+      "status": "PASS",
+      "seconds": 75.77,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS browser languages x widths",
+        "PASS web restart during RTP",
+        "PASS explicit MCP consent, one-time reveal and browser revocation",
+        "PASS browser enrollment, reload, DTMF x2, skipped Telegram, search, detail, disconnect",
+        "PASS operator vault replacement, activation and no active-slot overwrite",
+        "PASS operator key preview invalidation, apply, reload and tariff quote",
+        "PASS operator panel, suspension across reload, isolated integration view and mobile widths",
+        "PASS operator SIP draft, effective preview, Asterisk registration, reload and rollback",
+        "PASS browser email code, assignment and authenticated reload",
+        "LAB PASS"
+      ]
+    },
+    "full": {
+      "status": "PASS",
+      "seconds": 110.83,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS capacity race and callback replay",
+        "PASS two DTMF confirmations x3",
+        "return time 0.48011610000000005",
+        "PASS first call and delivery",
+        "PASS swapped media rejected twice",
+        "PASS first 20 matched SIP fixture windows; return p50/p95 seconds 0.4800936999999976 0.5201442999999983",
+        "PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95 0.5001270000000062 0.5202111999999985",
+        "PASS 33 overlapping intervals across three workspaces",
+        "PASS 103 unique usage entries including 3 controls",
+        "PASS browser languages x widths",
+        "PASS 100 positive markers rendered in three private browser inboxes",
+        "LAB PASS"
+      ]
+    }
+  }
+}

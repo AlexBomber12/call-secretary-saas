@@ -20,7 +20,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Operator manages inventory, quarantine and reassignment | PASS offline | T09, T16 |
 | Operator selects a prepared provider key and checks the audit trail | Partial | C01, C04. V01–V02 tested locally. Live key custody and upstream acceptance remain unverified |
 | Operator pauses new calls, summaries or Telegram independently | PASS offline | C05, running work may finish |
-| Operator sets up SIP for an inactive line | Partial | C02. Registration preview only, no carrier interaction |
+| Operator sets up SIP for an inactive line | Partial | C02, S01–S04. Real Asterisk reload and rollback on synthetic SIP only |
 | Operator changes the reservation tariff for future calls | PASS offline | C03, synthetic EUR accounting only |
 | Operator reconciles actual model and carrier bills | BLOCKED | No independently enforced live usage bounds or provider settlement |
 | Operator restores after a crash without replaying private notifications | PASS offline | T07–T10, T14 |

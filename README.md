@@ -12,6 +12,8 @@ See [member and operator scenarios](docs/SCENARIOS.md) for what works offline an
 
 For the synthetic mailbox, code login, role-specific encrypted storage and key rotation see [Identity and vault](docs/IDENTITY-VAULT.md). No live email transport is enabled.
 
+See [Asterisk operations](docs/ASTERISK.md) for the operator-controlled registration rehearsal, rollback and failure handling. Only an internal synthetic SIP peer is eligible.
+
 ## Start here
 
 1. Read [AGENTS.md](AGENTS.md) for engineering, isolation and evidence requirements.

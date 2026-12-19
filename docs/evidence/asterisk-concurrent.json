@@ -1,0 +1,33 @@
+{
+  "revision": "05806a216c2c43ffe1dd77cda75856f3031e868c",
+  "checks": {
+    "sip": {
+      "status": "FAIL",
+      "seconds": 39.56,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS operator SIP preview without mutation, forged and stale plans denied",
+        "PASS competing applies, PJSIP registration and independent synthetic registrar receipt",
+        "PASS rejected registration restored last verified revision and preserved sibling",
+        "PASS explicit rollback to prior registration and baseline on separate lines",
+        "PASS duplicate gateway command returned stored receipt and older epoch was fenced"
+      ]
+    },
+    "faults": {
+      "status": "FAIL",
+      "seconds": 24.77,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS capacity race and callback replay"
+      ]
+    }
+  }
+}
