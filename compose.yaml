@@ -56,7 +56,6 @@ services:
   web:
     build: {context: ., target: web}
     depends_on: [api,peer]
-    ports: ["127.0.0.1:8443:8443"]
   asterisk:
     build: {context: ., target: pbx}
     depends_on: [voice]
