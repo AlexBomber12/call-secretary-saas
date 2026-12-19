@@ -1,0 +1,22 @@
+{
+  "revision": "bb85c781f4f5f46675de98b8fc9ae02368101a89",
+  "checks": {
+    "identity": {
+      "status": "PASS",
+      "seconds": 25.65,
+      "evidence": [
+        "Asterisk 22.9.0",
+        " SIPp v3.7.7-TLS-SCTP-PCAP-SHA256.",
+        "PASS NIC-less canary",
+        "postgres (PostgreSQL) 17.12",
+        "PASS SIPp denied conflicting destination",
+        "PASS terminal-only synthetic mailbox lookup",
+        "PASS email invitation, neutral denial, browser binding, expiry, attempt cap, resend and single-use race",
+        "PASS transactional claim, returning email login, role isolation, suspension and invite revocation",
+        "PASS encrypted slots, role separation, inactive rotation, stale preview denial and rollback x4",
+        "PASS selected key corruption refused without silent fallback",
+        "LAB PASS"
+      ]
+    }
+  }
+}

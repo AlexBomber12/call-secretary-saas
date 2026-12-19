@@ -6,7 +6,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 |---|---|---|
 | Visitor reads a localized explanation on a phone | PASS offline | T13, closed rehearsal |
 | Invited member signs in via verified Google identity | PASS offline | T02, synthetic issuer. Google credentials pending |
-| Member signs in with an emailed link or code alone | BLOCKED | No mail transport, independent identity or account-linking policy |
+| Member signs in with an email code | PASS offline | E01–E02, new invitation or returning mailbox identity. Test mailbox only |
 | Three members claim unique numbers under contention | PASS offline | T03, no partial enrollment |
 | Member verifies direct and forwarded calls | Partial | T04 DTMF, carrier forwarding not qualified |
 | Member personalizes assistant and disables it | PASS offline | T15 |
@@ -18,7 +18,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Member asks ChatGPT to create, edit or cancel an outgoing task | Partial | Scoped MCP drafts tested. No real dialing |
 | Operator invites, suspends or restores a member without reading content | PASS offline | Operator browser and fault suites |
 | Operator manages inventory, quarantine and reassignment | PASS offline | T09, T16 |
-| Operator selects a prepared provider key and checks the audit trail | Partial | C01, C04. Live key custody and upstream acceptance remain unverified |
+| Operator selects a prepared provider key and checks the audit trail | Partial | C01, C04. V01–V02 tested locally. Live key custody and upstream acceptance remain unverified |
 | Operator pauses new calls, summaries or Telegram independently | PASS offline | C05, running work may finish |
 | Operator sets up SIP for an inactive line | Partial | C02. Registration preview only, no carrier interaction |
 | Operator changes the reservation tariff for future calls | PASS offline | C03, synthetic EUR accounting only |
@@ -32,7 +32,7 @@ The family can rehearse enrollment, calls, inbox and operational recovery locall
 
 The intended ChatGPT experience is a single app connection and personal authorization, without copying a key or setting up a separate client. A member must see which workspace and permissions are granted and be able to disconnect. Acceptance requires a real client test covering two accounts, scoped read and write, events, consent denial and revocation. Keep the answering assistant separate from the member's ChatGPT connection.
 
-Email-only login is a separate product decision. An invitation email address alone is not a credential. If added, require single-use short-lived verification, attempt and resend limits, neutral responses, session rotation and explicit linking of existing identities. Never merge accounts on matching addresses or use mailbox possession alone to grant operator privileges.
+[Email code login](IDENTITY-VAULT.md) is an alternative at first enrollment. Existing Google identities continue using Google. No automatic linking, recovery by mailbox or operator sign-in with a code. Real delivery awaits a mail transport, abuse controls and a separate authorized pilot.
 
 ## Controls acceptance
 
