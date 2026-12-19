@@ -47,6 +47,7 @@ export FULL=no
 if [ '@MODE@' = full ];then export FULL=yes; fi
 if [ '@MODE@' = identity ]; then
  python3 -u /checks/mail_flow.py
+ python3 -u /checks/vault_flow.py
 elif [ '@MODE@' = browser ]; then
  python3 -u /checks/browser.py
 else
