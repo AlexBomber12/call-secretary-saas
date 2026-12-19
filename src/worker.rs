@@ -17,7 +17,11 @@ async fn step(p: &PgPool) -> Result<bool> {
     sqlx::query("update jobs set state='unknown',fence=null where state='running' and due<now()")
         .execute(p)
         .await?;
-    let Some(j)=sqlx::query("update jobs set state='running',attempts=attempts+1,due=now()+interval '30 seconds',fence=gen_random_uuid() where id=(select id from jobs where state='pending' and due<=now() order by due limit 1 for update skip locked) returning *").fetch_optional(p).await? else{return Ok(false)};
+    let Some(j)=sqlx::query("update jobs set state='running',attempts=attempts+1,due=now()+interval '30 seconds',fence=gen_random_uuid() where id=(select id from jobs where state='pending' and due<=now()
+        and not coalesce((select (settings->>'paused')::boolean from provider_profiles
+          where target=case jobs.kind when 'summary' then 'responses' else 'telegram' end
+          order by version desc limit 1),false)
+        order by due limit 1 for update skip locked) returning *").fetch_optional(p).await? else{return Ok(false)};
     let (id, w, f) = (
         j.get::<Uuid, _>("id"),
         j.get::<Uuid, _>("ws"),

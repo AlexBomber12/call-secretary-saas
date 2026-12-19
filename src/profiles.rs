@@ -30,6 +30,7 @@ fn rate(v: &V) -> Result<i64> {
 }
 pub async fn reservation(t: &mut Tx) -> Result<(i64, String)> {
     ensure!(sandbox());
+    ensure!(!sqlx::query_scalar::<_,bool>("select coalesce((select (settings->>'paused')::boolean from voice_profiles where target='realtime' order by version desc limit 1),false)").fetch_one(&mut **t).await?);
     let current:Option<(i64,V)>=sqlx::query_as("select version,settings from voice_profiles where target='tariff' order by version desc limit 1").fetch_optional(&mut **t).await?;
     let (version, v) = current.unwrap_or_else(|| {
         (
@@ -139,7 +140,8 @@ pub async fn plan(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V> {
             ]);
         } else {
             ensure!(
-                count == 3 && matches!(target, "google" | "telegram" | "responses" | "realtime"),
+                (count == 3 || (count == 4 && target != "google" && v["paused"].is_boolean()))
+                    && matches!(target, "google" | "telegram" | "responses" | "realtime"),
                 "422"
             );
         }

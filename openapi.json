@@ -1799,6 +1799,9 @@
           "slot": {
             "type": "string"
           },
+          "paused": {
+            "type": "boolean"
+          },
           "host": {
             "type": "string"
           },
@@ -1846,6 +1849,9 @@
           },
           "slot": {
             "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
           },
           "host": {
             "type": "string"

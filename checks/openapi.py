@@ -10,8 +10,8 @@ Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
 Invitation id:u email expires
 Integration provider mode
-Profile target version:i slot? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
-Apply target version:i slot? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
+Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
+Apply target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
 Preview proof hold:i registration version:i
 Invite email
 Issued invite id:u

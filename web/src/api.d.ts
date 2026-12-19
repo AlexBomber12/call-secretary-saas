@@ -1795,6 +1795,7 @@ export interface components {
             target: string;
             version: number;
             slot?: string;
+            paused?: boolean;
             host?: string;
             port?: number;
             account?: string;
@@ -1810,6 +1811,7 @@ export interface components {
             target: string;
             version: number;
             slot?: string;
+            paused?: boolean;
             host?: string;
             port?: number;
             account?: string;

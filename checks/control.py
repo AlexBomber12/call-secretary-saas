@@ -65,3 +65,41 @@ assert apply(dict(tariff,version=1,input=3))["hold"]==341
 assert sql("select hold+spent from slots where rate='synthetic-v2'")=="365"
 assert "forbidden" not in op.get(BASE+"admin/audit").text
 print("PASS revised reservation, immutable historical cost and compensating revision")
+
+def toggle(target,version,paused):
+    apply(dict(target=target,version=version,slot="B",paused=paused))
+
+assert post(op,path+"/preview",target="google",version=1,slot="A",paused=True).status_code==422
+toggle("realtime",1,True)
+import sys, uuid
+sys.path.insert(0,"/gateway")
+from control import send
+try:
+    send(dict(id=str(uuid.uuid4()),time=int(time.time()*1000),ingress="line1",did="+390600001"))
+except (ValueError,OSError):
+    pass
+else:
+    raise AssertionError("admitted while paused")
+assert sql("select count(*) from slots")=="3"
+toggle("realtime",2,False)
+toggle("responses",1,True)
+toggle("telegram",1,True)
+call(1,n=56)
+def pending(kind, state):
+    for _ in range(60):
+        if sql(f"select count(*) from jobs where kind='{kind}' and state='{state}' and attempts=0")=="1":
+            time.sleep(.6)
+            assert sql(f"select count(*) from jobs where kind='{kind}' and state='{state}' and attempts=0")=="1"
+            return
+        time.sleep(.1)
+    raise AssertionError(kind)
+pending("summary","pending")
+toggle("responses",2,False)
+pending("send","pending")
+toggle("telegram",2,False)
+for _ in range(60):
+    if sql("select count(*) from jobs where state='sent'")=="4":
+        break
+    time.sleep(.1)
+assert sql("select count(*) from jobs where state='sent'")=="4"
+print("PASS paused admission and deferred summary and notification without consuming attempts")
