@@ -1,0 +1,36 @@
+Application 0b516aff7bc88986c3bb95cd160f597ed69abdb2
+Clean git archive, WSL2 Alpine, Docker 29.9.3
+Only filtered observations retained.
+
+python3 checks/server_policy_test.py
+PASS 2 tests
+
+python3 checks/server_prep.py check
+PASS isolated Compose policy
+
+python3 checks/server_prep.py test
+First attempt BLOCKED by repeated Docker Hub TLS handshake timeouts.
+Interrupted the stalled build. An immediate daemon retry encountered the old PID during shutdown.
+Reran the same test entry point after shutdown, using a temporary local CONNECT relay for Docker Hub
+and smaller TCP segments, with certificate validation unchanged. The clean stage was unchanged.
+PASS isolated Compose policy
+PASS no IPv4 default route on running services
+PASS clean clusters, forced RLS, disabled roles and append-only receipts
+PASS both release binaries refused startup
+PASS static website available, API and OIDC closed
+PASS Asterisk has no endpoints, registrations or calls
+PASS disposable project removed
+
+python3 offline/reference.py "$LEGACY_PATH"
+Pinned bdc88c7ce877efe0338f5172b04ca7ec548becf2
+PASS pinned 20 sequential SIP calls, returned PCM, routed transcript, summary and outbox 20/20; p50/p95 seconds 0.5401619049999908 0.5402170259999934
+
+python3 offline/compose.py test
+PASS internal network without default route, egress canary unreachable
+PASS capacity race and callback replay
+PASS two DTMF confirmations x3
+PASS first call and delivery
+PASS swapped media rejected twice
+PASS first 20 matched SIP fixture windows; return p50/p95 seconds 0.4801581220000344 0.5003886229999353
+PASS 100 positive, 33 triples, return audio, prompt, inbox, transcript, outbox, 200 foreign denials; p50/p95 0.4801943139999594 0.5201325189999579
+Exit status 0. Disposable project down with volumes. Temporary relay and daemon stopped.
