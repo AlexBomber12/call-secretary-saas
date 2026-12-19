@@ -228,7 +228,91 @@
       await refresh();
     });
   }
+  import { mailCopy } from "../mail";
+  let mc = $derived(mailCopy[locale]);
+  let activeMail = $state<S["MailProfile"]>();
+  let mailDraft = $state<S["MailDraft"]>({
+    provider: "postmark",
+    slot: "A",
+    sender: "secretary@example.invalid",
+    version: 0,
+  });
+  let checkedMail = $state<{ snapshot: string; proof: string }>();
+  let mailOutcome = $state("");
+  let vault = $state<S["Slot"][]>([]);
+  let credential = $derived(
+    vault.find((s) => s.target === "smtp" && s.slot === mailDraft.slot),
+  );
+  function clearCheck() {
+    checkedMail = undefined;
+    mailOutcome = "";
+  }
+  async function loadMail() {
+    activeMail = await api("admin/mail");
+    if (activeMail) {
+      const { provider, slot, sender, version } = activeMail;
+      mailDraft = { provider, slot, sender, version };
+    }
+    checkedMail = undefined;
+  }
+  function mailAction(action: "rotate" | "check" | "apply" | "test") {
+    if (!activeMail || busy) return;
+    const request = { ...mailDraft };
+    const proof = checkedMail?.proof;
+    if (
+      action === "apply" &&
+      (!proof ||
+        checkedMail?.snapshot !== JSON.stringify(request) ||
+        !confirm(
+          [t[50], request.provider, request.sender, request.slot].join("\n"),
+        ))
+    )
+      return;
+    if (action === "rotate" && !confirm(ui.replace)) return;
+    if (action === "test" && !confirm(mc.confirm + " " + activeMail.sender))
+      return;
+    clearCheck();
+    run(async () => {
+      try {
+        if (action === "rotate") {
+          await api("admin/vault", "POST", {
+            target: "smtp",
+            slot: request.slot,
+            version: request.version,
+            generation: credential?.generation,
+          });
+          for (let i = 0; i < 16; i++) {
+            vault = await api("admin/vault");
+            if (credential?.state !== "pending") break;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        } else if (action === "check") {
+          const plan = await api("admin/mail/check", "POST", request);
+          checkedMail = {
+            proof: plan.proof,
+            snapshot: JSON.stringify(request),
+          };
+        } else if (action === "apply") {
+          await api("admin/mail", "POST", { ...request, proof });
+          await loadMail();
+        } else {
+          mailOutcome = (
+            await api("admin/mail/test", "POST", { version: request.version })
+          ).outcome;
+          await loadMail();
+        }
+        audit = await api("admin/audit");
+      } catch (e) {
+        if (e === 409 || e === 422) {
+          error = mc.failure;
+          return;
+        }
+        throw e;
+      }
+    });
+  }
   const panels = [
+    "mail",
     "charges",
     "access",
     "numbers",
@@ -307,7 +391,6 @@
   let preview = $state<S["Preview"]>();
   let snapshot = $state("");
   let current = $derived(configs.find((c) => c.target === draft.target));
-  let vault = $state<S["Slot"][]>([]);
   let selected = $derived(
     vault.find((s) => s.target === draft.target && s.slot === draft.slot),
   );
@@ -478,6 +561,7 @@
       integrations = await api("admin/integrations");
       configs = await api("admin/config");
       vault = await api("admin/vault");
+      await loadMail();
       editProfile(draft.target);
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
@@ -953,6 +1037,7 @@
             aria-pressed={panel === section}
             onclick={() => {
               panel = section;
+              clearCheck();
               pendingSip = undefined;
               billPreview = undefined;
               if (section === "asterisk") {
@@ -967,7 +1052,9 @@
               ? "Asterisk"
               : section === "charges"
                 ? bill[0]
-                : labels[section]}</button
+                : section === "mail"
+                  ? mc.title
+                  : labels[section]}</button
           >
         {/each}
       </nav>
@@ -1035,6 +1122,118 @@
               >
             </div>
           {:else}<p>{labels.empty}</p>{/each}
+        </article>
+      {:else if panel === "mail" && activeMail}
+        <article>
+          <h2>{mc.title}</h2>
+          <p>{mc.local}</p>
+          <strong
+            data-mail="active"
+            data-version={activeMail.version}
+            style="overflow-wrap:anywhere"
+            >{mc.active} · {activeMail.provider} · {activeMail.sender} · {activeMail.slot}
+            · v{activeMail.version}</strong
+          >
+          <p>
+            <button
+              class="light"
+              disabled={busy}
+              data-mail="test"
+              onclick={() => mailAction("test")}>{mc.test}</button
+            >
+          </p>
+          {#if mailOutcome}<p
+              role="status"
+              data-mail="result"
+              data-outcome={mailOutcome}
+            >
+              {mailOutcome === "accepted"
+                ? mc.accepted
+                : mailOutcome === "rejected"
+                  ? mc.rejected
+                  : mc.unknown}
+            </p>{/if}
+          <h3>{mc.stats}</h3>
+          <p>
+            {mc.accepted} · {activeMail.accepted}<br />{mc.rejected} · {activeMail.rejected}<br
+            />{mc.unknown} · {activeMail.unknown}
+          </p>
+          {#if activeMail.unknown}<p>{mc.notice}</p>{/if}
+        </article>
+        <article>
+          <label
+            >{mc.provider}<select
+              disabled={busy}
+              data-mail="provider"
+              bind:value={mailDraft.provider}
+              onchange={(e) => {
+                clearCheck();
+                if (e.currentTarget.value === "postmark") {
+                  mailDraft.sender = "secretary@example.invalid";
+                  mailDraft.slot = "A";
+                }
+              }}
+              ><option value="postmark">Postmark</option><option value="proton"
+                >Proton Mail SMTP</option
+              ></select
+            ></label
+          >
+          {#if mailDraft.provider === "proton"}
+            <p>SMTP · 587 · STARTTLS · AUTH PLAIN</p>
+            <label
+              >{mc.from}<input
+                disabled={busy}
+                type="email"
+                data-mail="sender"
+                bind:value={mailDraft.sender}
+                oninput={clearCheck}
+              /></label
+            >
+            <label
+              >{mc.slot}<select
+                disabled={busy}
+                data-mail="slot"
+                bind:value={mailDraft.slot}
+                onchange={clearCheck}
+                ><option>A</option><option>B</option></select
+              ></label
+            >
+            {#if credential}
+              <p data-mail="generation" data-revision={credential.generation}>
+                {ui.generation} · {credential.generation} · {ui.states[
+                  credential.state as keyof typeof ui.states
+                ] ?? labels.unknown}
+              </p>
+              {#if credential.slot !== activeMail.slot}
+                <button
+                  class="light"
+                  disabled={busy || credential.state === "pending"}
+                  data-mail="rotate"
+                  onclick={() => mailAction("rotate")}>{mc.rotate}</button
+                >
+              {/if}
+              <p>{mc.hint}</p>
+            {/if}
+          {/if}
+          <button
+            data-mail="check"
+            disabled={busy ||
+              (mailDraft.provider === "proton" &&
+                credential?.state !== "ready")}
+            onclick={() => mailAction("check")}
+            >{mailDraft.provider === "proton" ? mc.check : mc.review}</button
+          >
+          {#if checkedMail && checkedMail.snapshot === JSON.stringify(mailDraft)}
+            <p>{mailDraft.provider === "proton" ? mc.ready : mc.postmark}</p>
+            <p style="overflow-wrap:anywhere">
+              {mailDraft.provider} · {mailDraft.sender} · {mailDraft.slot}
+            </p>
+            <button
+              data-mail="apply"
+              disabled={busy}
+              onclick={() => mailAction("apply")}>{mc.apply}</button
+            >
+          {/if}
         </article>
       {:else if panel === "charges"}
         {#if charge}

@@ -15,6 +15,12 @@ SipRequest line:u epoch:i version:i action
 SipApply line:u epoch:i version:i action proof
 SipRetry line:u epoch:i
 SipPlan before:i after:i epoch:i config proof
+MailDraft provider sender slot version:i
+MailApply provider sender slot version:i proof
+MailProfile provider sender slot version:i accepted:i rejected:i unknown:i
+MailProof proof
+MailTest version:i
+MailResult outcome
 Slot target slot generation:i state
 Rotation target slot version:i generation:i
 Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
@@ -118,6 +124,10 @@ get admin/sip SipStatus[]
 post admin/sip/preview SipPlan SipRequest
 post admin/sip SipPlan SipApply
 post admin/sip/reconcile Status SipRetry
+get admin/mail MailProfile
+post admin/mail/check MailProof MailDraft
+post admin/mail MailProof MailApply
+post admin/mail/test MailResult MailTest
 get admin/vault Slot[]
 post admin/vault Status Rotation
 post admin/config/preview Preview Profile
@@ -204,7 +214,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.5.0"),
+            info=dict(title="Family Secretary", version="1.6.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
