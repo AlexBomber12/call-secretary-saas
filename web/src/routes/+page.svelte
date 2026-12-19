@@ -8,6 +8,21 @@
   import { copy } from "../catalog";
   import type { components } from "../api";
   type S = components["schemas"];
+  const preparing = import.meta.env.VITE_SERVER_PREP === "1";
+  const closed = {
+    ru: [
+      "Приём звонков отключён",
+      "Семейный сервис готовится к запуску. Вход пока закрыт.",
+    ],
+    it: [
+      "Chiamate disattivate",
+      "Il servizio è in preparazione. Accesso non ancora disponibile.",
+    ],
+    en: [
+      "Calls disabled",
+      "The family service is being prepared. Sign-in is closed.",
+    ],
+  };
   let locale: keyof typeof copy = $state("ru");
   let t = $derived(copy[locale]);
   let me: S["Me"] | undefined = $state(),
@@ -130,8 +145,10 @@
     URL.revokeObjectURL(url);
   }
   onMount(() => {
-    locale = (localStorage.getItem("locale") as keyof typeof copy) || "ru";
-    run(refresh);
+    const saved = localStorage.getItem("locale");
+    if (saved === "en" || saved === "it" || saved === "ru") locale = saved;
+    document.documentElement.lang = locale;
+    if (!preparing) run(refresh);
   });
 </script>
 
@@ -161,7 +178,12 @@
     {busy ? t[46] : error}
     {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
   </div>
-  {#if !me}
+  {#if preparing}
+    <section>
+      <h1>{closed[locale][0]}</h1>
+      <p>{closed[locale][1]}</p>
+    </section>
+  {:else if !me}
     <div class="hero">
       <section>
         <small>● {t[47]}</small>
