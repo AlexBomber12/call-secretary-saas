@@ -1,4 +1,5 @@
 """Only after a successful NIC-less VM journey and personal MCP suite."""
+import requests, time
 import os, subprocess, concurrent.futures
 from journey import login, post, BASE
 from caller import call
@@ -50,6 +51,14 @@ tariff=dict(target="tariff",version=0,input=4,output=8,context=2,transcription=4
 assert post(op,path+"/preview",**dict(tariff,input=0)).status_code==422
 assert apply(tariff)["hold"]==365
 call(1,n=55)
+expected = {f"fixture-{name}-{slot}" for name in ("realtime","google","responses","telegram") for slot in "AB"}
+for _ in range(60):
+    seen=set(requests.get("http://peer:8000/lab-slots").json())
+    if seen==expected:
+        break
+    time.sleep(.1)
+assert seen==expected
+print("PASS four synthetic adapters observed both key slots")
 assert sql("select hold+spent from slots where rate='synthetic-v2'")=="365"
 assert sql("select count(*) from slots where rate='synthetic-v1' and spent+hold=341")=="2"
 assert apply(dict(tariff,version=1,input=3))["hold"]==341

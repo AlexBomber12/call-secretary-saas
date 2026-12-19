@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "servers": [
     {
@@ -1015,6 +1015,134 @@
         }
       }
     },
+    "/admin/config": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Profile"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Apply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/admin/config/preview": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/admin/invitations": {
       "get": {
         "parameters": [],
@@ -1657,6 +1785,129 @@
         "required": [
           "provider",
           "mode"
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "account": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "context": {
+            "type": "integer"
+          },
+          "transcription": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "integer"
+          },
+          "fixed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "version"
+        ]
+      },
+      "Apply": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "account": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "context": {
+            "type": "integer"
+          },
+          "transcription": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "integer"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "version",
+          "proof"
+        ]
+      },
+      "Preview": {
+        "type": "object",
+        "properties": {
+          "proof": {
+            "type": "string"
+          },
+          "hold": {
+            "type": "integer"
+          },
+          "registration": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proof",
+          "hold",
+          "registration",
+          "version"
         ]
       },
       "Invite": {

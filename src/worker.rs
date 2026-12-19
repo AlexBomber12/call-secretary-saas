@@ -32,7 +32,7 @@ async fn step(p: &PgPool) -> Result<bool> {
         let text = if body.is_empty() {
             String::new()
         } else {
-            summarize(&body, r.get("lang")).await?
+            summarize(p, &body, r.get("lang")).await?
         };
         let mut t = p.begin().await?;
         scope(&mut t, w).await?;
@@ -75,7 +75,7 @@ async fn step(p: &PgPool) -> Result<bool> {
                 &id.to_string()[..10],
                 env("ORIGIN")
             );
-            send(row.get("chat"), &msg)
+            send(p, row.get("chat"), &msg)
                 .await
                 .unwrap_or(Delivery::Unknown)
         } else {

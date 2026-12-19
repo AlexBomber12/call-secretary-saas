@@ -176,6 +176,7 @@ async fn route(
         .await?
         .ok_or(anyhow::anyhow!("403"))?;
         let (sub, email) = exchange(
+            &p,
             q.get("code").map_or("", String::as_str),
             f.get("nonce"),
             f.get("pkce"),
@@ -245,7 +246,7 @@ async fn route(
         if !admin {
             bail!("403")
         }
-        if verb != "GET" {
+        if verb != "GET" && path != "admin/config/preview" {
             let key = header("idempotency-key");
             if key.len() < 16
                 || exec!(
@@ -256,11 +257,21 @@ async fn route(
             {
                 bail!("409")
             }
-            if !matches!(parts.as_slice(), ["admin", "members", _, "access"]) {
+            if path != "admin/config"
+                && !matches!(parts.as_slice(), ["admin", "members", _, "access"])
+            {
                 exec!("insert into audit(actor,action) values($1,$2)", uid, path);
             }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "config"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(settings || jsonb_build_object('version',version) order by target),'[]') from (select distinct on (target) target,settings,version from provider_profiles order by target,version desc)p"
+                )
+            }
+            ("POST", ["admin", "config", "preview"]) | ("POST", ["admin", "config"]) => {
+                out = profiles::plan(&mut tx, uid, v, path == "admin/config").await?;
+            }
             ("GET", ["admin", "invitations"]) => {
                 out = val!(
                     "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,email,expires from invites where not used and expires>now() order by expires desc,id)r"

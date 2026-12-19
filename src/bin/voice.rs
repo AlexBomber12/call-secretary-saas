@@ -135,18 +135,20 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         assignment,
     };
     if row.get::<&str, _>("state") == "active" {
-        let hold = reserve(&[
-            (24000, 3),
-            (24000, 8),
-            (12000, 2),
-            (8000, 4),
-            (4000, 5),
-            (1000, 1),
-        ])
-        .unwrap();
+        let (hold, rate) = profiles::reservation(&mut t).await?;
         let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(hold+spent) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(hold+spent) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from slots").bind(w).bind(hold).fetch_one(&mut *t).await?;
         ensure!(ok);
-        c.f=Some(sqlx::query_scalar("insert into slots(id,ws,hold,rate) values($1,$2,$3,'synthetic-v1') returning fence").bind(id).bind(w).bind(hold).fetch_one(&mut *t).await?);
+        c.f = Some(
+            sqlx::query_scalar(
+                "insert into slots(id,ws,hold,rate) values($1,$2,$3,$4) returning fence",
+            )
+            .bind(id)
+            .bind(w)
+            .bind(hold)
+            .bind(rate)
+            .fetch_one(&mut *t)
+            .await?,
+        );
         c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(v["caller"].as_str()).fetch_one(&mut *t).await?;
     }
     ensure!(
@@ -227,7 +229,7 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
     frame(r).await
 }
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
-    let mut ws = timeout(sec(3), realtime()).await??;
+    let mut ws = timeout(sec(3), realtime(p)).await??;
     ws.send(Message::text(session(&c.settings).to_string()))
         .await?;
     ws.send(Message::text(r#"{"type":"response.create"}"#))
@@ -292,7 +294,7 @@ async fn finish(p: &PgPool, c: &Call, outcome: &str) -> Result<()> {
         .bind(outcome)
         .execute(&mut *t)
         .await?;
-    sqlx::query("insert into usage_events select id,'synthetic-v1',hold from slots where id=$1 on conflict do nothing").bind(c.id).execute(&mut *t).await?;
+    sqlx::query("insert into usage_events select id,rate,hold from slots where id=$1 on conflict do nothing").bind(c.id).execute(&mut *t).await?;
     sqlx::query("insert into jobs(ws,id) values($1,$2)")
         .bind(c.w)
         .bind(c.id)

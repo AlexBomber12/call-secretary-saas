@@ -10,6 +10,9 @@ Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
 Invitation id:u email expires
 Integration provider mode
+Profile target version:i slot? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
+Apply target version:i slot? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
+Preview proof hold:i registration version:i
 Invite email
 Issued invite id:u
 Inventory did ingress secret_ref
@@ -89,6 +92,9 @@ post tasks/{id}/cancel Status Cancel
 get admin/members Member[]
 post admin/members/{id}/access Status Access
 get admin/integrations Integration[]
+get admin/config Profile[]
+post admin/config/preview Preview Profile
+post admin/config Preview Apply
 get admin/invitations Invitation[]
 post admin/invitations Issued Invite
 delete admin/invitations/{id}
@@ -115,7 +121,7 @@ get admin/audit Audit[]""".splitlines():
         param("id", "path")
     if m != "get":
         param("X-CSRF")
-    if path.startswith("admin") and m != "get":
+    if path.startswith("admin") and path != "admin/config/preview" and m != "get":
         param("Idempotency-Key")
     if path in ["calls", "export"]:
         param("X-Search", required=False)
@@ -165,7 +171,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.1.0"),
+            info=dict(title="Family Secretary", version="1.2.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
