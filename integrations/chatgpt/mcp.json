@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "secretary": {
+      "type": "streamable-http",
+      "url": "https://secretary.example.invalid/api/v1/mcp/rpc",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://secretary.example.invalid/api/v1/oauth/authorize",
+            "tokenUrl": "https://secretary.example.invalid/api/v1/oauth/token",
+            "client": {
+              "mode": "provided",
+              "clientId": "https://chatgpt.com/oauth/client.json",
+              "tokenEndpointAuthMethod": "none"
+            },
+            "baseScopes": [
+              "secretary"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
