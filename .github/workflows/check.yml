@@ -32,6 +32,7 @@ jobs:
           python3 checks/test_voice_quality.py
           python3 offline/spark/test_isolation.py
           python3 offline/spark/test_dialogue.py
+          python3 offline/spark/test_scenes.py
           python3 checks/test_matrix.py
           python3 checks/test_saas_contract.py
           python3 checks/matrix.py

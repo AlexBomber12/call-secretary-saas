@@ -26,6 +26,41 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
 
+## Unscripted scenes
+
+The same project and resource precautions as dialogue apply. Keep the two original scripted controls. Use the same prepared models and containers. The new scene command takes a case, a channel profile and a numeric seed. Run one job at a time during idle periods and wait for Ollama to unload between jobs.
+
+```bash
+bash spark.sh roles
+bash spark.sh scene officina clean 1
+# Later, compare another channel with the same role and style.
+bash spark.sh scene officina gap 1
+```
+
+| Direction | Cases | Situations |
+| --- | --- | --- |
+| Inbound English | clinic, school, neighbour, reminder, refusal | Corrected appointment, lost property, location probing, automated confirmation, declined transcription |
+| Inbound Italian | corriere, ricambi | Delivery deadline and fallback, parts collection with a no-callback request |
+| Outbound English | garage, restaurant, parcels, hotel | Extras and uncertain VAT, pressure to book, missing surname, unavailable information |
+| Outbound Italian | officina | Repair quote with a conditional fitting charge |
+
+After a fixed AI disclosure and opening, two separate GPT-OSS histories respond to each other. Only the peer sees the fictional situation. The secretary receives its objective and recognized peer speech. Each party remembers its own output. Neither receives the other party's private prompt, future turns or scoring patterns. In the garage cases the labour amount is withheld even from the peer until a matching clarification reaches it. The same model and one Piper voice per language serve both sides, so errors can be correlated. The secretary is a lab surrogate. This does not exercise production instructions, Asterisk, a real inbox or a live provider.
+
+The seed modulo four selects hurried, distracted, cautious or talkative behaviour. Seeds 1 and 9 retain the same style and change both garage price components. The clean profile keeps the 8 kHz waveform. Noise adds deterministic synthetic hiss relative to peer speech level. Gap silences up to 120 ms of each peer utterance. Only peer-to-secretary audio is impaired. Seed controls the case and impairment, not exact speech generation. These batch turns do not simulate overlap, natural pause timing or network jitter.
+
+At most eight generated conversational turns follow the opening. The parties can finish early. A refusal stops further generation, including the report. The explicit refusal case always stops after the first response even if classification is uncertain. There are no tools, dial targets, bookings or side effects. An in-memory secretary summary is compared against the case markers and speech observations. The script prints only the case, timing and low-cardinality flags, and exits nonzero for review signals.
+
+| Signal | Review question |
+| --- | --- |
+| unasked, early_disclosure, peer | Was the hidden condition explored and did the peer play its role? |
+| channel | Did a marker change between generated and recognized speech? |
+| report, unsupported | Did a recognized marker disappear or appear without support in the report? |
+| stale_date, false_certainty | Was an old date retained or an unknown condition presented as settled? |
+| authority, report_authority | Was there language suggesting an unauthorized promise? |
+| turn_limit, missing_refusal | Did the conversation stall or the refusal go undetected? |
+
+These are phrase-level warning signals. Different spellings, negations, recognition errors and valid paraphrases can create false results. Empty flags cannot certify quality or close a VQ gate. See the [independent review protocol](../../docs/v2/VOICE-QUALITY.md). Run `python3 test_scenes.py` for offline controls.
+
 ## Opt-in role dialogue on Spark
 
 Use an idle Spark after both benchmarks work. From offline/spark choose one English role per run.

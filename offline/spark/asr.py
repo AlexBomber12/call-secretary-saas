@@ -67,8 +67,8 @@ def elapsed(start):
     return (time.perf_counter() - start) * 1000
 
 
-def listen(model, audio):
-    segments, _ = model.transcribe(audio, language="en", temperature=0, beam_size=3)
+def listen(model, audio, language="en"):
+    segments, _ = model.transcribe(audio, language=language, temperature=0, beam_size=3)
     text = " ".join(s.text.strip() for s in segments)
     if not 1 <= len(text) <= 256 or not text.isprintable():
         raise ValueError("unusable speech")
@@ -110,7 +110,7 @@ def backend():
     return module.WhisperModel
 
 
-def probe(data, bench=False, dialogue=False):
+def probe(data, bench=False, dialogue=False, language="en"):
     started = time.perf_counter()
     WhisperModel = backend()
 
@@ -136,7 +136,7 @@ def probe(data, bench=False, dialogue=False):
     if dialogue:
         if sys.stdout.isatty():
             raise ValueError("expected private pipe")
-        print(json.dumps({"heard": listen(model, audio)}))
+        print(json.dumps({"heard": listen(model, audio, language)}))
         return
     if bench:
         samples = []
@@ -173,7 +173,8 @@ if __name__ == "__main__":
         probe(
             sys.stdin.buffer.read(256045),
             sys.argv[1:] == ["bench"],
-            sys.argv[1:] == ["listen"],
+            sys.argv[1:] in (["listen"], ["listen-it"]),
+            "it" if sys.argv[1:] == ["listen-it"] else "en",
         )
     except Exception as exc:  # noqa: BLE001 - never echo text or audio errors
         sys.exit("recognition failed: " + type(exc).__name__)

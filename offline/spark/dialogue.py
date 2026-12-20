@@ -88,7 +88,7 @@ def verify(tags, ps, first):
         raise Failure("shared Ollama busy")
 
 
-def answer(response):
+def answer(response, lang="en"):
     msg = response.get("message", {})
     if (
         response.get("done") is not True
@@ -101,14 +101,17 @@ def answer(response):
     text = msg.get("content")
     if not isinstance(text, str):
         raise Failure("missing speech")
-    text = re.sub(r"€\s*(\d{1,3})\b", r"\1 euros", text.strip())
+    text = re.sub(r"[:;](?= )", ",", text.strip())
+    text = re.sub(
+        r"€\s*(\d{1,3})\b(?![.,]\d)", r"\1 euro" if lang == "it" else r"\1 euros", text
+    )
     try:
-        return request(json.dumps({"lang": "en", "text": text}).encode())[1]
+        return request(json.dumps({"lang": lang, "text": text}).encode())[1]
     except ValueError:
         raise Failure("invalid spoken output") from None
 
 
-def generate(messages):
+def generate(messages, lang="en"):
     verify(api("/api/tags"), api("/api/ps"), False)
     response = api(
         "/api/chat",
@@ -121,7 +124,7 @@ def generate(messages):
             "options": {"num_ctx": 4096, "num_predict": 512, "temperature": 0.2},
         },
     )
-    return answer(response)
+    return answer(response, lang)
 
 
 def memory(minimum):
@@ -134,12 +137,14 @@ def memory(minimum):
     raise Failure("insufficient available memory")
 
 
-def audio_turn(text):
+def audio_turn(text, lang="en", channel=None):
     memory(18)
-    data = json.dumps({"lang": "en", "text": text}).encode()
+    data = json.dumps({"lang": lang, "text": text}).encode()
     request(data)
     wav = run.invoke("tts", "speak", data=data)
-    raw = run.invoke("asr", "listen", data=wav)
+    if channel:
+        wav = channel(wav)
+    raw = run.invoke("asr", "listen-it" if lang == "it" else "listen", data=wav)
     if len(raw) > 2048:
         raise Failure("oversized recognition")
     return json.loads(raw)["heard"]
@@ -221,13 +226,17 @@ def converse(role, respond, voice):
         raise Failure("recognized speech: " + str(exc)) from None
 
 
-def main(role):
-    if role not in ROLES:
-        raise Failure("unknown role")
+def preflight():
     run.COMPOSE[:1] = ["sudo", "-n", "docker", "--host", "unix:///var/run/docker.sock"]
     run.validate(run.config())
     verify(api("/api/tags"), api("/api/ps"), True)
     memory(88)
+
+
+def main(role):
+    if role not in ROLES:
+        raise Failure("unknown role")
+    preflight()
     print(f"model={MODEL} role={role} mode=synthetic", flush=True)
     converse(role, generate, audio_turn)
     print("verified two facts and a correction on both sides")
