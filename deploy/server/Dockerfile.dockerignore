@@ -4,6 +4,7 @@
 !rust-toolchain.toml
 !openapi.json
 !src/**/*.rs
+!src/openings.txt
 !migrations/*.sql
 !offline/checkpoint.sql
 !deploy/server/lock.sql
