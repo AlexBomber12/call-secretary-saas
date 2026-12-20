@@ -5,10 +5,17 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
-from dial import target
+from dial import target, dispatch_valid
 
 
 class Dial(unittest.TestCase):
+    def test_handoff(self):
+        q = {"deadline": 110, "dispatch_until": 102000}
+        self.assertTrue(dispatch_valid(q, 100))
+        self.assertFalse(dispatch_valid(q, 102))
+        self.assertFalse(dispatch_valid(q, 99))
+        self.assertFalse(dispatch_valid(dict(q, deadline=100), 100))
+
     def test_exact_permissions(self):
         number = "+15145550123"
         routes = {"line1": frozenset([number])}

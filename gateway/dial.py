@@ -34,3 +34,7 @@ def receipt(number):
     return dict(
         target_hash=digest, language_prefix="4122" if number == "700" else number[1:5]
     )
+
+
+def dispatch_valid(q, now):
+    return 0 < q["dispatch_until"] / 1000 - now <= 2.1 and 0 < q["deadline"] - now <= 11

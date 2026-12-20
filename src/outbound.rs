@@ -69,7 +69,10 @@ async fn preflight(request: &V) -> Result<()> {
     Ok(())
 }
 
-async fn submit(pool: &PgPool, w: Uuid, request: V) -> Result<()> {
+async fn submit(pool: &PgPool, w: Uuid, mut request: V) -> Result<()> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    request["dispatch_until"] =
+        json!(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() + 2000);
     let mut tx = pool.begin().await?;
     scope(&mut tx, w).await?;
     let id: Uuid = serde_json::from_value(request["attempt"].clone())?;
