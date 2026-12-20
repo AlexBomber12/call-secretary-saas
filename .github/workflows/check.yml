@@ -30,6 +30,7 @@ jobs:
           python3 checks/dial.py
           python3 checks/plugin.py
           python3 checks/test_matrix.py
+          python3 checks/test_saas_contract.py
           python3 checks/matrix.py
           python3 checks/openapi.py
           cd web
