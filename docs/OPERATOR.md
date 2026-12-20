@@ -34,3 +34,11 @@ In Settings, a member sees lifetime totals for their workspace. The operator's C
 A receipt counts reported input and output tokens from Realtime or Responses. Missing reports leave those units unknown. Zero reported units does not imply free service. Rates and estimates remain unchanged. Admission uses the larger of the reservation plus settled estimate and the combined invoice amount per slot, by original UTC start day and month. Separate categories, missing usage, taxes, credits and automatic vendor matching still need qualification. There is no automatic debit, refund or invoice import.
 
 The operator entry is permanent in the lab. If mistaken, stop further reconciliation and retain the history. Do not edit the database or use the second provider to compensate. Corrections, older history navigation, retention and independent evidence linking a provider item to a call are required before real billing.
+
+## Internal service in the synthetic lab
+
+In Invitations, select Internal plan before issuing an invitation for a sponsored account. Check the pending invitation for the €0 label. Leave it unchecked for an ordinary lab account. To correct a pending invitation, revoke it and issue a new one. Existing accounts keep their terms. Sponsorship grants no operator privileges or AI permissions.
+
+OpenAPI 1.13 adds optional boolean `internal` to operator invitation issuance. Only a successful claim creates a versioned €0 monthly subscription with no scheduled end. The member sees the plan beside costs. Supplier charges remain metered and technical admission limits still apply. The plan records terms only. There is no checkout, paid renewal or charging. Forwarding inventory is still required by this lab's claim flow.
+
+Apply migrations 019 and 020 in order while old APIs are stopped. Keep 020 and its rows across a binary rollback. Follow the [MCP rollback precautions](MCP.md) before starting older code. Restoring a backup clears invite credentials and disables accounts. A subscription alone never enables sign-in. Exercise migration and capacity rollback with `cd web && node sql.mjs`, then run the offline journey against the API.

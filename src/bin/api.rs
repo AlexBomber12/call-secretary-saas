@@ -371,7 +371,7 @@ async fn route(
             }
             ("GET", ["admin", "invitations"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,email,expires from invites where not used and expires>now() order by expires desc,id)r"
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,email,expires,internal from invites where not used and expires>now() order by expires desc,id)r"
                 )
             }
             ("GET", ["admin", "members"]) => {
@@ -432,9 +432,13 @@ async fn route(
                     bail!("422")
                 }
                 out = val!(
-                    "insert into invites(token,email) values($1,$2) returning jsonb_build_object('id',id)",
+                    "insert into invites(token,email,internal) values($1,$2,$3) returning jsonb_build_object('id',id)",
                     hash(&k),
-                    email
+                    email,
+                    match v.get("internal") {
+                        None => false,
+                        Some(flag) => flag.as_bool().ok_or(anyhow::anyhow!("422"))?,
+                    }
                 );
                 out["invite"] = json!(k)
             }
@@ -520,7 +524,7 @@ async fn route(
             }
             ("GET", ["mcp"]) if sandbox() => {
                 out = val!(
-                    "select jsonb_build_object('history',coalesce((select history from ai_grants where ws=$1 and expires>now()),false),'active',exists(select from ai_grants where ws=$1 and expires>now() and not exists(select from oauth_secrets where ws=$1 and kind='code')),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",
+                    "select jsonb_build_object('history',coalesce((select history from ai_grants where ws=$1 and expires>now() and not exists(select from oauth_secrets where ws=$1 and kind='code')),false),'active',exists(select from ai_grants where ws=$1 and expires>now() and not exists(select from oauth_secrets where ws=$1 and kind='code')),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",
                     w
                 );
             }
@@ -542,7 +546,7 @@ async fn route(
                 {
                     bail!("403")
                 }
-                let history = oauth::history(&v)?;
+                let history = verb == "POST" && oauth::history(&v)?;
                 let removed = exec!("delete from ai_grants where ws=$1", w);
                 if verb == "DELETE" {
                     if removed > 0 {
@@ -569,7 +573,7 @@ async fn route(
             }
             ("GET", ["costs"]) => {
                 out = val!(
-                    "select jsonb_build_object('input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
+                    "select jsonb_build_object('internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
                     w
                 )
             }

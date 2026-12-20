@@ -154,6 +154,8 @@ if os.getenv("VM_ONLY") == "ramfs":
     count = sql("select count(*) from slots")
     denied = post(a,"tasks",title="Budget denied",destination="+15145550123",idempotency_key=str(uuid.uuid4())).json()
     assert post(a,"tasks/"+denied["id"]+"/confirm",version=1,destination=denied["destination"]).ok
+    assert tool(a,"get_task",id=denied["id"]) is None
+    tokens[a]=post(a,"mcp",consent=True,history=True).json()["token"]
     wait(lambda: tool(a,"get_task",id=denied["id"])["state"]=="unknown")
     attempt=sql(f"select attempt from outbound_tasks where id='{denied['id']}'")
     assert not (Path("/var/lib/cs-sip")/(uuid.UUID(attempt).hex+".dial")).exists()

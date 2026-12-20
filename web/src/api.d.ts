@@ -2866,6 +2866,7 @@ export interface components {
             id: string;
             email: string;
             expires: string;
+            internal: boolean;
         };
         Integration: {
             provider: string;
@@ -2998,6 +2999,7 @@ export interface components {
         };
         Invite: {
             email: string;
+            internal?: boolean;
         };
         Issued: {
             invite: string;
@@ -3139,6 +3141,7 @@ export interface components {
             currency: string;
         };
         Totals: {
+            internal: boolean;
             input: number;
             output: number;
             receipts: number;

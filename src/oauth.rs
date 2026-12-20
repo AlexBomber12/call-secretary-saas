@@ -115,6 +115,7 @@ pub async fn consent(
     };
     ensure!(v["ticket"] == binding, "403");
     let allow = v["allow"].as_bool().ok_or(anyhow!("422"))?;
+    let history = allow && history(v)?;
     let r=sqlx::query("delete from oauth_pending where ticket=$1 and expires>clock_timestamp() returning state,challenge").bind(ticket).fetch_optional(&mut **t).await?.ok_or(anyhow!("403"))?;
     let mut url = url::Url::parse(&callback())?;
     url.query_pairs_mut()
@@ -144,7 +145,7 @@ pub async fn consent(
             privacy::record("ai_revoke", w).await?;
         }
         let code = token();
-        let generation:Uuid=sqlx::query_scalar("insert into ai_grants(ws,digest,expires,access_until,history) values($1,$2,now()+interval '90 seconds',now(),$3) returning generation").bind(w).bind(hash(&token())).bind(history(v)?).fetch_one(&mut **t).await?;
+        let generation:Uuid=sqlx::query_scalar("insert into ai_grants(ws,digest,expires,access_until,history) values($1,$2,now()+interval '90 seconds',now(),$3) returning generation").bind(w).bind(hash(&token())).bind(history).fetch_one(&mut **t).await?;
         sqlx::query(
             "insert into oauth_secrets values($1,$2,$3,'code',$4,now()+interval '90 seconds')",
         )

@@ -491,6 +491,13 @@
     });
   }
   let ai = $derived(personal[locale]);
+  let sponsored = $derived(
+    {
+      ru: "Внутренний тариф · €0 в месяц, бессрочно. Действуют технические лимиты.",
+      en: "Internal plan · €0 per month, no end date. Safety limits apply.",
+      it: "Piano interno · 0 € al mese, senza scadenza. Si applicano limiti tecnici.",
+    }[locale],
+  );
   let historyAccess = $state(false),
     oauthHistory = $state(false);
   let consent = $state(false),
@@ -644,6 +651,7 @@
     invite = $state(""),
     code = $state(""),
     link = $state(""),
+    internal = $state(false),
     email = $state(""),
     issued = $state(""),
     issuedId = $state(""),
@@ -812,7 +820,7 @@
   });
 </script>
 
-{#snippet expenses(c: S["Totals"])}
+{#snippet expenses(c: Omit<S["Totals"], "internal">)}
   <p>
     {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
     · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
@@ -1197,6 +1205,7 @@
       <div class="preferences">
         {#if totals}<article>
             <h2>{bill[0]} · {bill[13]}</h2>
+            {#if totals.internal}<p>{sponsored}</p>{/if}
             {@render expenses(totals)}
           </article>{/if}
         <article class="assistant">
@@ -1554,13 +1563,24 @@
                   bind:value={email}
                 /></label
               >
+              <label
+                ><input
+                  data-testid="internal-plan"
+                  type="checkbox"
+                  bind:checked={internal}
+                />{sponsored}</label
+              >
               <button
                 onclick={() =>
                   run(async () => {
-                    const r = await api("admin/invitations", "POST", { email });
+                    const r = await api("admin/invitations", "POST", {
+                      email,
+                      internal,
+                    });
                     issued = r.invite;
                     issuedId = r.id;
                     email = "";
+                    internal = false;
                     await refresh();
                   })}>{t[34]}</button
               >
@@ -1569,7 +1589,8 @@
               {#each invites as invitation}
                 <div class="setting">
                   <div>
-                    <strong>{invitation.email}</strong>
+                    <strong>{invitation.email}</strong
+                    >{#if invitation.internal}<p>{sponsored}</p>{/if}
                     <p>{labels.until} {date(invitation.expires)}</p>
                   </div>
                   <button
