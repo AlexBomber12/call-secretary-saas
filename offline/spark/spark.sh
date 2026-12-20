@@ -14,7 +14,8 @@ docker_local=(sudo docker --host unix:///var/run/docker.sock)
 compose=("${docker_local[@]}" compose --env-file /dev/null -p cs-spark-voice-lab -f compose.yaml)
 case "${1:-}" in
     prepare|prepare-asr|bench-tts|bench-asr) ;;
-    *) echo 'Select prepare, prepare-asr, bench-tts or bench-asr.' >&2; exit 2 ;;
+    dialogue) [[ $# == 2 && ( $2 == courier || $2 == mechanic ) ]] || { echo 'Choose courier or mechanic.' >&2; exit 2; } ;;
+    *) echo 'Select prepare, prepare-asr, bench-tts, bench-asr or dialogue.' >&2; exit 2 ;;
 esac
 sudo -v
 python3 run.py --sudo-docker check
@@ -33,10 +34,10 @@ case "$1" in
         "${docker_local[@]}" pull "learnedmachine/whisperx-asr-service@${image##*@}"
         python3 assets.py asr
         ;;
-    bench-tts|bench-asr)
+    bench-tts|bench-asr|dialogue)
         exec 9>.run/benchmark.lock
         flock -n 9 || { echo 'Lab busy.' >&2; exit 1; }
-        if [[ $1 == bench-asr ]]; then
+        if [[ $1 == bench-asr || $1 == dialogue ]]; then
             [[ -f .run/large-v3/model.bin ]] || { echo 'Run prepare-asr first.' >&2; exit 1; }
             for sample in 1 2 3; do
                 busy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)
@@ -49,6 +50,10 @@ case "$1" in
         awk '/^MemAvailable:/ {ok=$2>=33554432} END {exit !ok}' /proc/meminfo ||
             { echo 'Less than 32 GiB available. Defer the probe.' >&2; exit 1; }
         git rev-parse HEAD
-        python3 run.py --sudo-docker "$1"
+        if [[ $1 == dialogue ]]; then
+            python3 dialogue.py "$2"
+        else
+            python3 run.py --sudo-docker "$1"
+        fi
         ;;
 esac

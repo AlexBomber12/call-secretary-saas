@@ -67,11 +67,17 @@ def elapsed(start):
     return (time.perf_counter() - start) * 1000
 
 
-def recognize(model, audio):
+def listen(model, audio):
     segments, _ = model.transcribe(audio, language="en", temperature=0, beam_size=3)
     text = " ".join(s.text.strip() for s in segments)
+    if not 1 <= len(text) <= 256 or not text.isprintable():
+        raise ValueError("unusable speech")
+    return text
+
+
+def recognize(model, audio):
     try:
-        check(text)
+        check(listen(model, audio))
     except ValueError:
         return False
     return True
@@ -104,7 +110,7 @@ def backend():
     return module.WhisperModel
 
 
-def probe(data, bench=False):
+def probe(data, bench=False, dialogue=False):
     started = time.perf_counter()
     WhisperModel = backend()
 
@@ -127,6 +133,11 @@ def probe(data, bench=False):
         str(root), device="cuda", compute_type="float16", local_files_only=True
     )
     load_ms = elapsed(loading)
+    if dialogue:
+        if sys.stdout.isatty():
+            raise ValueError("expected private pipe")
+        print(json.dumps({"heard": listen(model, audio)}))
+        return
     if bench:
         samples = []
         correct = 0
@@ -159,6 +170,10 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["bench"]:
             print(time.time_ns(), flush=True)
-        probe(sys.stdin.buffer.read(256045), sys.argv[1:] == ["bench"])
+        probe(
+            sys.stdin.buffer.read(256045),
+            sys.argv[1:] == ["bench"],
+            sys.argv[1:] == ["listen"],
+        )
     except Exception as exc:  # noqa: BLE001 - never echo text or audio errors
         sys.exit("recognition failed: " + type(exc).__name__)

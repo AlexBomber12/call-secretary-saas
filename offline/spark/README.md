@@ -1,6 +1,6 @@
 # Spark synthetic voice lab
 
-A separate Compose project for synthetic caller speech. No live calls, credentials, real recordings, voice cloning, production databases, existing container connections or shared model caches. The host prepares public assets separately. Only synthetic utterances enter the offline runtime. No ports, egress, GPU or background workers for synthesis. No product schema or provider changes.
+A separate Compose project for synthetic caller speech. No live calls, credentials, real recordings, voice cloning, production databases or shared speech caches. The optional role dialogue contacts an existing local Ollama service from the host. The host prepares public assets separately. Only synthetic utterances enter the offline runtime. No ports, egress, GPU or background workers for synthesis. No product schema or provider changes.
 
 | Gate | Independent observation |
 | --- | --- |
@@ -25,6 +25,28 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 | fr_FR | [siwis](https://huggingface.co/rhasspy/piper-voices/blob/c6f97394e50f7b497d4c739188a49a0f1b532767/fr/fr_FR/siwis/medium/MODEL_CARD) | [SIWIS French Speech Synthesis Database](https://datashare.is.ed.ac.uk/handle/10283/2353), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), synthesized speech converted to telephone bandwidth |
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
+
+## Opt-in role dialogue on Spark
+
+Use an idle Spark after both benchmarks work. From offline/spark choose one English role per run.
+
+```bash
+bash spark.sh dialogue courier
+# Wait until the local Ollama model has expired before the next run.
+bash spark.sh dialogue mechanic
+```
+
+The existing TTS image supports speak. The updated ASR script is mounted read-only. No image rebuild or model download is needed when upgrading from ed9909f. Use the wrapper as a normal user. It retains the benchmark lock, GPU idle check and memory preflight.
+
+The host controller uses the existing local Ollama instance at 127.0.0.1 port 11434 via [chat](https://docs.ollama.com/api/chat). It accepts only the installed gpt-oss:120b digest in dialogue.py and refuses a nonempty model list at startup. It checks the tag again before each turn and rejects other loaded models. There is no pull, cloud fallback, proxy, redirect, tool, forced unload or server configuration change. Only synthetic history enters this trusted local service. Its own logging policy applies. The speech containers retain network_mode none. No Speakr path, credential, port or volume is used. Even an idle check cannot reserve shared hardware. Defer the test during other work. Start with 88 GiB available. Stop below 18 GiB between speech turns. Each request asks for a 90-second keep-alive. Wait for automatic expiry after the last generation. Never stop another user's model.
+
+1. An adaptive scripted secretary opens the call. Each prompt passes through Piper, mono 8 kHz audio and Whisper large-v3. The caller gets the recognized question, a fictional role and its own history. It gets no scoring key or future prompt.
+2. GPT-OSS generates its own utterance. Only final spoken content passes validation. The same synthesis and recognition path carries the response back. No hidden reasoning is reused. Clarifications depend on the recognized facts. A deliberate mistaken readback tests correction. Each run has two to four exchanges.
+3. The driver checks the two role facts and explicit correction independently on generated and recognized answers. The observed challenge must contain the wrong fact. The narrow English pattern checks can reject valid paraphrases or miss semantic errors. They cannot certify naturalness, independent evaluation or product quality.
+
+For courier, heard_facts marks color then waiting time. For mechanic, price then collection day. Each bit refers to that reply only. model_s includes local inventory checks and generation. exchange_s also includes two fresh starts of each media worker. This measures a batch dialogue, not interactive latency. Container logs are disabled. Recognition travels through private subprocess pipes. No audio or conversation text belongs in the report. A failing run prints the stage or exception type and exits nonzero. Allow the jobs to exit and the model to expire. No calls, telephony provider, production assistant or paid API are involved.
+
+Run `python3 test_dialogue.py` for offline protocol and scoring controls. These use synthetic replies and do not load a model.
 
 ## Spark benchmarks
 
