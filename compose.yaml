@@ -78,6 +78,8 @@ services:
     environment:
       BOT_WEBHOOK: ${BOT_WEBHOOK:?}
       FULL: "yes"
+      OUTBOUND_LAB: compose
+      MCP_FIXTURE_KEY: ${MCP_FIXTURE_KEY:?}
     command: ["python3","-u","/checks/journey.py"]
 networks:
   checkpoints:

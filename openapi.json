@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.6.0"
+    "version": "1.7.0"
   },
   "servers": [
     {
@@ -1001,6 +1001,104 @@
               }
             }
           }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedTask"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDraft"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/tasks/{id}/confirm": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveTask"
+              }
+            }
+          },
+          "required": true
         }
       }
     },
@@ -3378,7 +3476,28 @@
             "type": "string"
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "draft",
+              "cancelled",
+              "calling",
+              "completed",
+              "partial",
+              "unknown",
+              "removed"
+            ]
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3386,8 +3505,67 @@
           "created",
           "version",
           "title",
-          "state"
+          "state",
+          "call_id",
+          "result"
         ]
+      },
+      "TaskDraft": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "title",
+          "idempotency_key"
+        ]
+      },
+      "SavedTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "version"
+        ]
+      },
+      "ApproveTask": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "destination": {
+            "type": "string",
+            "const": "700"
+          }
+        },
+        "required": [
+          "version",
+          "destination"
+        ],
+        "additionalProperties": false
       },
       "Cancel": {
         "type": "object",

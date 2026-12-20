@@ -19,6 +19,8 @@ mod invoice;
 mod mail;
 #[path = "../oauth.rs"]
 mod oauth;
+#[path = "../outbound.rs"]
+mod outbound;
 #[path = "../personal.rs"]
 mod personal;
 #[path = "../privacy.rs"]
@@ -37,6 +39,7 @@ async fn main() -> Result<()> {
     tokio::spawn(worker::run(p.clone()));
     if sandbox() {
         tokio::spawn(sip::worker(p.clone()));
+        tokio::spawn(outbound::observe(p.clone()));
     }
     if sandbox() && std::env::var_os("MCP_FIXTURE_KEY").is_some() {
         tokio::spawn(personal::deliver(p.clone()));
@@ -384,6 +387,8 @@ async fn route(
                     scope(&mut tx, w).await?;
                     exec!("delete from sessions where uid=$1", target);
                     exec!("delete from ai_grants where ws=$1", w);
+                    exec!("update outbound_tasks set state='unknown',version=version+1
+                           where state='calling' and not exists(select from calls where id=outbound_tasks.attempt)");
                     exec!("delete from challenges where ws=$1", w);
                     exec!("delete from link_index where ws=$1", w);
                     exec!(
@@ -539,8 +544,17 @@ async fn route(
             }
             ("GET", ["tasks"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,title,state,version,created from outbound_tasks order by created desc,id desc limit 30)r"
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select * from task_feedback order by created desc,id desc limit 30)r"
                 );
+            }
+            ("POST", ["tasks"]) if sandbox() => {
+                out = personal::create(&mut tx, w, &v).await?;
+            }
+            ("POST", ["tasks", id, "confirm"]) if sandbox() => {
+                let request = outbound::approve(&mut tx, w, uuid(id)?, &v).await?;
+                tx.commit().await?;
+                tokio::spawn(outbound::dispatch(request));
+                return Ok(reply(out));
             }
             ("POST", ["tasks", id, "cancel"]) => {
                 if exec!(

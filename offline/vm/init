@@ -66,6 +66,7 @@ if [ "$FULL" = yes ]; then
  echo PASS 103 unique usage entries including 3 controls
  python3 -u /checks/browser.py
 fi
+if [ '@MODE@' = quick ];then python3 -u /checks/outbound.py;fi
 if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
 if [ '@MODE@' = mcp ];then python3 -u /checks/oauth_flow.py; python3 -u /checks/billing.py; python3 -u /checks/mcp.py; python3 -u /checks/control.py;fi
 if [ '@MODE@' = faults ];then PBX_KEY=$pbx_key API_ROOT=$api_root VOICE_ROOT=$voice_root python3 -u /checks/faults.py;fi

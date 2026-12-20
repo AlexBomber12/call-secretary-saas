@@ -191,6 +191,12 @@ async def audio(r):
         if event["type"] == "session.update":
             name = event["session"]["instructions"].split('name "')[-1].split('"')[0]
             await ws.send_json({"type": "session.updated"})
+            if mode == "outbound":
+                prompt = event["session"]["instructions"]
+                assert event["session"]["tools"] == []
+                assert prompt.startswith("Outbound AI secretary.")
+                assert "disclose AI and transcription" in prompt
+                assert '"Ask for the opening time"' in prompt
             if mode == "keep":
 
                 async def heartbeat():

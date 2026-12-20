@@ -8,7 +8,7 @@ Deliver a real self-hosted application for 3 invited people in Italy. Each has a
 
 A successful user can accept an invitation on a phone, sign in, name their assistant, verify forwarding from their own mobile, receive a message, read the summary, change preferences and stop service without terminal access. The administrator prepares inventory and invitations, sees operational health and spend, and cannot read other people's conversations through the application.
 
-Keep the site, registration and admin in scope. Ship a narrow end-to-end flow before expanding screens. No payments, public signup, automatic carrier orders, account sharing, outbound PSTN calls, MCP actions, native mobile apps, general workflow builder or persistent audio in this release. No CRM, address book import or calendar permissions. Never make a real person's name, number, language, chat ID or account a system default.
+Keep the site, registration and admin in scope. Ship a narrow end-to-end flow before expanding screens. The subsequent [outbound lab extension](OUTBOUND.md) covers synthetic loopback only. No payments, public signup, automatic carrier orders, account sharing, outbound PSTN calls, MCP actions, native mobile apps, general workflow builder or persistent audio in this release. No CRM, address book import or calendar permissions. Never make a real person's name, number, language, chat ID or account a system default.
 
 ## 2. Source of truth and migration boundary
 

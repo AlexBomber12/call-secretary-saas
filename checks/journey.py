@@ -169,7 +169,22 @@ if __name__ == "__main__":
                 group = [(i, j * 3 + i - 1) for i in range(1, 4 if j < 33 else 2)]
                 gate = threading.Barrier(len(group))
                 jobs = [pool.submit(call, i, None, n, gate) for i, n in group]
-                times.extend(t.result() for t in jobs)
+                try:
+                    times.extend(t.result() for t in jobs)
+                except WrongAudio:
+                    # Report only admission counts. Never retry or exclude a failed leg.
+                    print("FAIL audio, gateway failures", op.get(BASE+"admin/health",timeout=2).json()["failures"],flush=True)
+                    raise
+                # SIP BYE transmission alone does not establish that the previous
+                # three voice leases were released. A fourth leg is a separate test.
+                deadline = time.monotonic() + 0.5
+                while True:
+                    health = op.get(BASE+"admin/health", timeout=0.5).json()
+                    assert time.monotonic() <= deadline, "voice teardown deadline"
+                    assert health["blocked"] == 0 and health["failures"] == 0
+                    if health["active"] == 0:
+                        break
+                    time.sleep(0.01)
                 expected += group
                 if j % 5 == 0:
                     print("triples", j + 1, flush=True)

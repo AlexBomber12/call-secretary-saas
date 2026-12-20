@@ -496,6 +496,45 @@
     tasks: S["Task"][] = $state([]);
   const ed = $derived(edition[locale]);
   let filter = $state("all");
+  let question = $state("");
+  let draftKey = "";
+  function saveQuestion() {
+    const title = question.trim();
+    if (!title || busy) return;
+    draftKey ||= crypto.randomUUID();
+    run(async () => {
+      await api("tasks", "POST", { title, idempotency_key: draftKey });
+      question = draftKey = "";
+      filter = "all";
+      tasks = await api("tasks");
+    });
+  }
+  function approveTask(task: S["Task"]) {
+    if (!confirm(ai.approve + "\n\n" + task.title)) return;
+    filter = "all";
+    change("tasks/" + task.id + "/confirm", {
+      version: task.version,
+      destination: "700",
+    });
+  }
+  $effect(() => {
+    if (
+      page !== 15 ||
+      busy ||
+      error ||
+      !me?.workspace ||
+      !tasks.some((t) => t.state === "calling")
+    )
+      return;
+    const timer = setTimeout(
+      () =>
+        run(async () => {
+          tasks = await api("tasks");
+        }),
+      2000,
+    );
+    return () => clearTimeout(timer);
+  });
   let ticket: HTMLDialogElement;
   const shown = $derived(
     tasks.filter((task) => filter === "all" || task.state === filter),
@@ -569,6 +608,7 @@
         me = undefined;
         accessKey = issued = link = code = "";
         tasks = [];
+        question = draftKey = "";
         members = [];
         invites = [];
         items = [];
@@ -955,8 +995,20 @@
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
       <p>{ed.note}</p>
+      <form class="row" onsubmit={preventDefault(saveQuestion)}>
+        <input
+          bind:value={question}
+          oninput={() => (draftKey = "")}
+          disabled={busy}
+          maxlength="500"
+          required
+          aria-label={ai.prompt}
+          placeholder={ai.prompt}
+        />
+        <button disabled={busy || !question.trim()}>{ai.save}</button>
+      </form>
       <div class="filters">
-        {#each [["all", ed.all], ["draft", ai.draft], ["cancelled", ai.cancelled]] as option}
+        {#each [["all", ed.all], ["draft", ai.draft], ["completed", ai.completed], ["cancelled", ai.cancelled]] as option}
           <button
             data-filter={option[0]}
             aria-pressed={filter === option[0]}
@@ -970,12 +1022,19 @@
             <div>
               <strong>{task.title}</strong>
               <p>
-                {task.state === "draft" ? ai.draft : ai.cancelled} · {date(
-                  task.created,
-                )}
+                {ai[task.state]} · {task.id.slice(0, 10)} · {date(task.created)}
               </p>
+              {#if task.result}<blockquote>{task.result}</blockquote>{/if}
             </div>
-            {#if task.state === "draft"}<button
+            {#if task.state === "draft"}
+              <button
+                disabled={busy ||
+                  line?.state !== "active" ||
+                  !a?.enabled ||
+                  tasks.some((t) => t.state === "calling")}
+                onclick={() => approveTask(task)}>{ai.dial}</button
+              >
+              <button
                 disabled={busy}
                 class="light"
                 onclick={() =>
@@ -2108,6 +2167,12 @@
   }
   .tasklist .setting > div {
     flex: 1 1 340px;
+  }
+  .tasklist blockquote {
+    margin: 16px 0 0;
+    padding-left: 16px;
+    border-left: 2px solid var(--red);
+    white-space: pre-wrap;
   }
   .tasklist strong {
     font: normal clamp(22px, 2.1vw, 30px)/1.2 var(--serif);
