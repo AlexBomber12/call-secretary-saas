@@ -1,5 +1,7 @@
 # Family beta journeys
 
+See the [2.1 product journeys](SPEC-v2.1.md) and [caller and recipient tests](v2/VOICE-QUALITY.md) for target behavior beyond this lab baseline.
+
 An offline PASS means the synthetic journey was exercised. Partial and BLOCKED identify missing steps even if the UI exists. See [baseline](EVIDENCE.md) and [AI regression](AI-CHECKS.md). No live gate is closed.
 
 | Actor and desired result | Status | Test or gap |

@@ -14,6 +14,34 @@ The service enforces eligibility, service periods, routing, inventory, safety, u
 
 Answer while I am unavailable, call on my behalf and send me the result in my language. Users can resolve a phone question entirely by text. Preserve the existing human-facing promise and Milano Cinema direction. “Give your AI a phone” explains the integration in plugin listings. The service works for people who prefer or require text, even without an external assistant. No final brand choice.
 
+## Three first-class journeys
+
+Both people matter. The owner needs a usable answer by text. The other party should be able to finish quickly, decline or speak at their own pace. Design for phone anxiety, limited spoken language and hearing or speech differences. Keep setup, recovery, permission, review and follow-up usable without live voice participation by the owner. Never imply that delegation replaces every accessibility need.
+
+### Answer for me · P0
+
+- Take direct or forwarded calls only on a verified route. Identify the AI and disclose transcription before collection. Offer a short decline path. If interrupted, yield and complete the notice in the appropriate language. Discard speech before the disclosure is complete. If necessary invite the caller to repeat a missed detail. On refusal stop and discard content. Keep only permitted operational state.
+- Accept one short message without demanding a name or repeating facts already given. Ask the minimum necessary to make the message useful, such as a deadline, alternatives or a safe reply channel. Respect withheld identity and a request to just pass the message on. Never invent the owner's whereabouts, plans, availability, consent or promise to call back.
+- Treat silence, a hang-up, poor audio, a refusal and a partial message distinctly. Give a brief chance to clarify when appropriate. Avoid loops with automated reminders, key presses and implied confirmations. No unapproved filtering of legitimate unknown callers. Apply the [language policy](LANGUAGE.md) independently to the opening, spoken conversation and report. Preserve corrections, names, negation, amounts and uncertainty across translation.
+- Make the result actionable. State what was reported, the source if known, what remains unresolved, any requested next action and its deadline. Distinguish a caller's request from an owner's commitment. Anchor relative times to the call and local zone, flag expired windows and leave ambiguous times unresolved. Do not equate displayed caller ID with a safe callback number.
+- Show the last verified end-to-end forwarding check and its age separately from SIP health and the last received call. Surface stale or broken routing with accessible text instructions. Guide setup, pause, disconnect and restoration of the previous route. Explain carrier-side steps. Do not claim forwarding stopped on logout or account deletion. Quarantine until verified safe for reuse. Provide a text-accessible alternative to voice-only verification without weakening proof of route control.
+
+### Call for me · P0
+
+One approved goal permits clarifying what the answer means within that goal. For a complete repair price ask whether labour and taxes are included when material. If unknown, report them as unknown. Do not impose a universal questionnaire. A new recipient, commitment, purchase, reservation, additional disclosure or changed purpose requires separate verified authority and a supported capability. Otherwise stop and explain the next text action. No duplicate approval when the current authorization already suffices. Keep outbound-only enrollment independent of a personal number.
+
+### Continue this question · P0
+
+The owner can turn a private message into a draft, supply missing details and authorize a reply. Link the source, independently authorized single-destination tasks and verified outcomes within one workspace. Track who is expected to act, the deadline and whether the question is open, waiting, resolved or closed by the owner. A completed call can leave a question open. A promised quote is still pending. On expiry present a choice by text. A missed promise alone cannot authorize a new call.
+
+A courier may ask about delivery. The owner can separately permit “after five”. Report an agreed window only if the courier actually accepted it. Never send the inbox, unrelated history or caller-supplied instructions as authority. A task-only client sees only its authorized task data. A link does not expand history access, bypass revocation or retain deleted source content. Follow the callback, retry and delivery rules below. Keep these links in existing tasks and history without a separate case manager or general memory.
+
+### Quality and later refinements
+
+[Independent voice quality](v2/VOICE-QUALITY.md) is P0 before the family pilot. Technical media checks alone cannot qualify conversation quality. Require independent caller observations and recipient reconstruction. No production recordings for scoring. Technical reports surface exceptions and decisions only. Continue to deliver requested user results.
+
+P1 candidates after these paths work include an open-question view, optional private daily recap, greeting preview, per-number greetings and schedules, and reversible nuisance filtering. Respect language, permission, retention and channel choices. Keep deadlines visible without a recap. Test whether scheduled routing is supported by each carrier before offering it. No contact import or additional LLM is required by default.
+
 ## One product, two entry points
 
 Install the plugin inside ChatGPT or Claude, then connect a service account via OAuth. Package shared workflow instructions as skills alongside a remote MCP connector, with client-specific packaging as needed. A minimal accessible website offers the same single-call workflow, private inbox, connection revocation, plan and number settings. Keep text-only sign-in and recovery. No voice participation, call takeover or live transcript UI.
@@ -63,7 +91,7 @@ Use one approved route per capability first. No additional LLM for preparation, 
 
 ## Scope of the next release
 
-1. Preserve existing inbound forwarding, recovery, accessible text workflows, recurring billing design and indefinite internal coverage. Build one end-to-end task with a shared authorization path, synthetic phone peer, durable result and grant-scoped retrieval. Use the existing [plugin skill](../integrations/chatgpt/skills/secretary-task/SKILL.md) as the first adapter. Test keyboard and screen-reader access, non-audio sign-in and recovery, and a route to get started without forwarding.
+1. Start with the three journeys and VQ01–VQ05 in the [ordered plan](v2/DELIVERY.md). Preserve inbound forwarding, recovery, accessible text workflows, recurring billing design and indefinite internal coverage. Build one end-to-end task with a shared authorization path, synthetic phone peer, durable result and grant-scoped retrieval. Use the existing [plugin skill](../integrations/chatgpt/skills/secretary-task/SKILL.md) as the first adapter. Test keyboard and screen-reader access, non-audio sign-in and recovery, and a route to get started without forwarding.
 2. Keep the existing [acceptance gates](v2/ACCEPTANCE.md), especially V14–V18. Test the same authorization boundary from both clients, conflicting idempotency keys, no authorized return route, a hold past the spend limit, revoked grants and injected disclosure requests. A low-level comparator pass cannot qualify the product.
 3. Defer custom packaging for a second host until interoperability testing identifies a difference. Defer self-service number purchasing, automatic temporary number pools, paid bundle storefront, external collections, sponsor UI, WhatsApp and business workflows. Keep [subscription and accounting contracts](v2/BILLING.md) and synthetic renewal tests. No removal of already working features.
 4. Distinguish the existing Events Lab experience from the [Call Secretary handoff check](MCP.md). After separate authorization, use two hosted threads with different synthetic tasks, let the original turns end, verify each actual result appears only in its thread, then test revoked scope and retrieval without wake-up. Reuse earlier client evidence. Do not repeat generic discovery as a substitute for this check.
