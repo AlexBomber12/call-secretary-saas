@@ -1,5 +1,24 @@
 export const personal = {
   ru: {
+    inbound: "Входящие",
+    inExample: "Кто звонил и зачем?",
+    inStory:
+      "Я представлюсь как ИИ, запишу сообщение текстом и оставлю сводку в кабинете.",
+    outbound: "Поручения",
+    outExample: "До скольких открыта кухня?",
+    outStory:
+      "По вашему поручению задам вопрос на языке собеседника и верну ответ в тот же чат.",
+    sandbox:
+      "Закрытая демонстрация. Звонки учебные, вместо ChatGPT подключён тестовый клиент.",
+    privacy:
+      "Подключённый AI читает всю сохранённую историю. Отправка сводок в Telegram включается отдельно.",
+    trusted: "Разрешённый номер",
+    exact: "Точный текст вопроса",
+    add: "Добавить вопрос",
+    remove: "Убрать",
+    authority:
+      "Каждый, у кого есть ключ, сможет запускать сохранённые вопросы в пределах лимитов. Используйте вымышленные номера. Для нового номера или текста понадобится ваше подтверждение.",
+    invalid: "Проверьте номер, вопрос и дневные лимиты.",
     title: "Мой AI · MCP",
     delegation: "Звонки по поручению AI",
     delegate:
@@ -48,6 +67,25 @@ export const personal = {
     no: "Нет",
   },
   it: {
+    inbound: "In arrivo",
+    inExample: "Chi ha chiamato e perché?",
+    inStory:
+      "Mi presento come assistente IA, trascrivo il messaggio e lascio un riepilogo nella tua area personale.",
+    outbound: "Incarichi",
+    outExample: "A che ora chiude la cucina?",
+    outStory:
+      "Faccio la domanda nella lingua di chi risponde e ti porto la risposta nella stessa chat.",
+    sandbox:
+      "Demo privata. Chiamate simulate e client di prova al posto di ChatGPT.",
+    privacy:
+      "L’IA collegata può leggere tutta la cronologia conservata. L’invio dei riepiloghi su Telegram è facoltativo.",
+    trusted: "Numero autorizzato",
+    exact: "Domanda esatta",
+    add: "Aggiungi domanda",
+    remove: "Rimuovi",
+    authority:
+      "Chi ha la chiave può avviare le domande salvate entro i limiti. Usa numeri fittizi. Un nuovo numero o testo richiede la tua conferma.",
+    invalid: "Controlla il numero, la domanda e i limiti giornalieri.",
     title: "La mia IA · MCP",
     delegation: "Chiamate su richiesta dell’IA",
     delegate: "Autorizzo l’IA ad avviare simulazioni senza conferma sul sito",
@@ -95,6 +133,25 @@ export const personal = {
     no: "No",
   },
   en: {
+    inbound: "Incoming",
+    inExample: "Who called and why?",
+    inStory:
+      "I’ll introduce myself as an AI, take a written message and leave a summary in your inbox.",
+    outbound: "Errands",
+    outExample: "What time does the kitchen close?",
+    outStory:
+      "I’ll ask in the language of the person who answers and bring the reply back to this chat.",
+    sandbox:
+      "Private demo. Simulated calls use a test client in place of ChatGPT.",
+    privacy:
+      "A connected AI can read all retained history. Sending summaries to Telegram is optional.",
+    trusted: "Approved number",
+    exact: "Exact question",
+    add: "Add question",
+    remove: "Remove",
+    authority:
+      "Anyone with the key can run saved questions within your limits. Use fictional numbers. Changing the number or text requires your approval.",
+    invalid: "Check the number, question and daily limits.",
     title: "My AI · MCP",
     delegation: "Calls requested by AI",
     delegate: "Allow AI to start simulated calls without website confirmation",

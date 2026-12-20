@@ -1,7 +1,7 @@
 export const copy = {
   ru: [
-    "Ваши звонки, когда вы заняты",
-    "ИИ-секретарь представится, предложит завершить звонок и запишет сообщение текстом. Сводку увидите только вы.",
+    "Лея · Входящие и поручения",
+    "Я отвечу, когда вы заняты. А если нужно что-то узнать по телефону, позвоню по вашему поручению.",
     "Вход по приглашению",
     "Код приглашения",
     "Войти",
@@ -62,8 +62,8 @@ export const copy = {
     "Причина",
   ],
   it: [
-    "Le tue chiamate quando sei occupato",
-    "La segreteria IA si presenta, offre la possibilità di riagganciare e trascrive il messaggio. Solo tu leggi il riepilogo.",
+    "Lea · Chiamate e incarichi",
+    "Rispondo quando non puoi. Se vuoi chiedere qualcosa per telefono, chiamo io per te.",
     "Accesso su invito",
     "Codice invito",
     "Accedi",
@@ -124,8 +124,8 @@ export const copy = {
     "Motivo",
   ],
   en: [
-    "Your calls when you’re busy",
-    "An AI assistant introduces itself, offers callers the option to hang up and takes a written message. Only you see the summary.",
+    "Lea · Calls and errands",
+    "I’ll answer when you’re busy. If you have a question for someone, I’ll call and ask for you.",
     "Invitation only",
     "Invitation code",
     "Sign in",

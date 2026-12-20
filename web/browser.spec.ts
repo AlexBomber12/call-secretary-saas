@@ -6,6 +6,7 @@ for (const width of [360,1280]) for(const locale of ['ru','it','en']){
   await page.goto('http://127.0.0.1:4173/');
   await page.locator('header select').selectOption(locale);
   await expect(page.getByRole('heading',{level:1})).toBeVisible()
+  if(width===360)await expect(page.locator('header a[href="#sign-in"]')).toBeVisible()
   await expect(page.locator('.hero')).toContainText('ChatGPT')
   await expect(page.locator('[data-scenario]')).toHaveCount(2)
   await expect(page.locator('[data-sandbox]')).toContainText(/учебн|simulat|simula/i)

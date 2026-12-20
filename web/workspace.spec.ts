@@ -123,7 +123,9 @@ test("grant delegation requires a separate explicit opt-in", async ({
 }) => {
   const writes = await fixture(page, false);
   const policy = {
-    revision: "r1", generation:"g1", permissions:[],
+    revision: "r1",
+    generation: "g1",
+    permissions: [],
     enabled: false,
     countries: [],
     daily_calls: 3,
@@ -165,7 +167,8 @@ test("grant delegation requires a separate explicit opt-in", async ({
       {
         revision: "r1",
         enabled: true,
-        countries: ["IT"],permissions:[{number:"+390200000000",question:"Когда открытие?"}],
+        countries: ["IT"],
+        permissions: [{ number: "+390200000000", question: "Когда открытие?" }],
         daily_calls: 2,
         daily_micro_eur: 25000,
       },
@@ -175,7 +178,8 @@ test("grant delegation requires a separate explicit opt-in", async ({
   await save.click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({
-    revision: "r2",generation:"g1",
+    revision: "r2",
+    generation: "g1",
     enabled: false,
     countries: [],
   });
@@ -188,7 +192,7 @@ test("chat subscription enables owner review without a reload", async ({
   await page.getByRole("button", { name: "Поручения", exact: true }).click();
   const confirm = page.getByRole("button", { name: "Проверить звонок" });
   await expect(confirm).toBeDisabled();
-  const input=page.locator("input[maxlength='500']");
+  const input = page.locator("input[maxlength='500']");
   await input.fill("Тест");
   chat.active = true;
   await expect(confirm).toBeEnabled();
