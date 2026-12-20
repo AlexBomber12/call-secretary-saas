@@ -12,6 +12,8 @@ export const personal = {
     copy: "Копировать ключ",
     hide: "Скрыть",
     tasks: "Исходящие задачи",
+    automatic:
+      "Секретарь выбирает язык приветствия по стране и региону номера, затем ориентируется на речь собеседника. Если номер скрыт или не распознан, разговор начнётся на резервном языке.",
     prompt: "Что спросить у собеседника?",
     save: "Сохранить черновик",
     dial: "Позвонить на 700",
@@ -41,6 +43,8 @@ export const personal = {
     copy: "Copia chiave",
     hide: "Nascondi",
     tasks: "Attività in uscita",
+    automatic:
+      "La segreteria sceglie la lingua del saluto in base al Paese e alla zona del numero, poi segue la lingua di chi parla. Se il numero è nascosto o sconosciuto, inizia nella lingua di riserva.",
     prompt: "Quale domanda vuoi fare?",
     save: "Salva bozza",
     dial: "Chiama il 700",
@@ -70,6 +74,8 @@ export const personal = {
     copy: "Copy key",
     hide: "Hide",
     tasks: "Outbound tasks",
+    automatic:
+      "The secretary chooses a greeting from the country and area code, then follows the speaker’s language. Hidden or unrecognized numbers use the fallback language for the greeting.",
     prompt: "What should the secretary ask?",
     save: "Save draft",
     dial: "Call 700",

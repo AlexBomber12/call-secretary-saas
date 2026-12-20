@@ -2733,8 +2733,16 @@ export interface components {
         };
         Assistant: {
             name: string;
-            language: string;
-            summary: string;
+            /**
+             * @description Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.
+             * @enum {string}
+             */
+            language: "it" | "ru" | "en";
+            /**
+             * @description Independent language of future summaries.
+             * @enum {string}
+             */
+            summary: "it" | "ru" | "en";
             voice: string;
             greeting: string;
             enabled: boolean;

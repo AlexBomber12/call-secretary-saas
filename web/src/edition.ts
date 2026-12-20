@@ -2,7 +2,7 @@ export const edition = {
   ru: {
     tasks: "Поручения",
     all: "Все",
-    note: "Последние 30 поручений из кабинета и чата. После вашего подтверждения секретарь позвонит на тестовый номер 700. Ответ появится здесь и будет доступен подключённому ИИ.",
+    note: "Последние 30 поручений из кабинета и чата. После вашего подтверждения секретарь позвонит на тестовый номер 700 (Женева, симуляция). Ответ появится здесь и будет доступен подключённому ИИ.",
     none: "В этом разделе пока пусто.",
     private: "Личный кабинет",
     admin: "Панель оператора",
@@ -25,7 +25,7 @@ export const edition = {
   it: {
     tasks: "Incarichi",
     all: "Tutti",
-    note: "Ultimi 30 incarichi dal sito e dalla chat. Dopo la conferma la segreteria chiama il numero di prova 700. La risposta sarà visibile qui e accessibile all’IA collegata.",
+    note: "Ultimi 30 incarichi dal sito e dalla chat. Dopo la conferma la segreteria chiama il numero di prova 700 (Ginevra simulata). La risposta sarà visibile qui e accessibile all’IA collegata.",
     none: "Questa sezione è vuota.",
     private: "Area personale",
     admin: "Area operatore",
@@ -49,7 +49,7 @@ export const edition = {
   en: {
     tasks: "Tasks",
     all: "All",
-    note: "Your last 30 tasks from this site and chat. Once you confirm, the secretary calls test extension 700. Answers appear here and are accessible to your connected AI.",
+    note: "Your last 30 tasks from this site and chat. Once you confirm, the secretary calls test extension 700 (simulated Geneva). Answers appear here and are accessible to your connected AI.",
     none: "Nothing in this view yet.",
     private: "Personal space",
     admin: "Operator console",

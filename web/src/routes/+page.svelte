@@ -1073,14 +1073,23 @@
           >
           <label>{t[22]}<input maxlength="120" bind:value={a.greeting} /></label
           >
+          <p>{ai.automatic}</p>
           <label
             >{t[23]}<select bind:value={a.language}
-              >{#each languages as l}<option>{l}</option>{/each}</select
+              >{#each languages as l}<option value={l}
+                  >{new Intl.DisplayNames([locale], { type: "language" }).of(
+                    l,
+                  )}</option
+                >{/each}</select
             ></label
           >
           <label
             >{t[24]}<select bind:value={a.summary}
-              >{#each languages as l}<option>{l}</option>{/each}</select
+              >{#each languages as l}<option value={l}
+                  >{new Intl.DisplayNames([locale], { type: "language" }).of(
+                    l,
+                  )}</option
+                >{/each}</select
             ></label
           >
           <label

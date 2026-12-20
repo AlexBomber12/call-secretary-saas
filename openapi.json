@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "servers": [
     {
@@ -2580,10 +2580,22 @@
             "type": "string"
           },
           "language": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "it",
+              "ru",
+              "en"
+            ],
+            "description": "Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call."
           },
           "summary": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "it",
+              "ru",
+              "en"
+            ],
+            "description": "Independent language of future summaries."
           },
           "voice": {
             "type": "string"

@@ -95,7 +95,7 @@ Reserve in integer micro-units rounded up per cost component. Sum conservative b
 
 ## 8. Web and HTTP contract
 
-Mobile first. Russian default interface, Italian and English via translation catalogs. Keep UI locale, spoken language and summary language independent. Default Italian greeting discloses AI. Preserve names in their original spelling. Show clear empty, error, loading, offline, retry and permission-denied states. No fictional production statistics. Provide keyboard access, visible focus, labels, accessible status announcements and usable layouts at 360 and 1280 px.
+Mobile first. Russian default interface, Italian and English via translation catalogs. Keep UI locale, spoken language and summary language independent. Use the [automatic opening language](LANGUAGE.md) for the disclosure. Italian remains the default fallback for unknown numbers. Preserve names in their original spelling. Show clear empty, error, loading, offline, retry and permission-denied states. No fictional production statistics. Provide keyboard access, visible focus, labels, accessible status announcements and usable layouts at 360 and 1280 px.
 
 | Page | Required outcome |
 |---|---|
