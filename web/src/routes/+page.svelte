@@ -4,6 +4,8 @@
     fn();
   };
 
+  import Dial from "../Dial.svelte";
+  import { edition } from "../edition";
   import Cafe from "../Cafe.svelte";
   import { onMount } from "svelte";
   import { personal } from "../personal";
@@ -466,6 +468,29 @@
     accessKey = $state("");
   let grant: S["Grant"] | undefined = $state(),
     tasks: S["Task"][] = $state([]);
+  const ed = $derived(edition[locale]);
+  let filter = $state("all");
+  let ticket: HTMLDialogElement;
+  const shown = $derived(
+    tasks.filter((task) => filter === "all" || task.state === filter),
+  );
+  function outcome(value: string) {
+    const statuses: Record<string, string> = {
+      complete: ed.complete,
+      partial: ed.partial,
+      active: ed.active,
+      failed: ed.failed,
+      empty: ed.empty,
+    };
+    return Object.hasOwn(statuses, value) ? statuses[value] : value;
+  }
+  function navigate(next: number) {
+    accessKey = "";
+    consent = false;
+    detail = undefined;
+    filter = "all";
+    page = next;
+  }
   let page = $state(12),
     busy = $state(true),
     error = $state(""),
@@ -582,7 +607,17 @@
     method = "POST",
     ask = false,
   ) {
-    if (ask && !confirm(t[50])) return;
+    if (
+      ask &&
+      !confirm(
+        path === "line/disconnect"
+          ? ed.disconnect
+          : path.startsWith("tasks/")
+            ? ed.cancel
+            : t[50],
+      )
+    )
+      return;
     run(async () => {
       await api(path, method, body);
       code = link = "";
@@ -619,8 +654,17 @@
   <small>{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}</small>
 {/snippet}
 
-<header>
-  <strong><span>◖)))</span> Call Secretary</strong>
+{#snippet mast(title: string, kicker: string)}
+  <div class="mast">
+    <div>
+      <small>{kicker}</small>
+      <h1>{title}</h1>
+    </div>
+    <Dial />
+  </div>
+{/snippet}
+<header class={{ operator: me?.admin && page === 14 }}>
+  <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
   <select
     aria-label="Language"
     bind:value={locale}
@@ -640,14 +684,14 @@
         })}>{t[15]}</button
     >{/if}
 </header>
-<main>
+<main class={{ operator: me?.admin && page === 14 }}>
   <div role="status">
     {busy ? t[46] : error}
     {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
   </div>
   {#if preparing}
     <section>
-      <h1>{closed[locale][0]}</h1>
+      {@render mast(closed[locale][0], "Call Secretary")}
       <p>{closed[locale][1]}</p>
     </section>
   {:else if !me}
@@ -753,7 +797,7 @@
     </div>
   {:else if me.workspace && connection?.pending}
     <article>
-      <h1>{authCopy[0]}</h1>
+      {@render mast(authCopy[0], ed.private)}
       <strong>{connection.client}</strong>
       {#if line}<p>{line.did}</p>{/if}
       <p>{authCopy[1]}</p>
@@ -768,24 +812,28 @@
         >
       </div>
     </article>
-  {:else if me.pending}<h1>{t[2]}</h1>
+  {:else if me.pending}{@render mast(t[2], ed.setup)}
     <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
   {:else}
-    <nav>
-      {#each [12, 13, 14] as n}{#if n === 14 ? me.admin : me.workspace}<button
-            class={{ light: page !== n }}
-            onclick={() => {
-              accessKey = "";
-              consent = false;
-              page = n;
-              detail = undefined;
-            }}>{t[n]}</button
-          >{/if}{/each}<button class="light" onclick={() => run(refresh)}
-        >{t[44]}</button
+    <nav class="primary" aria-label={page === 14 ? ed.admin : ed.private}>
+      {#each [12, 13, 15, 14] as n}
+        {#if n === 14 ? me.admin : me.workspace}
+          <button aria-pressed={page === n} onclick={() => navigate(n)}
+            >{n === 15 ? ed.tasks : t[n]}</button
+          >
+        {/if}
+      {/each}
+      <button class="reload" disabled={busy} onclick={() => run(refresh)}
+        ><span aria-hidden="true">↻</span> {t[44]}</button
       >
     </nav>
-    {#if line && page !== 14}<article>
-        <small>{t[7]} · {line.state}</small>
+    {#if line && page !== 14 && me.workspace}<article
+        class={{ compact: line.state !== "pending" }}
+      >
+        <small
+          >{t[7]} · {labels.states[line.state as keyof typeof labels.states] ??
+            line.state}</small
+        >
         <h2>{line.did}</h2>
         {#if line.state === "pending"}
           <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
@@ -807,27 +855,29 @@
               <button onclick={() => run(refresh)}>{t[44]}</button>{/if}{/if}
         {/if}
       </article>{/if}
-    {#if page === 12}
-      <h1>{t[12]}</h1>
-      <form class="row" onsubmit={preventDefault(() => run(refresh))}>
-        <input
-          aria-label={t[16]}
-          placeholder={t[16]}
-          bind:value={query}
-        /><button>{t[51]}</button><button
-          type="button"
-          class="light"
-          onclick={download}>{t[45]}</button
-        >
-      </form>
+    {#if page === 12 && me.workspace}
+      {#if !detail}
+        {@render mast(t[12], a?.name || ed.private)}
+        <form class="row" onsubmit={preventDefault(() => run(refresh))}>
+          <input
+            aria-label={t[16]}
+            placeholder={t[16]}
+            bind:value={query}
+          /><button>{t[51]}</button><button
+            type="button"
+            class="light"
+            onclick={download}>{t[45]}</button
+          >
+        </form>
+      {/if}
       {#if detail}
-        <article>
+        <article class="letter">
           <button class="light" onclick={() => (detail = undefined)}
             >← {t[12]}</button
           >
-          <h2>{date(detail.started)}</h2>
-          {detail.outcome}
-          <p>{detail.summary}</p>
+          <h1>{ed.letter}</h1>
+          <small>{date(detail.started)} · {outcome(detail.outcome)}</small>
+          <p>{detail.summary || ed.empty}</p>
           <details>
             <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
                 {text}
@@ -848,8 +898,10 @@
               run(async () => {
                 detail = await api("calls/" + item.id);
               })}
-            ><small>{date(item.started)} · {item.outcome}</small><br
-            />{item.summary || "…"}</button
+            ><small>{date(item.started)} · {outcome(item.outcome)}</small
+            ><strong>{item.summary || "…"}</strong><span aria-hidden="true"
+              >↗</span
+            ></button
           >
         {:else}<p>{t[17]}</p>{/each}
         {#if items.length && items.length % 30 === 0}<button
@@ -863,122 +915,21 @@
               )}>{t[18]}</button
           >{/if}
       {/if}
-    {:else if page === 13 && a}
-      <h1>{t[13]}</h1>
-      {#if totals}<article>
-          <h2>{bill[0]} · {bill[13]}</h2>
-          {@render expenses(totals)}
-        </article>{/if}
-      <article>
-        <h2>{t[53]}</h2>
-        <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
-        <label
-          >{t[21]}<select bind:value={a.voice}
-            ><option>marin</option><option>cedar</option></select
-          ></label
-        >
-        <label>{t[22]}<input maxlength="120" bind:value={a.greeting} /></label>
-        <label
-          >{t[23]}<select bind:value={a.language}
-            >{#each languages as l}<option>{l}</option>{/each}</select
-          ></label
-        >
-        <label
-          >{t[24]}<select bind:value={a.summary}
-            >{#each languages as l}<option>{l}</option>{/each}</select
-          ></label
-        >
-        <label
-          >{t[25]}<input
-            type="number"
-            min="1"
-            max="30"
-            bind:value={a.days}
-          /></label
-        >
-        <label><input type="checkbox" bind:checked={a.enabled} />{t[26]}</label>
-        <button onclick={() => change("assistant", a, "PATCH")}>{t[27]}</button>
-      </article>
-      <article>
-        <h2>Telegram</h2>
-        <p>{t[30]}</p>
-        {#if !line?.linked}
+    {:else if page === 15 && me.workspace}
+      {@render mast(ed.tasks, ai.tasks)}
+      <p>{ed.note}</p>
+      <div class="filters">
+        {#each [["all", ed.all], ["draft", ai.draft], ["cancelled", ai.cancelled]] as option}
           <button
-            onclick={() =>
-              run(
-                async () => (link = (await api("telegram/link", "POST")).token),
-              )}>{t[31]}</button
+            data-filter={option[0]}
+            aria-pressed={filter === option[0]}
+            onclick={() => (filter = option[0])}>{option[1]}</button
           >
-          {#if link}<p>/start {link}</p>
-            <label><input type="checkbox" bind:checked={full} />{t[32]}</label
-            ><button onclick={() => change("telegram/confirm", { full })}
-              >{t[33]}</button
-            >{/if}
-        {/if}
-        <button
-          class="light"
-          onclick={() => change("telegram/link", {}, "DELETE", true)}
-          >{t[56]}</button
-        >
-      </article>
-      <article>
-        <h2>{ai.title}</h2>
-        <p>{ai.scope}</p>
-        {#if grant?.active && grant.expires}
-          <p>{ai.active} {date(grant.expires)}</p>
-          <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
-          {#if accessKey}
-            <label
-              >{ai.token}<input
-                data-mcp="token"
-                readonly
-                type="password"
-                autocomplete="off"
-                value={accessKey}
-                onfocus={(e) => e.currentTarget.select()}
-              /></label
-            >
-            <button
-              onclick={() =>
-                run(async () => {
-                  await navigator.clipboard.writeText(accessKey);
-                  accessKey = "";
-                })}>{ai.copy}</button
-            >
-            <button class="light" onclick={() => (accessKey = "")}
-              >{ai.hide}</button
-            >
-          {/if}
-          <button
-            data-mcp="revoke"
-            disabled={busy}
-            onclick={() => change("mcp", {}, "DELETE", true)}
-            >{ai.revoke}</button
-          >
-        {:else}
-          <label
-            ><input
-              data-mcp="consent"
-              type="checkbox"
-              bind:checked={consent}
-            />{ai.consent}</label
-          >
-          <button
-            data-mcp="issue"
-            disabled={!consent || busy}
-            onclick={() =>
-              run(async () => {
-                accessKey = (await api("mcp", "POST", { consent })).token;
-                consent = false;
-                await refresh();
-              })}>{ai.issue}</button
-          >
-        {/if}
-      </article>
-      <article>
-        <h2>{ai.tasks}</h2>
-        {#each tasks as task}
-          <div class="setting">
+        {/each}
+      </div>
+      <article class="tasklist">
+        {#each shown as task (task.id)}
+          <div class="setting" data-task={task.state}>
             <div>
               <strong>{task.title}</strong>
               <p>
@@ -999,790 +950,1415 @@
                   )}>{ai.cancel}</button
               >{/if}
           </div>
-        {:else}<p>{ai.empty}</p>{/each}
+        {:else}<p>{tasks.length ? ed.none : ai.empty}</p>{/each}
       </article>
-      {#if line}<p>{t[29]}</p>
-        <button
-          class="danger"
-          onclick={() => change("line/disconnect", {}, "POST", true)}
-          >{t[28]}</button
-        >{/if}
-    {:else if me.admin && health && usage}
-      <h1>{t[14]}</h1>
+      <button class="light" onclick={() => navigate(13)}>{ed.settings} ↗</button
+      >
+    {:else if page === 13 && a && me.workspace}
+      {@render mast(t[13], ed.private)}
+      <div class="preferences">
+        {#if totals}<article>
+            <h2>{bill[0]} · {bill[13]}</h2>
+            {@render expenses(totals)}
+          </article>{/if}
+        <article>
+          <h2>{t[53]}</h2>
+          <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
+          <label
+            >{t[21]}<select bind:value={a.voice}
+              ><option>marin</option><option>cedar</option></select
+            ></label
+          >
+          <label>{t[22]}<input maxlength="120" bind:value={a.greeting} /></label
+          >
+          <label
+            >{t[23]}<select bind:value={a.language}
+              >{#each languages as l}<option>{l}</option>{/each}</select
+            ></label
+          >
+          <label
+            >{t[24]}<select bind:value={a.summary}
+              >{#each languages as l}<option>{l}</option>{/each}</select
+            ></label
+          >
+          <label
+            >{t[25]}<input
+              type="number"
+              min="1"
+              max="30"
+              bind:value={a.days}
+            /></label
+          >
+          <label
+            ><input type="checkbox" bind:checked={a.enabled} />{t[26]}</label
+          >
+          <button onclick={() => change("assistant", a, "PATCH")}
+            >{t[27]}</button
+          >
+        </article>
+        <article>
+          <h2>Telegram</h2>
+          <p>{t[30]}</p>
+          {#if !line?.linked}
+            <button
+              onclick={() =>
+                run(
+                  async () =>
+                    (link = (await api("telegram/link", "POST")).token),
+                )}>{t[31]}</button
+            >
+            {#if link}<p>/start {link}</p>
+              <label><input type="checkbox" bind:checked={full} />{t[32]}</label
+              ><button onclick={() => change("telegram/confirm", { full })}
+                >{t[33]}</button
+              >{/if}
+          {/if}
+          <button
+            class="light"
+            onclick={() => change("telegram/link", {}, "DELETE", true)}
+            >{t[56]}</button
+          >
+        </article>
+        <article>
+          <h2>{ai.title}</h2>
+          <p>{ai.scope}</p>
+          {#if grant?.active && grant.expires}
+            <p>{ai.active} {date(grant.expires)}</p>
+            <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
+            {#if accessKey}
+              <label
+                >{ai.token}<input
+                  data-mcp="token"
+                  readonly
+                  type="password"
+                  autocomplete="off"
+                  value={accessKey}
+                  onfocus={(e) => e.currentTarget.select()}
+                /></label
+              >
+              <button
+                onclick={() =>
+                  run(async () => {
+                    await navigator.clipboard.writeText(accessKey);
+                    accessKey = "";
+                  })}>{ai.copy}</button
+              >
+              <button class="light" onclick={() => (accessKey = "")}
+                >{ai.hide}</button
+              >
+            {/if}
+            <button
+              data-mcp="revoke"
+              disabled={busy}
+              onclick={() => change("mcp", {}, "DELETE", true)}
+              >{ai.revoke}</button
+            >
+          {:else}
+            <label
+              ><input
+                data-mcp="consent"
+                type="checkbox"
+                bind:checked={consent}
+              />{ai.consent}</label
+            >
+            <button
+              data-mcp="issue"
+              disabled={!consent || busy}
+              onclick={() =>
+                run(async () => {
+                  accessKey = (await api("mcp", "POST", { consent })).token;
+                  consent = false;
+                  await refresh();
+                })}>{ai.issue}</button
+            >
+          {/if}
+        </article>
+      </div>
+      {#if line}<article class="disconnect">
+          <h2>{ed.line}</h2>
+          <p>{t[29]}</p>
+          <button
+            class="danger"
+            onclick={() => change("line/disconnect", {}, "POST", true)}
+            >{t[28]}</button
+          >
+        </article>{/if}
+    {:else if page === 14 && me.admin && health && usage}
+      {@render mast(t[14], ed.admin)}
       <div class="grid">
         <article>
           <h2>{t[36]}</h2>
-          {#each Object.entries(health) as [k, v]}<p>
-              {labels.metrics[k as keyof typeof labels.metrics] ?? k} · {v}
-            </p>{/each}
+          <div class="metrics">
+            {#each Object.entries(health) as [k, v]}<p>
+                {labels.metrics[k as keyof typeof labels.metrics] ?? k}<strong
+                  >{v}</strong
+                >
+              </p>{/each}
+          </div>
         </article>
         <article>
           <h2>{t[37]}</h2>
-          EUR · {usage.spent / 1e6}
+          <strong class="money"
+            >{(usage.spent / 1e6).toLocaleString(locale, {
+              style: "currency",
+              currency: "EUR",
+              maximumFractionDigits: 6,
+            })}</strong
+          >
           <p>{labels.metrics.held} · {usage.held / 1e6}</p>
         </article>
       </div>
-      <nav aria-label={t[14]}>
-        {#each panels as section}
-          <button
-            data-panel={section}
-            class={{ light: panel !== section }}
-            aria-pressed={panel === section}
-            onclick={() => {
-              panel = section;
-              clearCheck();
-              pendingSip = undefined;
-              billPreview = undefined;
-              if (section === "asterisk") {
-                routes = [];
-                run(loadSip);
-              }
-              issued = "";
-              cancelled = false;
-              reason = "";
-            }}
-            >{section === "asterisk"
-              ? "Asterisk"
-              : section === "charges"
-                ? bill[0]
-                : section === "mail"
-                  ? mc.title
-                  : labels[section]}</button
-          >
-        {/each}
-      </nav>
-      {#if panel === "access"}
-        <article data-admin="members">
-          <h2>{labels.members}</h2>
-          {#each members as m}
-            <div class="setting">
-              <div>
-                <strong>{m.email}</strong>
-                <p>{m.did || "—"}</p>
-              </div>
-              <button
-                data-member={m.disabled ? "disabled" : "enabled"}
-                disabled={busy}
-                class={{ danger: !m.disabled }}
-                onclick={() => {
-                  if (confirm(m.disabled ? t[50] : labels.warning))
-                    change("admin/members/" + m.id + "/access", {
-                      version: m.version,
-                      disabled: !m.disabled,
-                    });
-                }}>{m.disabled ? labels.enable : labels.disable}</button
-              >
-            </div>
-          {:else}<p>{labels.empty}</p>{/each}
-        </article>
-        <article>
-          <h2>{t[34]}</h2>
-          <label
-            >Email<input
-              type="email"
-              placeholder="u1@example.invalid"
-              bind:value={email}
-            /></label
-          >
-          <button
-            onclick={() =>
-              run(async () => {
-                const r = await api("admin/invitations", "POST", { email });
-                issued = r.invite;
-                issuedId = r.id;
-                email = "";
-                await refresh();
-              })}>{t[34]}</button
-          >
-          {#if issued}<p>{issued}</p>{/if}
-          <h3>{labels.pending}</h3>
-          {#each invites as invitation}
-            <div class="setting">
-              <div>
-                <strong>{invitation.email}</strong>
-                <p>{labels.until} {date(invitation.expires)}</p>
-              </div>
-              <button
-                class="light"
-                disabled={busy}
-                onclick={() =>
-                  change(
-                    "admin/invitations/" + invitation.id,
-                    {},
-                    "DELETE",
-                    true,
-                  )}>{t[56]}</button
-              >
-            </div>
-          {:else}<p>{labels.empty}</p>{/each}
-        </article>
-      {:else if panel === "mail" && activeMail}
-        <article>
-          <h2>{mc.title}</h2>
-          <p>{mc.local}</p>
-          <strong
-            data-mail="active"
-            data-version={activeMail.version}
-            style="overflow-wrap:anywhere"
-            >{mc.active} · {activeMail.provider} · {activeMail.sender} · {activeMail.slot}
-            · v{activeMail.version}</strong
-          >
-          <p>
+      <div class="desk">
+        <nav aria-label={t[14]}>
+          {#each panels as section}
             <button
-              class="light"
-              disabled={busy}
-              data-mail="test"
-              onclick={() => mailAction("test")}>{mc.test}</button
-            >
-          </p>
-          {#if mailOutcome}<p
-              role="status"
-              data-mail="result"
-              data-outcome={mailOutcome}
-            >
-              {mailOutcome === "accepted"
-                ? mc.accepted
-                : mailOutcome === "rejected"
-                  ? mc.rejected
-                  : mailOutcome === "blocked"
-                    ? mc.blocked
-                    : mc.unknown}
-            </p>{/if}
-          <h3>{mc.stats}</h3>
-          <p>
-            {mc.accepted} · {activeMail.accepted}<br />{mc.rejected} · {activeMail.rejected}<br
-            />{mc.unknown} · {activeMail.unknown}<br />{mc.blocked} · {activeMail.blocked}
-          </p>
-          {#if activeMail.unknown}<p>{mc.notice}</p>{/if}
-        </article>
-        <article>
-          <label
-            >{mc.provider}<select
-              disabled={busy}
-              data-mail="provider"
-              bind:value={mailDraft.provider}
-              onchange={(e) => {
+              data-panel={section}
+              class={{ light: panel !== section }}
+              aria-pressed={panel === section}
+              onclick={() => {
+                panel = section;
                 clearCheck();
-                if (e.currentTarget.value === "postmark") {
-                  mailDraft.sender = "secretary@example.invalid";
-                  mailDraft.slot = "A";
+                pendingSip = undefined;
+                billPreview = undefined;
+                if (section === "asterisk") {
+                  routes = [];
+                  run(loadSip);
                 }
+                issued = "";
+                cancelled = false;
+                reason = "";
               }}
-              ><option value="postmark">Postmark</option><option value="proton"
-                >Proton Mail SMTP</option
-              ></select
-            ></label
-          >
-          {#if mailDraft.provider === "proton"}
-            <p>SMTP · 587 · STARTTLS · AUTH PLAIN</p>
-            <label
-              >{mc.from}<input
-                disabled={busy}
-                type="email"
-                data-mail="sender"
-                bind:value={mailDraft.sender}
-                oninput={clearCheck}
-              /></label
+              >{section === "asterisk"
+                ? "Asterisk"
+                : section === "charges"
+                  ? bill[0]
+                  : section === "mail"
+                    ? mc.title
+                    : labels[section]}</button
             >
-            <label
-              >{mc.slot}<select
-                disabled={busy}
-                data-mail="slot"
-                bind:value={mailDraft.slot}
-                onchange={clearCheck}
-                ><option>A</option><option>B</option></select
-              ></label
-            >
-            {#if credential}
-              <p data-mail="generation" data-revision={credential.generation}>
-                {ui.generation} · {credential.generation} · {ui.states[
-                  credential.state as keyof typeof ui.states
-                ] ?? labels.unknown}
-              </p>
-              {#if credential.slot !== activeMail.slot}
-                <button
-                  class="light"
-                  disabled={busy || credential.state === "pending"}
-                  data-mail="rotate"
-                  onclick={() => mailAction("rotate")}>{mc.rotate}</button
-                >
-              {/if}
-              <p>{mc.hint}</p>
-            {/if}
-          {/if}
-          <button
-            data-mail="check"
-            disabled={busy ||
-              (mailDraft.provider === "proton" &&
-                credential?.state !== "ready")}
-            onclick={() => mailAction("check")}
-            >{mailDraft.provider === "proton" ? mc.check : mc.review}</button
-          >
-          {#if checkedMail && checkedMail.snapshot === JSON.stringify(mailDraft)}
-            <p>{mailDraft.provider === "proton" ? mc.ready : mc.postmark}</p>
-            <p style="overflow-wrap:anywhere">
-              {mailDraft.provider} · {mailDraft.sender} · {mailDraft.slot}
-            </p>
-            <button
-              data-mail="apply"
-              disabled={busy}
-              onclick={() => mailAction("apply")}>{mc.apply}</button
-            >
-          {/if}
-        </article>
-      {:else if panel === "charges"}
-        {#if charge}
-          <article data-charge={charge.invoiced}>
-            <label
-              >{bill[5]}<select
-                data-bill-call
-                onchange={clearInvoice}
-                bind:value={chargeId}
-                >{#each charges as c}<option value={c.id}
-                    >{date(c.started)} · {c.id.slice(0, 8)}</option
-                  >{/each}</select
-              ></label
-            >
-            <p style="overflow-wrap:anywhere">{charge.id} · {charge.rate}</p>
-            {@render expenses(charge)}
-            <label
-              >{bill[6]}<select
-                data-bill-provider
-                onchange={clearInvoice}
-                bind:value={provider}
-                ><option value="openai">OpenAI</option><option value="carrier"
-                  >{bill[7]}</option
-                ></select
-              ></label
-            >
-            <label
-              >{bill[8]}<input
-                data-invoice="reference"
-                maxlength="128"
-                bind:value={reference}
-              /></label
-            >
-            <label
-              >{bill[9]}<input
-                data-invoice="amount"
-                type="number"
-                min="1"
-                max="1000000000"
-                bind:value={amount}
-              /></label
-            >
-            <button
-              data-invoice="preview"
-              disabled={busy ||
-                reference.length < 8 ||
-                !Number.isInteger(amount) ||
-                amount < 1 ||
-                !!(provider === "carrier" ? charge.carrier : charge.openai)}
-              onclick={reviewInvoice}>{bill[10]}</button
-            >
-            {#if billPreview && JSON.stringify(invoice) === JSON.stringify(billPreview.request)}
-              <p>
-                {bill[2]} · {billPreview.plan.invoiced} µEUR · {bill[3]} · {billPreview
-                  .plan.budget} µEUR
-              </p>
-              <button
-                data-invoice="apply"
-                disabled={busy}
-                onclick={recordInvoice}>{bill[11]}</button
+          {/each}
+        </nav>
+        <div class="tools">
+          {#if panel === "access"}
+            <article data-admin="members">
+              <h2>{labels.members}</h2>
+              {#each members as m}
+                <div class="setting">
+                  <div>
+                    <strong>{m.email}</strong>
+                    <p>{m.did || "—"}</p>
+                  </div>
+                  <button
+                    data-member={m.disabled ? "disabled" : "enabled"}
+                    disabled={busy}
+                    class={{ danger: !m.disabled }}
+                    onclick={() => {
+                      if (confirm(m.disabled ? t[50] : labels.warning))
+                        change("admin/members/" + m.id + "/access", {
+                          version: m.version,
+                          disabled: !m.disabled,
+                        });
+                    }}>{m.disabled ? labels.enable : labels.disable}</button
+                  >
+                </div>
+              {:else}<p>{labels.empty}</p>{/each}
+            </article>
+            <article>
+              <h2>{t[34]}</h2>
+              <label
+                >Email<input
+                  type="email"
+                  placeholder="u1@example.invalid"
+                  bind:value={email}
+                /></label
               >
-            {/if}
-          </article>
-        {:else}<p>{labels.empty}</p>{/if}
-      {:else if panel === "numbers"}
-        <article>
-          <h2>{t[35]}</h2>
-          <p>{labels.inventory}</p>
-          <label>DID<input bind:value={did} /></label>
-          <label>{labels.route}<input bind:value={ingress} /></label><label
-            >{labels.ref}<input bind:value={secret_ref} /></label
-          >
-          <button
-            onclick={() => change("admin/lines", { did, ingress, secret_ref })}
-            >{t[35]}</button
-          >
-        </article>
-        <label>{t[59]}<input bind:value={reason} /></label>
-        <label><input type="checkbox" bind:checked={cancelled} />{t[58]}</label>
-        {#each lines as l}<article>
-            <strong>{l.did}</strong> · {labels.states[
-              l.state as keyof typeof labels.states
-            ] ?? l.state}
-            <p>{labels.route} · {l.ingress}</p>
-            <p>SIP · {l.registered ? date(l.registered) : labels.unknown}</p>
-            {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
               <button
                 onclick={() =>
-                  change(
-                    "admin/lines/" + l.id + "/transition",
-                    { state, ver: l.ver, cancelled, reason },
-                    "POST",
-                    true,
-                  )}
-                >{labels.actions[state as keyof typeof labels.actions]}</button
-              >{/each}
-          </article>{/each}
-      {:else if panel === "asterisk"}
-        <div class="setting">
-          <h2>Asterisk · PJSIP</h2>
-          <button class="light" disabled={busy} onclick={() => run(loadSip)}
-            >{t[44]}</button
-          >
-        </div>
-        <p>{sx.description}</p>
-        {#each routes as row (row.line)}
-          <article data-outcome={row.outcome}>
-            <div class="setting">
-              <strong>{row.did} · {row.ingress}</strong>
-              <span
-                >{row.registered
-                  ? sx.registered
-                  : row.healthy
-                    ? sx.ready
-                    : sx.unknown}</span
+                  run(async () => {
+                    const r = await api("admin/invitations", "POST", { email });
+                    issued = r.invite;
+                    issuedId = r.id;
+                    email = "";
+                    await refresh();
+                  })}>{t[34]}</button
               >
-            </div>
-            <p>
-              {sx.current} v{row.active} · {sx.draft} v{row.draft}
-              {#if row.previous !== null}
-                · {sx.previous} v{row.previous}{/if}
-            </p>
-            <strong
-              >{sx.states[row.outcome as keyof typeof sx.states] ??
-                labels.unknown}</strong
-            >
-            {#if ["blocked", "pending"].includes(row.outcome)}
-              <p>{sx.wait}</p>
-              {#if row.outcome === "blocked"}<button
-                  disabled={busy}
-                  onclick={() => commitSip(row, true)}>{sx.retry}</button
-                >{/if}
-            {:else if ["available", "suspended"].includes(row.state)}
-              <div class="setting">
+              {#if issued}<p>{issued}</p>{/if}
+              <h3>{labels.pending}</h3>
+              {#each invites as invitation}
+                <div class="setting">
+                  <div>
+                    <strong>{invitation.email}</strong>
+                    <p>{labels.until} {date(invitation.expires)}</p>
+                  </div>
+                  <button
+                    class="light"
+                    disabled={busy}
+                    onclick={() =>
+                      change(
+                        "admin/invitations/" + invitation.id,
+                        {},
+                        "DELETE",
+                        true,
+                      )}>{t[56]}</button
+                  >
+                </div>
+              {:else}<p>{labels.empty}</p>{/each}
+            </article>
+          {:else if panel === "mail" && activeMail}
+            <article>
+              <h2>{mc.title}</h2>
+              <p>{mc.local}</p>
+              <strong
+                data-mail="active"
+                data-version={activeMail.version}
+                style="overflow-wrap:anywhere"
+                >{mc.active} · {activeMail.provider} · {activeMail.sender} · {activeMail.slot}
+                · v{activeMail.version}</strong
+              >
+              <p>
                 <button
-                  data-sip="edit"
                   class="light"
                   disabled={busy}
-                  onclick={() =>
-                    run(async () => {
-                      await refresh();
-                      editProfile("sip-" + row.line);
-                      panel = "integrations";
-                    })}>{sx.edit}</button
+                  data-mail="test"
+                  onclick={() => mailAction("test")}>{mc.test}</button
                 >
-                {#if row.draft > 0 && row.active !== row.draft}<button
-                    data-sip="apply"
-                    disabled={busy || !row.healthy}
-                    onclick={() => reviewSip(row, "apply")}>{sx.apply}</button
-                  >{/if}
-                {#if row.previous !== null}<button
-                    class="light"
-                    data-sip="rollback"
-                    disabled={busy || !row.healthy}
-                    onclick={() => reviewSip(row, "rollback")}
-                    >{sx.rollback}</button
-                  >{/if}
-              </div>
-              {#if pendingSip?.request.line === row.line}
-                <section data-sip="plan">
-                  <h3>v{pendingSip.plan.before} → v{pendingSip.plan.after}</h3>
-                  <pre>{pendingSip.plan.config || sx.remove}</pre>
-                  <p>{sx.warning}</p>
-                  <div class="setting">
-                    <button
-                      data-sip="confirm"
-                      disabled={busy}
-                      onclick={() => commitSip(row)}>{sx.confirm}</button
-                    >
-                    <button
-                      class="light"
-                      onclick={() => (pendingSip = undefined)}
-                      >{sx.cancel}</button
-                    >
-                  </div>
-                </section>
-              {/if}
-            {:else}<p>{sx.locked}</p>{/if}
-          </article>
-        {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
-      {:else if panel === "integrations"}
-        <article>
-          <h2>{labels.provider}</h2>
-          <p>{labels.description}</p>
-          {#each integrations as item}
-            <div class="setting">
-              <strong>{item.provider}</strong><span
-                >{item.mode === "synthetic"
-                  ? labels.test
-                  : labels.unknown}</span
-              >
-            </div>
-          {/each}
-        </article>
-        <article>
-          <h2>{ui.title}</h2>
-          <p>{ui.hint}</p>
-          <fieldset disabled={busy}>
-            <label
-              >{ui.target}<select
-                data-config="target"
-                value={draft.target}
-                onchange={(e) => editProfile(e.currentTarget.value)}
-              >
-                {#each Object.entries(services) as [id, title]}<option
-                    value={id}>{title}</option
-                  >{/each}
-                <option value="tariff">{ui.rates}</option>
-                {#each lines.filter( (l) => ["available", "suspended"].includes(l.state) ) as l}
-                  <option value={"sip-" + l.id}>SIP · {l.did}</option>
-                {/each}
-              </select></label
-            >
-            <strong data-config="version"
-              >{saved ? ui.saved : ui.previous} · v{draft.version}
-              {draft.slot ? "· " + (current?.slot ?? "A") : ""}</strong
-            >
-            {#if draft.target === "tariff"}
-              <p>{ui.units}</p>
-              <div class="prices">
-                {#each rates as k, i}
-                  <label
-                    >{ui.names[i]}<input
-                      type="number"
-                      min="1"
-                      step="1"
-                      bind:value={draft[k]}
-                    /></label
-                  >
-                {/each}
-              </div>
-            {:else}
+              </p>
+              {#if mailOutcome}<p
+                  role="status"
+                  data-mail="result"
+                  data-outcome={mailOutcome}
+                >
+                  {mailOutcome === "accepted"
+                    ? mc.accepted
+                    : mailOutcome === "rejected"
+                      ? mc.rejected
+                      : mailOutcome === "blocked"
+                        ? mc.blocked
+                        : mc.unknown}
+                </p>{/if}
+              <h3>{mc.stats}</h3>
+              <p>
+                {mc.accepted} · {activeMail.accepted}<br />{mc.rejected} · {activeMail.rejected}<br
+                />{mc.unknown} · {activeMail.unknown}<br />{mc.blocked} · {activeMail.blocked}
+              </p>
+              {#if activeMail.unknown}<p>{mc.notice}</p>{/if}
+            </article>
+            <article>
               <label
-                >{ui.slot}<select data-config="slot" bind:value={draft.slot}
-                  ><option>A</option><option>B</option></select
+                >{mc.provider}<select
+                  disabled={busy}
+                  data-mail="provider"
+                  bind:value={mailDraft.provider}
+                  onchange={(e) => {
+                    clearCheck();
+                    if (e.currentTarget.value === "postmark") {
+                      mailDraft.sender = "secretary@example.invalid";
+                      mailDraft.slot = "A";
+                    }
+                  }}
+                  ><option value="postmark">Postmark</option><option
+                    value="proton">Proton Mail SMTP</option
+                  ></select
                 ></label
               >
-              {#if selected}
-                <div class="setting">
-                  <strong
-                    data-config="generation"
-                    data-generation={selected.generation}
-                    >{ui.generation} · {selected.generation} · {ui.states[
-                      selected.state as keyof typeof ui.states
-                    ] ?? labels.unknown}</strong
+              {#if mailDraft.provider === "proton"}
+                <p>SMTP · 587 · STARTTLS · AUTH PLAIN</p>
+                <label
+                  >{mc.from}<input
+                    disabled={busy}
+                    type="email"
+                    data-mail="sender"
+                    bind:value={mailDraft.sender}
+                    oninput={clearCheck}
+                  /></label
+                >
+                <label
+                  >{mc.slot}<select
+                    disabled={busy}
+                    data-mail="slot"
+                    bind:value={mailDraft.slot}
+                    onchange={clearCheck}
+                    ><option>A</option><option>B</option></select
+                  ></label
+                >
+                {#if credential}
+                  <p
+                    data-mail="generation"
+                    data-revision={credential.generation}
                   >
-                  {#if (current?.slot ?? "A") !== selected.slot}
+                    {ui.generation} · {credential.generation} · {ui.states[
+                      credential.state as keyof typeof ui.states
+                    ] ?? labels.unknown}
+                  </p>
+                  {#if credential.slot !== activeMail.slot}
                     <button
                       class="light"
-                      data-config="rotate"
-                      disabled={selected.state === "pending"}
-                      onclick={rotate}>{ui.rotate}</button
+                      disabled={busy || credential.state === "pending"}
+                      data-mail="rotate"
+                      onclick={() => mailAction("rotate")}>{mc.rotate}</button
                     >
                   {/if}
-                </div>
+                  <p>{mc.hint}</p>
+                {/if}
               {/if}
-              {#if ["responses", "telegram", "realtime"].includes(draft.target)}
-                <label
-                  ><input
-                    type="checkbox"
-                    data-config="pause"
-                    bind:checked={draft.paused}
-                  />{ui.pause}</label
+              <button
+                data-mail="check"
+                disabled={busy ||
+                  (mailDraft.provider === "proton" &&
+                    credential?.state !== "ready")}
+                onclick={() => mailAction("check")}
+                >{mailDraft.provider === "proton"
+                  ? mc.check
+                  : mc.review}</button
+              >
+              {#if checkedMail && checkedMail.snapshot === JSON.stringify(mailDraft)}
+                <p>
+                  {mailDraft.provider === "proton" ? mc.ready : mc.postmark}
+                </p>
+                <p style="overflow-wrap:anywhere">
+                  {mailDraft.provider} · {mailDraft.sender} · {mailDraft.slot}
+                </p>
+                <button
+                  data-mail="apply"
+                  disabled={busy}
+                  onclick={() => mailAction("apply")}>{mc.apply}</button
                 >
               {/if}
-              {#if draft.target.startsWith("sip-")}
+            </article>
+          {:else if panel === "charges"}
+            {#if charge}
+              <article data-charge={charge.invoiced}>
                 <label
-                  >{ui.host}<input
-                    autocomplete="off"
-                    placeholder="sip.example.invalid"
-                    bind:value={draft.host}
+                  >{bill[5]}<select
+                    data-bill-call
+                    onchange={clearInvoice}
+                    bind:value={chargeId}
+                    >{#each charges as c}<option value={c.id}
+                        >{date(c.started)} · {c.id.slice(0, 8)}</option
+                      >{/each}</select
+                  ></label
+                >
+                <p style="overflow-wrap:anywhere">
+                  {charge.id} · {charge.rate}
+                </p>
+                {@render expenses(charge)}
+                <label
+                  >{bill[6]}<select
+                    data-bill-provider
+                    onchange={clearInvoice}
+                    bind:value={provider}
+                    ><option value="openai">OpenAI</option><option
+                      value="carrier">{bill[7]}</option
+                    ></select
+                  ></label
+                >
+                <label
+                  >{bill[8]}<input
+                    data-invoice="reference"
+                    maxlength="128"
+                    bind:value={reference}
                   /></label
                 >
                 <label
-                  >{ui.account}<input
-                    autocomplete="off"
-                    data-sip="account"
-                    bind:value={draft.account}
+                  >{bill[9]}<input
+                    data-invoice="amount"
+                    type="number"
+                    min="1"
+                    max="1000000000"
+                    bind:value={amount}
                   /></label
                 >
-                <div class="prices">
-                  <label
-                    >{ui.port}<input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      bind:value={draft.port}
-                    /></label
+                <button
+                  data-invoice="preview"
+                  disabled={busy ||
+                    reference.length < 8 ||
+                    !Number.isInteger(amount) ||
+                    amount < 1 ||
+                    !!(provider === "carrier" ? charge.carrier : charge.openai)}
+                  onclick={reviewInvoice}>{bill[10]}</button
+                >
+                {#if billPreview && JSON.stringify(invoice) === JSON.stringify(billPreview.request)}
+                  <p>
+                    {bill[2]} · {billPreview.plan.invoiced} µEUR · {bill[3]} · {billPreview
+                      .plan.budget} µEUR
+                  </p>
+                  <button
+                    data-invoice="apply"
+                    disabled={busy}
+                    onclick={recordInvoice}>{bill[11]}</button
                   >
+                {/if}
+              </article>
+            {:else}<p>{labels.empty}</p>{/if}
+          {:else if panel === "numbers"}
+            <article>
+              <h2>{t[35]}</h2>
+              <p>{labels.inventory}</p>
+              <label>DID<input bind:value={did} /></label>
+              <label>{labels.route}<input bind:value={ingress} /></label><label
+                >{labels.ref}<input bind:value={secret_ref} /></label
+              >
+              <button
+                onclick={() =>
+                  change("admin/lines", { did, ingress, secret_ref })}
+                >{t[35]}</button
+              >
+            </article>
+            <label>{t[59]}<input bind:value={reason} /></label>
+            <label
+              ><input type="checkbox" bind:checked={cancelled} />{t[58]}</label
+            >
+            {#each lines as l}<article>
+                <strong>{l.did}</strong> · {labels.states[
+                  l.state as keyof typeof labels.states
+                ] ?? l.state}
+                <p>{labels.route} · {l.ingress}</p>
+                <p>
+                  SIP · {l.registered ? date(l.registered) : labels.unknown}
+                </p>
+                {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
+                  <button
+                    onclick={() =>
+                      change(
+                        "admin/lines/" + l.id + "/transition",
+                        { state, ver: l.ver, cancelled, reason },
+                        "POST",
+                        true,
+                      )}
+                    >{labels.actions[
+                      state as keyof typeof labels.actions
+                    ]}</button
+                  >{/each}
+              </article>{/each}
+          {:else if panel === "asterisk"}
+            <div class="setting">
+              <h2>Asterisk · PJSIP</h2>
+              <button class="light" disabled={busy} onclick={() => run(loadSip)}
+                >{t[44]}</button
+              >
+            </div>
+            <p>{sx.description}</p>
+            {#each routes as row (row.line)}
+              <article data-outcome={row.outcome}>
+                <div class="setting">
+                  <strong>{row.did} · {row.ingress}</strong>
+                  <span
+                    >{row.registered
+                      ? sx.registered
+                      : row.healthy
+                        ? sx.ready
+                        : sx.unknown}</span
+                  >
+                </div>
+                <p>
+                  {sx.current} v{row.active} · {sx.draft} v{row.draft}
+                  {#if row.previous !== null}
+                    · {sx.previous} v{row.previous}{/if}
+                </p>
+                <strong
+                  >{sx.states[row.outcome as keyof typeof sx.states] ??
+                    labels.unknown}</strong
+                >
+                {#if ["blocked", "pending"].includes(row.outcome)}
+                  <p>{sx.wait}</p>
+                  {#if row.outcome === "blocked"}<button
+                      disabled={busy}
+                      onclick={() => commitSip(row, true)}>{sx.retry}</button
+                    >{/if}
+                {:else if ["available", "suspended"].includes(row.state)}
+                  <div class="setting">
+                    <button
+                      data-sip="edit"
+                      class="light"
+                      disabled={busy}
+                      onclick={() =>
+                        run(async () => {
+                          await refresh();
+                          editProfile("sip-" + row.line);
+                          panel = "integrations";
+                        })}>{sx.edit}</button
+                    >
+                    {#if row.draft > 0 && row.active !== row.draft}<button
+                        data-sip="apply"
+                        disabled={busy || !row.healthy}
+                        onclick={() => reviewSip(row, "apply")}
+                        >{sx.apply}</button
+                      >{/if}
+                    {#if row.previous !== null}<button
+                        class="light"
+                        data-sip="rollback"
+                        disabled={busy || !row.healthy}
+                        onclick={() => reviewSip(row, "rollback")}
+                        >{sx.rollback}</button
+                      >{/if}
+                  </div>
+                  {#if pendingSip?.request.line === row.line}
+                    <section data-sip="plan">
+                      <h3>
+                        v{pendingSip.plan.before} → v{pendingSip.plan.after}
+                      </h3>
+                      <pre>{pendingSip.plan.config || sx.remove}</pre>
+                      <p>{sx.warning}</p>
+                      <div class="setting">
+                        <button
+                          data-sip="confirm"
+                          disabled={busy}
+                          onclick={() => commitSip(row)}>{sx.confirm}</button
+                        >
+                        <button
+                          class="light"
+                          onclick={() => (pendingSip = undefined)}
+                          >{sx.cancel}</button
+                        >
+                      </div>
+                    </section>
+                  {/if}
+                {:else}<p>{sx.locked}</p>{/if}
+              </article>
+            {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
+          {:else if panel === "integrations"}
+            <article>
+              <h2>{labels.provider}</h2>
+              <p>{labels.description}</p>
+              {#each integrations as item}
+                <div class="setting">
+                  <strong>{item.provider}</strong><span
+                    >{item.mode === "synthetic"
+                      ? labels.test
+                      : labels.unknown}</span
+                  >
+                </div>
+              {/each}
+            </article>
+            <article>
+              <h2>{ui.title}</h2>
+              <p>{ui.hint}</p>
+              <fieldset disabled={busy}>
+                <label
+                  >{ui.target}<select
+                    data-config="target"
+                    value={draft.target}
+                    onchange={(e) => editProfile(e.currentTarget.value)}
+                  >
+                    {#each Object.entries(services) as [id, title]}<option
+                        value={id}>{title}</option
+                      >{/each}
+                    <option value="tariff">{ui.rates}</option>
+                    {#each lines.filter( (l) => ["available", "suspended"].includes(l.state) ) as l}
+                      <option value={"sip-" + l.id}>SIP · {l.did}</option>
+                    {/each}
+                  </select></label
+                >
+                <strong data-config="version"
+                  >{saved ? ui.saved : ui.previous} · v{draft.version}
+                  {draft.slot ? "· " + (current?.slot ?? "A") : ""}</strong
+                >
+                {#if draft.target === "tariff"}
+                  <p>{ui.units}</p>
+                  <div class="prices">
+                    {#each rates as k, i}
+                      <label
+                        >{ui.names[i]}<input
+                          type="number"
+                          min="1"
+                          step="1"
+                          bind:value={draft[k]}
+                        /></label
+                      >
+                    {/each}
+                  </div>
+                {:else}
                   <label
-                    >{ui.transport}<select bind:value={draft.transport}
-                      >{#each ["tls", "tcp", "udp"] as protocol}<option
-                          value={protocol}>{protocol.toUpperCase()}</option
-                        >{/each}</select
+                    >{ui.slot}<select data-config="slot" bind:value={draft.slot}
+                      ><option>A</option><option>B</option></select
                     ></label
                   >
-                </div>
-              {/if}
-            {/if}
-            <button
-              data-config="preview"
-              disabled={!!selected && selected.state !== "ready"}
-              class="light"
-              onclick={reviewProfile}>{ui.preview}</button
-            >
-            {#if preview && snapshot === JSON.stringify(draft)}
-              <h3>
-                {ui.review} · v{preview.version}
-                {draft.slot ? "· " + draft.slot : ""}
-              </h3>
-              {#if preview.registration}<pre>{preview.registration}</pre>{/if}
-              {#if preview.hold}<p data-config="hold">
-                  {ui.quote} · {preview.hold} µEUR
-                </p>{/if}
-              <button data-config="apply" onclick={saveProfile}
-                >{ui.apply}</button
-              >
-            {/if}
-          </fieldset>
-        </article>
-      {:else}
-        <h2>{t[38]}</h2>
-        {#each audit as row}<p>{date(row.created)} · {row.action}</p>{/each}
-      {/if}
+                  {#if selected}
+                    <div class="setting">
+                      <strong
+                        data-config="generation"
+                        data-generation={selected.generation}
+                        >{ui.generation} · {selected.generation} · {ui.states[
+                          selected.state as keyof typeof ui.states
+                        ] ?? labels.unknown}</strong
+                      >
+                      {#if (current?.slot ?? "A") !== selected.slot}
+                        <button
+                          class="light"
+                          data-config="rotate"
+                          disabled={selected.state === "pending"}
+                          onclick={rotate}>{ui.rotate}</button
+                        >
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if ["responses", "telegram", "realtime"].includes(draft.target)}
+                    <label
+                      ><input
+                        type="checkbox"
+                        data-config="pause"
+                        bind:checked={draft.paused}
+                      />{ui.pause}</label
+                    >
+                  {/if}
+                  {#if draft.target.startsWith("sip-")}
+                    <label
+                      >{ui.host}<input
+                        autocomplete="off"
+                        placeholder="sip.example.invalid"
+                        bind:value={draft.host}
+                      /></label
+                    >
+                    <label
+                      >{ui.account}<input
+                        autocomplete="off"
+                        data-sip="account"
+                        bind:value={draft.account}
+                      /></label
+                    >
+                    <div class="prices">
+                      <label
+                        >{ui.port}<input
+                          type="number"
+                          min="1"
+                          max="65535"
+                          bind:value={draft.port}
+                        /></label
+                      >
+                      <label
+                        >{ui.transport}<select bind:value={draft.transport}
+                          >{#each ["tls", "tcp", "udp"] as protocol}<option
+                              value={protocol}>{protocol.toUpperCase()}</option
+                            >{/each}</select
+                        ></label
+                      >
+                    </div>
+                  {/if}
+                {/if}
+                <button
+                  data-config="preview"
+                  disabled={!!selected && selected.state !== "ready"}
+                  class="light"
+                  onclick={reviewProfile}>{ui.preview}</button
+                >
+                {#if preview && snapshot === JSON.stringify(draft)}
+                  <h3>
+                    {ui.review} · v{preview.version}
+                    {draft.slot ? "· " + draft.slot : ""}
+                  </h3>
+                  {#if preview.registration}<pre>{preview.registration}</pre>{/if}
+                  {#if preview.hold}<p data-config="hold">
+                      {ui.quote} · {preview.hold} µEUR
+                    </p>{/if}
+                  <button data-config="apply" onclick={saveProfile}
+                    >{ui.apply}</button
+                  >
+                {/if}
+              </fieldset>
+            </article>
+          {:else}
+            <article>
+              <h2>{ed.archive}</h2>
+              {#each audit as row}<div class="setting">
+                  <small>{date(row.created)}</small>{row.action}
+                </div>{:else}<p>{labels.empty}</p>{/each}
+            </article>
+          {/if}
+        </div>
+      </div>
     {/if}
   {/if}
-  <footer>{t[49]} {t[29]}</footer>
+  <footer>
+    <p>{t[49]} {t[29]}</p>
+    <button class="ticket" onclick={() => ticket.showModal()}
+      >Milano · 19:33 ✳</button
+    >
+  </footer>
+  <dialog bind:this={ticket}>
+    <small>Milano / Omaggio № 01</small><strong>1933</strong>
+    <h2>Palazzo dell’Arte</h2>
+    <p>{ed.ticket}</p>
+    <button onclick={() => ticket.close()}>{ed.close}</button>
+  </dialog>
 </main>
 
 <style>
   :global(body) {
     margin: 0;
-    background: #f6f7f2;
-    color: #123831;
+    background: #faf5e9;
+    color: #281e19;
     font:
-      16px/1.55 system-ui,
+      16px/1.5 "Segoe UI",
+      system-ui,
       sans-serif;
+    --red: #af301c;
+    --paper: #fffdf6;
+    --rule: #d8cdbc;
+    --muted: #64554a;
+    --serif: Georgia, "Times New Roman", serif;
   }
   :global(*) {
     box-sizing: border-box;
   }
+  :global(:focus-visible) {
+    outline: 3px solid #19709c;
+    outline-offset: 3px;
+  }
   header,
   nav,
-  .row {
+  .row,
+  .setting,
+  .mast,
+  .compact,
+  .filters,
+  footer,
+  .brand {
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  header,
+  nav,
+  .row,
+  .setting,
+  .filters {
     flex-wrap: wrap;
   }
   header {
-    padding: 18px 6%;
-    border-bottom: 1px solid #dfe5df;
-    background: white;
+    padding: 15px max(5%, (100% - 1260px)/2);
+    border-bottom: 1px solid var(--rule);
   }
-  header strong {
+  .brand {
     margin-right: auto;
-    letter-spacing: -0.7px;
-    font-size: 19px;
+    letter-spacing: -0.05em;
+    font-size: 22px;
+    gap: 15px;
   }
-  span {
-    color: #197668;
-    margin-right: 6px;
+  .brand span,
+  .brand span:before,
+  .brand span:after {
+    width: 9px;
+    height: 26px;
+    border-radius: 20px;
+    background: #ca3a20;
+  }
+  .brand span {
+    margin: 0 10px 0 15px;
+    position: relative;
+    transform: skew(-19deg);
+  }
+  .brand span:before,
+  .brand span:after {
+    position: absolute;
+    content: "";
+    height: 16px;
+    left: -11px;
+    top: 5px;
+  }
+  .brand span:after {
+    left: 11px;
+    height: 21px;
+    top: 2px;
+  }
+  header.operator {
+    background: #281e19;
+    color: #fff4db;
+  }
+  header.operator span,
+  header.operator span:before,
+  header.operator span:after {
+    background: #ff8259;
   }
   main {
-    width: min(90%, 1020px);
-    margin: 4vh auto;
+    width: min(90%, 1120px);
+    margin: 24px auto;
     overflow-wrap: anywhere;
   }
-  h1,
-  h2 {
-    line-height: 1.12;
-    letter-spacing: -0.04em;
+  main:has(.hero) {
+    width: min(92%, 1320px);
   }
-  h1 {
-    font-size: clamp(34px, 5vw, 62px);
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0 0 14px;
+  }
+  h1,
+  h2,
+  .message strong,
+  .money,
+  dialog strong {
+    font: normal clamp(40px, 5vw, 76px)/1.04 var(--serif);
+    letter-spacing: -0.045em;
+  }
+  h2 {
+    font-size: clamp(26px, 2.4vw, 36px);
+    line-height: 1.13;
+  }
+  h3 {
+    margin-top: 20px;
+    font-size: 18px;
   }
   p,
   footer {
-    color: #47615b;
+    color: var(--muted);
+  }
+  small {
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.055em;
+    color: var(--red);
+  }
+  .mast {
+    justify-content: space-between;
+    margin: 20px 0 24px;
+    min-height: 110px;
+  }
+  .mast small,
+  .compact small,
+  .message small,
+  .letter small {
+    display: block;
+    text-transform: uppercase;
+  }
+  .mast h1 {
+    margin: 6px 0 0;
+  }
+  .operator .mast {
+    min-height: 0;
+    margin: 20px 0;
+  }
+  .operator .mast :global(svg) {
+    max-height: 85px;
   }
   article,
-  .message {
-    background: white;
-    border: 1px solid #dce5dc;
-    border-radius: 22px;
-    padding: clamp(18px, 3vw, 34px);
+  .message,
+  .tasklist {
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    padding: clamp(18px, 2.4vw, 32px);
     margin: 18px 0;
-  }
-  fieldset {
-    border: 0;
-    margin: 0;
-    padding: 0;
     min-width: 0;
+    border-radius: 5px;
   }
-  .prices {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-    gap: 12px;
-  }
-  pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: #edf5f2;
-    padding: 12px;
-    border-radius: 10px;
-  }
-  .setting {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    border-top: 1px solid #dce5dc;
-    padding: 16px 0;
-  }
-  .setting p {
-    margin: 2px 0 0;
-  }
-  article {
-    overflow-wrap: anywhere;
-    min-width: 0;
-  }
-  .message {
-    color: inherit;
-    text-align: left;
-    width: 100%;
+  article > :last-child,
+  .setting p,
+  footer p {
     margin-bottom: 0;
+  }
+  article.compact {
+    justify-content: space-between;
+    background: none;
+    padding: 15px 0;
+    border: none;
+    border-bottom: 1px solid var(--rule);
+    margin: 0;
+  }
+  .compact h2 {
+    margin: 0;
+    font: 600 16px system-ui;
+    letter-spacing: 0.01em;
   }
   button,
   input,
   select {
     font: inherit;
-    border: 1px solid #b4c6bf;
-    border-radius: 12px;
-    padding: 11px 15px;
     max-width: 100%;
-    background: white;
+    min-width: 0;
     color: inherit;
   }
-  button {
-    background: #115c50;
-    color: white;
-    font-weight: 600;
-    cursor: pointer;
-    border: none;
+  input,
+  select {
+    border: 1px solid #b2a292;
+    border-radius: 6px;
+    background: #fffef9;
+    padding: 10px 12px;
+    color: #271b15;
   }
-  button:hover {
-    box-shadow: 0 0 0 2px #64998c;
-  }
-  button:disabled {
-    opacity: 0.6;
-  }
-  :global(:focus-visible) {
-    outline: 3px solid #b65b14;
-    outline-offset: 3px;
-  }
-  .light {
-    background: #e2eee8;
-    color: #135145;
-  }
-  .danger {
-    background: #993e32;
-    margin-top: 12px;
+  input[type="checkbox"] {
+    accent-color: var(--red);
+    width: 19px;
+    height: 19px;
+    vertical-align: middle;
+    margin: 0 9px 2px 0;
   }
   label {
     display: block;
+    font-weight: 550;
     margin: 16px 0;
   }
   label input:not([type="checkbox"]),
   label select {
     display: block;
     width: 100%;
+    font-weight: 400;
     margin-top: 5px;
   }
-  .hero,
-  .grid {
+  button {
+    border: 1px solid transparent;
+    cursor: pointer;
+    background: var(--red);
+    color: white;
+    padding: 10px 19px;
+    font-size: 15px;
+    min-height: 44px;
+    font-weight: 600;
+    border-radius: 32px;
+    overflow-wrap: anywhere;
+  }
+  button:hover:enabled {
+    box-shadow: 0 0 0 2px #c04a3080;
+  }
+  button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  button.light,
+  .filters button,
+  .primary button,
+  .desk nav button {
+    color: #39291f;
+    background: #f0e7d8;
+  }
+  button.danger {
+    color: #a12716;
+    background: #fff6ee;
+    border-color: #c77162;
+    margin-top: 12px;
+  }
+  button + button {
+    margin: 6px 0 0 6px;
+  }
+  nav button + button,
+  .row button + button,
+  .setting button + button,
+  .filters button + button {
+    margin: 0;
+  }
+  .primary {
+    border-bottom: 1px solid var(--rule);
+    padding: 0 0 16px;
+    gap: 6px;
+  }
+  .primary button,
+  .desk nav button,
+  .filters button {
+    background: none;
+  }
+  .primary .reload {
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .primary span {
+    font-size: 19px;
+  }
+  .primary [aria-pressed="true"],
+  .filters [aria-pressed="true"] {
+    color: white;
+    background: #31231c;
+  }
+  .row {
+    margin: 0 0 24px;
+    gap: 8px;
+  }
+  .row input {
+    flex: 1;
+  }
+  .message {
+    position: relative;
+    display: block;
+    width: 100%;
+    text-align: left;
+    color: inherit;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--rule);
+    border-radius: 0;
+    padding: 24px 60px 24px 24px;
+  }
+  .message strong {
+    font-size: clamp(21px, 2.15vw, 30px);
+    display: block;
+    letter-spacing: -0.02em;
+    line-height: 1.23;
+    margin-top: 9px;
+  }
+  .message span {
+    position: absolute;
+    right: 24px;
+    top: 22px;
+    color: var(--red);
+    font-size: 24px;
+  }
+  .message:hover:enabled {
+    box-shadow: inset 4px 0 var(--red);
+    background: #fffaf0;
+  }
+  .message:focus-visible {
+    z-index: 1;
+  }
+  .letter {
+    max-width: 840px;
+    margin: 26px auto;
+    border-top: 4px solid var(--red);
+  }
+  .letter h1 {
+    margin: 26px 0 14px;
+  }
+  .letter > p {
+    font: normal clamp(23px, 2.6vw, 34px)/1.34 var(--serif);
+    color: inherit;
+    margin: 26px 0;
+    white-space: pre-wrap;
+  }
+  details {
+    border-block: 1px solid var(--rule);
+    margin-bottom: 16px;
+  }
+  summary {
+    cursor: pointer;
+    padding: 15px 0;
+    font-weight: 600;
+  }
+  .setting {
+    justify-content: space-between;
+    border-top: 1px solid var(--rule);
+    padding: 16px 0;
+  }
+  .setting > * {
+    min-width: 0;
+  }
+  .setting span {
+    color: var(--red);
+  }
+  .tasklist .setting:first-child {
+    border: 0;
+    padding-top: 0;
+  }
+  .tasklist .setting:last-child {
+    padding-bottom: 0;
+  }
+  .tasklist .setting > div {
+    flex: 1 1 340px;
+  }
+  .tasklist strong {
+    font: normal clamp(22px, 2.1vw, 30px)/1.2 var(--serif);
+  }
+  .tasklist p {
+    margin-top: 9px;
+    font-size: 14px;
+  }
+  [data-task="draft"] p {
+    color: var(--red);
+  }
+  [data-task="cancelled"] {
+    color: var(--muted);
+  }
+  .filters {
+    border-bottom: 1px solid var(--rule);
+    gap: 3px;
+    padding-bottom: 12px;
+  }
+  .filters button {
+    padding: 8px 14px;
+  }
+  .preferences {
     display: grid;
-    align-items: center;
-    gap: 3vw;
-    grid-template-columns: 1.35fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
   }
-
-  :global(body:has(.hero)),
-  header:has(+ main .hero) {
-    background: #faf5e9;
-    color: #271b15;
+  .preferences article {
+    margin: 0;
   }
-  header:has(+ main .hero) span {
-    color: #b63019;
+  .preferences article:has(input[maxlength="40"]) {
+    grid-row: 1 / span 3;
   }
-  main:has(.hero) {
-    width: min(92%, 1320px);
+  .disconnect {
+    background: none;
+    border-left: 3px solid var(--red);
+  }
+  .grid,
+  .hero {
+    display: grid;
+    gap: 24px;
+    grid-template-columns: 1.7fr minmax(290px, 1fr);
   }
   .hero {
+    align-items: center;
     margin: 6vh 0;
-    color: #271b15;
     grid-template-columns: 1.7fr minmax(325px, 1fr);
+    gap: 3vw;
   }
-  .hero article {
-    border-color: #e6d9c4;
-    border-radius: 4px;
-    background: #fffcf5;
-  }
-  .hero h2 {
-    margin-top: 0;
-    font:
-      normal clamp(26px, 2.4vw, 36px)/1.1 Georgia,
-      serif;
-  }
-  .hero p,
-  main:has(.hero) footer {
-    color: #544439;
+  .hero button {
+    width: 100%;
+    margin-left: 0;
   }
   .hero section p {
     margin: 14px 0 0;
     max-width: 65ch;
     font-size: 17px;
   }
-  .hero button {
-    width: 100%;
-    background: #b7311b;
-    border-radius: 30px;
+  .grid article {
+    margin: 0;
+    background: #30251f;
+    color: #fff3df;
+    border: none;
+    padding: 21px 24px;
   }
-  .hero button.light {
-    background: #f1e7d8;
-    color: #321b11;
+  .grid p {
+    color: #f3dec7;
+    font-size: 14px;
+    margin: 0;
   }
-  small {
-    color: #196652;
-    font-weight: 650;
-    letter-spacing: 0.04em;
+  .grid h2 {
+    font: 600 13px system-ui;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #ffb284;
+  }
+  .metrics,
+  .prices {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  }
+  .metrics {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .metrics strong,
+  .money {
+    display: block;
+    font: normal 34px var(--serif);
+    color: #fff3df;
+    font-variant-numeric: tabular-nums;
+  }
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(180px, 23%) minmax(0, 1fr);
+    gap: 24px;
+    margin-top: 24px;
+  }
+  .desk nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    position: sticky;
+    top: 16px;
+    align-self: start;
+  }
+  .desk nav button {
+    text-align: left;
+    border-radius: 4px;
+  }
+  .desk nav [aria-pressed="true"] {
+    background: var(--red);
+    color: white;
+  }
+  .tools > article:first-child {
+    margin-top: 0;
+  }
+  .tools,
+  .prices > *,
+  .hero > *,
+  .grid > *,
+  fieldset {
+    min-width: 0;
+  }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: #f1e9da;
+    padding: 12px;
   }
   footer {
-    margin-top: 48px;
-    padding-top: 22px;
-    border-top: 1px solid #d6dfd9;
-    font-size: 14px;
+    justify-content: space-between;
+    margin-top: 44px;
+    padding: 20px 0;
+    border-top: 1px solid var(--rule);
+    font-size: 13px;
+  }
+  footer p {
+    max-width: 810px;
+  }
+  .ticket {
+    background: none;
+    color: var(--red);
+    font: italic 18px var(--serif);
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 6px;
+  }
+  dialog {
+    max-width: min(420px, 90%);
+    border: none;
+    background: #ffda8b;
+    color: #271b15;
+    padding: 30px;
+  }
+  dialog strong {
+    display: block;
+    color: #a12512;
+    font-size: 80px;
+    border-bottom: 2px dashed;
+    margin-bottom: 16px;
+  }
+  dialog p {
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: #20140dbb;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button {
+      transition:
+        background 0.2s,
+        box-shadow 0.2s;
+    }
+    .letter,
+    .tools,
+    .tasklist {
+      animation: appear 0.24s ease-out;
+    }
+    @keyframes appear {
+      from {
+        transform: translateY(4px);
+        opacity: 0.6;
+      }
+    }
+  }
+  @media (max-width: 900px) {
+    .metrics {
+      grid-template-columns: 1fr 1fr;
+    }
+    .grid {
+      gap: 12px;
+    }
+    .desk {
+      gap: 14px;
+    }
+    .preferences {
+      display: block;
+    }
+    .preferences article {
+      margin: 16px 0;
+    }
   }
   @media (max-width: 720px) {
-    .hero,
-    .grid {
-      display: block;
-      margin: 26px 0;
-    }
-
     header {
-      gap: 4px;
-      padding: 12px 4%;
+      gap: 6px;
+      padding: 10px 4%;
     }
-    header select {
-      padding: 10px 5px;
+    .brand {
+      font-size: 17px;
+      gap: 8px;
+    }
+    .brand span {
+      margin-left: 10px;
+    }
+    header select,
+    header button {
+      padding: 8px 6px;
+      font-size: 13px;
+    }
+    header button {
+      padding-inline: 10px;
     }
     main {
-      margin-top: 14px;
+      width: 92%;
+      margin-top: 16px;
+    }
+    .hero,
+    .grid,
+    .desk {
+      display: block;
+      margin: 16px 0;
+    }
+    .grid article {
+      padding: 16px;
+      margin: 8px 0;
+    }
+    .grid article:last-child {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .grid article:last-child h2 {
+      margin: 0;
+    }
+    .metrics strong,
+    .money {
+      font-size: 25px;
+    }
+    .desk nav {
+      position: static;
+      flex-direction: row;
+      margin-bottom: 15px;
+    }
+    .desk nav button,
+    .primary button,
+    .filters button {
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    .desk nav button {
+      border: 1px solid var(--rule);
+      flex-grow: 1;
+      text-align: center;
+    }
+    .mast {
+      min-height: 0;
+      margin: 18px 0;
+      gap: 5px;
+    }
+    .mast small,
+    .compact small,
+    .message small {
+      font-size: 11px;
+    }
+    .mast h1 {
+      font-size: clamp(30px, 8.5vw, 44px);
+    }
+    .mast :global(svg) {
+      max-width: 25%;
+    }
+    .primary {
+      gap: 2px;
+      padding-bottom: 10px;
+    }
+    .primary .reload {
+      margin-left: 0;
+    }
+    .compact h2 {
+      font-size: 14px;
+    }
+    .row input {
+      flex: 1 1 55%;
+      width: 0;
+    }
+    .row button {
+      padding-inline: 14px;
+    }
+    .message {
+      padding: 19px 34px 19px 14px;
+    }
+    .message span {
+      right: 12px;
+      top: 16px;
+      font-size: 18px;
+    }
+    footer {
+      display: block;
+      margin-top: 28px;
+    }
+    .ticket {
+      margin-top: 10px;
     }
   }
 </style>

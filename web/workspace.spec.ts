@@ -1,0 +1,148 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const time = "2026-03-20T09:00:00Z";
+const base = "http://127.0.0.1:4173";
+async function fixture(page: Page, admin: boolean) {
+  const writes: unknown[] = [];
+  const tasks = ["draft", "cancelled"].map((state, i) => ({
+    id: "t" + i,
+    created: time,
+    state,
+    version: 4,
+    title: i ? "Уточнить время доставки" : "Перенести визит мастера на пятницу",
+  }));
+  const call = {
+    id: "c",
+    started: time,
+    summary: "Серджо просит подтвердить визит во вторник.",
+    outcome: "complete",
+  };
+  const data: Record<string, unknown> = {
+    me: { admin, workspace: !admin, pending: false },
+    costs: null,
+    "oauth/request": null,
+    mcp: { active: false },
+    tasks,
+    line: { did: "+3906000001", state: "active" },
+    assistant: {
+      name: "Lea",
+      voice: "marin",
+      enabled: true,
+      days: 10,
+      greeting: "Buongiorno",
+      language: "it",
+      summary: "ru",
+    },
+    calls: [
+      call,
+      {
+        ...call,
+        id: "d",
+        summary: "Курьер оставил посылку у соседей.",
+        outcome: "partial",
+      },
+    ],
+    "calls/c": { ...call, transcript: ["Martedì alle nove?"] },
+    "admin/members": [
+      { email: "demo@example.invalid", disabled: false, version: 1 },
+    ],
+    "admin/health": { active: 0, blocked: 0, failures: 1, uncertain: 0 },
+    "admin/usage": { spent: 650000, held: 1000 },
+    "admin/mail": {
+      provider: "proton",
+      slot: "A",
+      version: 1,
+      sender: "service@example.invalid",
+      accepted: 0,
+      unknown: 0,
+      blocked: 0,
+      rejected: 0,
+    },
+    "admin/lines": [
+      { did: "+3906000001", id: "l", ingress: "demo1", state: "active" },
+    ],
+    "admin/integrations": [{ provider: "OpenAI", mode: "synthetic" }],
+    "admin/audit": [{ created: time, action: "preview" }],
+    "admin/sip": [],
+    "admin/invitations": [],
+    "admin/charges": [],
+    "admin/config": [],
+    "admin/vault": [],
+  };
+  await page.route("**/api/v1/**", async (r) => {
+    const req = r.request(),
+      path = new URL(req.url()).pathname.slice(8);
+    if (req.method() !== "GET") {
+      writes.push([req.method(), path, req.postDataJSON()]);
+      if (path === "tasks/t0/cancel") tasks[0].state = "cancelled";
+      return r.fulfill({ json: {} });
+    }
+    if (admin && ["calls", "tasks", "assistant"].includes(path))
+      writes.push(path);
+    return r.fulfill({
+      body: JSON.stringify(data[path] ?? null),
+      contentType: "application/json",
+    });
+  });
+  await page.goto(base);
+  return writes;
+}
+async function fits(page: Page) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width);
+}
+for (const width of [360, 1280]) {
+  test("personal workspace " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const writes = await fixture(page, false);
+    await page.locator(".message").first().click();
+    await page.locator("details summary").click();
+    await expect(page.getByText("Martedì alle nove?")).toBeVisible();
+    await fits(page);
+    await page.getByRole("button", { name: "Поручения", exact: true }).click();
+    await expect(page.locator("[data-task]")).toHaveCount(2);
+    await expect(page.locator("[data-task=cancelled] button")).toHaveCount(0);
+    for (const locale of ["it", "en", "ru"]) {
+      await page.locator("header select").selectOption(locale);
+      await fits(page);
+      await expect(page.locator("[data-panel]")).toHaveCount(0);
+    }
+    await page.locator('[data-filter="draft"]').click();
+    await expect(page.locator("[data-task]")).toHaveCount(1);
+    page.once("dialog", (d) => d.dismiss());
+    await page.locator("[data-task] button").click();
+    expect(writes).toEqual([]);
+    page.once("dialog", (d) => d.accept());
+    await page.locator("[data-task] button").click();
+    await expect(page.locator("[data-task]")).toHaveCount(0);
+    expect(writes).toEqual([["POST", "tasks/t0/cancel", { version: 4 }]]);
+    await page.getByRole("button", { name: "Настройки", exact: true }).click();
+    await expect(page.locator("[data-mcp=consent]")).toBeVisible();
+    await fits(page);
+  });
+  test("operator workspace " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const writes = await fixture(page, true);
+    await expect(page.locator("[data-panel]")).toHaveCount(7);
+    for (const locale of ["ru", "it", "en"]) {
+      await page.locator("header select").selectOption(locale);
+      for (const panel of [
+        "access",
+        "numbers",
+        "integrations",
+        "asterisk",
+        "mail",
+        "charges",
+        "audit",
+      ]) {
+        const button = page.locator('[data-panel="' + panel + '"]');
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        await fits(page);
+        await expect(page.locator(".message,[data-task],video")).toHaveCount(0);
+      }
+    }
+    expect(writes).toEqual([]);
+  });
+}
