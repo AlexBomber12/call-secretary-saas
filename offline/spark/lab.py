@@ -4,9 +4,11 @@ import io
 import json
 import re
 import sys
+import time
 import wave
 from pathlib import Path
 
+from asr import elapsed, metrics
 from assets import VOICES, verify
 
 LINES = {
@@ -59,12 +61,19 @@ def telephone(pcm, rate):
     return out.getvalue()
 
 
-def render(lang, text):
+def load_voice(lang):
     from piper_tts import PiperVoice
 
     root = Path("/voices")
     verify(root, lang)
-    voice = PiperVoice.load(root / f"{lang}.onnx", use_cuda=False)
+    return PiperVoice.load(root / f"{lang}.onnx", use_cuda=False)
+
+
+def render(lang, text):
+    return synthesize(load_voice(lang), text)
+
+
+def synthesize(voice, text):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         voice.synthesize_wav(text, w)
@@ -77,7 +86,39 @@ def render(lang, text):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["smoke"]:
+        if sys.argv[1:] == ["bench"]:
+            print(time.time_ns(), flush=True)
+            from piper_tts import PiperVoice
+
+            for lang, text in LINES.items():
+                started = time.perf_counter()
+                verify(Path("/voices"), lang)
+                loading = time.perf_counter()
+                voice = PiperVoice.load(
+                    Path("/voices") / f"{lang}.onnx", use_cuda=False
+                )
+                load_ms = elapsed(loading)
+                samples = []
+                for _ in range(6):
+                    start = time.perf_counter()
+                    data = synthesize(voice, text)
+                    ms = elapsed(start)
+                    with wave.open(io.BytesIO(data), "rb") as wav:
+                        samples.append((ms, wav.getnframes() / 8000))
+                del voice
+                print(
+                    json.dumps(
+                        dict(
+                            engine="piper",
+                            lang=lang,
+                            setup_ms=round(1000 * (loading - started), 2),
+                            load_ms=round(load_ms, 2),
+                            **metrics(samples),
+                        )
+                    ),
+                    flush=True,
+                )
+        elif sys.argv[1:] == ["smoke"]:
             for lang, text in LINES.items():
                 audio = render(lang, text)
                 print(lang, len(audio), flush=True)

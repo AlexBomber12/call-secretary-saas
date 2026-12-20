@@ -26,6 +26,21 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
 
+## Spark benchmarks
+
+Run as a regular user with sudo access to the local Docker Engine. Use a fresh private checkout and a quiet period. The script calls sudo for local Docker only. Python 3.11+ on Linux arm64, Bash, flock, Compose v2.35+ or v5, NVIDIA container runtime and nvidia-smi are required. No host Python packages are installed. Run from offline/spark.
+
+```bash
+bash spark.sh prepare
+bash spark.sh bench-tts
+bash spark.sh prepare-asr
+bash spark.sh bench-asr
+```
+
+Preparation uses public registries, PyPI and Hugging Face. The wheel selector checks pinned digests for Python 3.12 in the image. ASR uses its own large-v3 weights and a digest-only pull. The existing Speakr services, tags, network and volumes are outside this project. After preparation only the bench commands are needed. No carrier, LLM or network service is involved. Both jobs exit after one batch. The script serializes benchmarks in this checkout and defers them below 32 GiB available memory. Three GPU readings at most 10% are required before ASR. These are local scheduling heuristics. They do not detect queued work or ensure exclusive access. Defer the run when other work is expected.
+
+The TTS worker loads six voices sequentially. The ASR worker receives one new English synthetic 8 kHz WAV from a separate TTS job and reuses it six times. launch_ms measures Compose invocation through process startup, using the local wall clock. total_ms includes worker setup, all samples and teardown, excluding the separate TTS job for ASR. setup_ms covers asset verification and, for ASR, WAV decoding and library import. load_ms measures model construction. first_ms measures the first complete result. warm_median_ms and warm_max_ms summarize the next five results in the same process, including telephone conversion for TTS or full segment consumption and fact checking for ASR. warm_audio_s is median audio duration. warm_median_rtf is the median processing time divided by the corresponding audio duration. Values below one mean faster than playback. facts_correct must be six or the ASR job fails even if timings are available. These short repeated samples are not a latency percentile, streaming measurement or caller-quality gate. Save only aggregate stdout.
+
 ## Connected preparation on an authorized lab host
 
 Use a fresh private checkout and local Docker Engine with BuildKit, Compose v2.35+ or v5 and Python 3.12. Use a standard local Docker context with no proxy credentials, overrides, host mounts or symlinks. No keys are needed. Do not copy caches from other applications. The public download step is separate from testing. Use a private parent directory and allow the unprivileged container to read the public files in the mounted directories.

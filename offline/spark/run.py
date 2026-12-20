@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -139,6 +140,30 @@ def check_smoke(report):
         raise ValueError("incomplete voice inventory")
 
 
+def benchmark(service, data=b""):
+    launch = time.time_ns()
+    start = time.monotonic()
+    try:
+        report = invoke(service, "bench", data=data)
+    except subprocess.CalledProcessError as exc:
+        report = exc.stdout
+        if not report:
+            raise
+        failed = True
+    else:
+        failed = False
+    total = round((time.monotonic() - start) * 1000)
+    stamp, *rows = report.splitlines()
+    print(f"{service} launch_ms={round((int(stamp) - launch) / 1e6)} total_ms={total}")
+    pending = set(LINES) if service == "tts" else {"en"}
+    for row in rows:
+        result = json.loads(row)
+        pending.remove(result["lang"])
+        print(json.dumps(result, sort_keys=True), flush=True)
+    if pending or failed:
+        raise SystemExit("incomplete or rejected benchmark")
+
+
 def run(mode):
     if os.getenv("DOCKER_CONTEXT") or not os.getenv(
         "DOCKER_HOST", "unix:///var/run/docker.sock"
@@ -153,12 +178,15 @@ def run(mode):
     validate(config())
     if mode == "check":
         return
+    if mode == "bench-tts":
+        benchmark("tts")
+        return
     if mode == "smoke":
         check_smoke(invoke("tts", "smoke"))
         return
     if mode == "speak":
         data = sys.stdin.buffer.read(2049)
-    elif mode == "roundtrip":
+    elif mode in ("roundtrip", "bench-asr"):
         data = json.dumps({"lang": "en", "text": LINES["en"]}).encode()
     else:
         raise ValueError("unknown mode")
@@ -166,7 +194,9 @@ def run(mode):
     with wave.open(io.BytesIO(pcm), "rb") as w:
         if w.getparams()[:3] != (1, 2, 8000) or not 800 <= w.getnframes() <= 128000:
             raise ValueError("unexpected audio")
-    if mode == "speak":
+    if mode == "bench-asr":
+        benchmark("asr", pcm)
+    elif mode == "speak":
         if sys.stdout.isatty():
             raise ValueError("pipe binary output to the lab")
         sys.stdout.buffer.write(pcm)
@@ -177,6 +207,9 @@ def run(mode):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--sudo-docker"]:
+        COMPOSE[:1] = ["sudo", "-n", "docker", "--host", "unix:///var/run/docker.sock"]
+        sys.argv.pop(1)
     if len(sys.argv) != 2:
-        sys.exit("select check, smoke, speak or roundtrip")
+        sys.exit("select check, smoke, speak, roundtrip, bench-tts or bench-asr")
     run(sys.argv[1])

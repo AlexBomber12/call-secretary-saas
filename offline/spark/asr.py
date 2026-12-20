@@ -2,8 +2,11 @@
 
 import hashlib
 import io
+import json
 import re
+import statistics
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -45,7 +48,36 @@ def decode(data):
     ).astype(np.float32)
 
 
-def probe(data):
+def metrics(samples):
+    if len(samples) != 6 or any(ms <= 0 or duration <= 0 for ms, duration in samples):
+        raise ValueError("invalid measurements")
+    warm = samples[1:]
+    return {
+        "first_ms": round(samples[0][0], 2),
+        "warm_n": len(warm),
+        "warm_audio_s": round(statistics.median(d for _, d in warm), 3),
+        "warm_median_ms": round(statistics.median(ms for ms, _ in warm), 2),
+        "warm_max_ms": round(max(ms for ms, _ in warm), 2),
+        "warm_median_rtf": round(statistics.median(ms / 1000 / d for ms, d in warm), 4),
+    }
+
+
+def elapsed(start):
+    return (time.perf_counter() - start) * 1000
+
+
+def recognize(model, audio):
+    segments, _ = model.transcribe(audio, language="en", temperature=0, beam_size=3)
+    text = " ".join(s.text.strip() for s in segments)
+    try:
+        check(text)
+    except ValueError:
+        return False
+    return True
+
+
+def probe(data, bench=False):
+    started = time.perf_counter()
     from faster_whisper import WhisperModel
 
     audio = decode(data)
@@ -62,16 +94,43 @@ def probe(data):
                 h.update(chunk)
         if h.hexdigest() != digest:
             raise ValueError("corrupt weights")
+    loading = time.perf_counter()
     model = WhisperModel(
         str(root), device="cuda", compute_type="float16", local_files_only=True
     )
-    segments, _ = model.transcribe(audio, language="en", temperature=0, beam_size=3)
-    check(" ".join(s.text.strip() for s in segments))
+    load_ms = elapsed(loading)
+    if bench:
+        samples = []
+        correct = 0
+        for _ in range(6):
+            start = time.perf_counter()
+            correct += recognize(model, audio)
+            samples.append((elapsed(start), len(audio) / 16000))
+        print(
+            json.dumps(
+                dict(
+                    engine="large-v3",
+                    lang="en",
+                    setup_ms=round(1000 * (loading - started), 2),
+                    load_ms=round(load_ms, 2),
+                    facts_correct=correct,
+                    **metrics(samples),
+                )
+            ),
+            flush=True,
+        )
+        if correct != 6:
+            raise ValueError("unexpected transcript")
+        return
+    if not recognize(model, audio):
+        raise ValueError("unexpected transcript")
     print("verified synthetic courier facts")
 
 
 if __name__ == "__main__":
     try:
-        probe(sys.stdin.buffer.read(256045))
+        if sys.argv[1:] == ["bench"]:
+            print(time.time_ns(), flush=True)
+        probe(sys.stdin.buffer.read(256045), sys.argv[1:] == ["bench"])
     except Exception as exc:  # noqa: BLE001 - never echo text or audio errors
         sys.exit("recognition failed: " + type(exc).__name__)

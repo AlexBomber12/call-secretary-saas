@@ -40,6 +40,28 @@ class VoiceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run.check_smoke(bad)
 
+    def test_warm_sample_excludes_first_and_measures_each_duration(self):
+        metrics = asr.metrics([(9000, 1), (20, 2), (50, 1), (40, 4), (30, 1), (10, 1)])
+        self.assertEqual(metrics["first_ms"], 9000)
+        self.assertEqual(metrics["warm_median_ms"], 30)
+        self.assertEqual(metrics["warm_max_ms"], 50)
+        self.assertEqual(metrics["warm_median_rtf"], 0.01)
+        for bad in ([(2, 1)] * 5, [(2, 0)] * 6, [(-1, 1)] * 6):
+            with self.assertRaises(ValueError):
+                asr.metrics(bad)
+
+    def test_asr_consumes_lazy_segments(self):
+        from unittest.mock import Mock
+
+        model = Mock()
+        model.transcribe.return_value = (
+            iter([Mock(text="I can wait five minutes."), Mock(text="My van is blue.")]),
+            None,
+        )
+        self.assertTrue(asr.recognize(model, None))
+        model.transcribe.return_value = (iter([Mock(text="Blue.")]), None)
+        self.assertFalse(asr.recognize(model, None))
+
     def test_inventory(self):
         self.assertEqual(set(lab.VOICES), {"it", "en", "ru", "es", "fr", "de"})
 
