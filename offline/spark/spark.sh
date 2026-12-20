@@ -42,13 +42,7 @@ case "$1" in
         flock -n 9 || { echo 'Lab busy.' >&2; exit 1; }
         if [[ $1 != bench-tts ]]; then
             [[ $1 == calibrate || -f .run/large-v3/model.bin ]] || { echo 'Run prepare-asr first.' >&2; exit 1; }
-            for sample in 1 2 3; do
-                busy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)
-                [[ $busy =~ ^[0-9]+$ && $busy -le 10 ]] || {
-                    echo 'GPU busy or utilization unavailable. Defer the probe.' >&2; exit 1;
-                }
-                sleep 1
-            done
+            python3 gpu_idle.py
         fi
         awk '/^MemAvailable:/ {ok=$2>=33554432} END {exit !ok}' /proc/meminfo ||
             { echo 'Less than 32 GiB available. Defer the probe.' >&2; exit 1; }
