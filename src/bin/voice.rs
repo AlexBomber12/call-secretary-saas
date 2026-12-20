@@ -350,18 +350,28 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
 async fn finish(p: &PgPool, c: &Call, outcome: &str) -> Result<()> {
     let mut t = p.begin().await?;
     scope(&mut t, c.w).await?;
-    ensure!(sqlx::query("update slots set state='closed' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp()").bind(c.id).bind(c.f).execute(&mut *t).await?.rows_affected()==1);
-    sqlx::query("update calls set ended=now(),outcome=$2 where id=$1 and ended is null")
-        .bind(c.id)
-        .bind(outcome)
-        .execute(&mut *t)
-        .await?;
-    sqlx::query("insert into usage_events select id,rate,hold from slots where id=$1 on conflict do nothing").bind(c.id).execute(&mut *t).await?;
-    sqlx::query("insert into jobs(ws,id) values($1,$2)")
-        .bind(c.w)
-        .bind(c.id)
-        .execute(&mut *t)
-        .await?;
+    // One database round trip after scoping. No job or usage can escape a
+    // lost fence, and a missing live call rolls back the slot update.
+    let queued = sqlx::query(
+        "with released as (
+            update slots set state='closed'
+            where id=$1 and fence=$2 and ws=$3 and state='active' and lease>clock_timestamp()
+            returning ws,id,rate,hold
+         ), ended as (
+            update calls c set ended=now(),outcome=$4 from released r
+            where c.ws=r.ws and c.id=r.id and c.ended is null returning c.ws,c.id
+         ), charged as (
+            insert into usage_events select id,rate,hold from released on conflict do nothing
+         )
+         insert into jobs(ws,id) select ws,id from ended",
+    )
+    .bind(c.id)
+    .bind(c.f)
+    .bind(c.w)
+    .bind(outcome)
+    .execute(&mut *t)
+    .await?;
+    ensure!(queued.rows_affected() == 1);
     t.commit().await?;
     Ok(())
 }
