@@ -667,6 +667,22 @@ async fn route(
                 privacy::record("delete", uuid(id)?).await?;
             }
             ("POST", ["telegram", "link"]) => {
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))")
+                    .bind(w)
+                    .execute(&mut *tx)
+                    .await?;
+                exec!(
+                    "delete from link_index where ws=$1 and expires<=clock_timestamp()",
+                    w
+                );
+                exec!(
+                    "update bindings set revoked=clock_timestamp(),link=null where revoked is null and not confirmed and expires<=clock_timestamp()"
+                );
+                if val!("select to_jsonb(exists(select from bindings where revoked is null))")
+                    == true
+                {
+                    bail!("409")
+                }
                 let t = token();
                 exec!(
                     "insert into link_index values($1,$2,now()+interval '5 minutes')",
