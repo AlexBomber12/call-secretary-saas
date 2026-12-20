@@ -115,6 +115,10 @@ print("PASS O03 deletion removed task feedback and issued a metadata update")
 
 from chat_results import run
 run(a,b,tool,rpc,post,wait,peer,BASE)
+tokens[a]=post(a,"mcp",consent=True).json()["token"]
+reset=a.get(BASE+"mcp/delegation").json()
+assert not reset["enabled"] and reset["used_calls"]==1 and reset["used_micro_eur"]==341
+print("PASS Q05 replacing a grant resets permission and retains same-day usage")
 
 if os.getenv("VM_ONLY") == "ramfs":
     import subprocess
@@ -135,6 +139,8 @@ if os.getenv("VM_ONLY") == "ramfs":
         return draft["id"]
 
     from pathlib import Path
+    from chat_results import revoke_before_dial
+    revoke_before_dial(a,tool,rpc,post,wait,BASE,sql)
     sql("insert into slots(id,ws,hold,rate,state) select gen_random_uuid(),ws,200000,'fixture','closed' from accounts where email='u1@example.invalid'")
     count = sql("select count(*) from slots")
     denied = post(a,"tasks",title="Budget denied",destination="+15145550123",idempotency_key=str(uuid.uuid4())).json()

@@ -1,4 +1,4 @@
-//! Owner confirmation commits before the one-shot gateway request.
+//! Owner confirmation or delegated authorization commits before the one-shot gateway request.
 //! Recovery observes durable evidence only. It never dials.
 use super::*;
 use tokio::time::{Duration, sleep, timeout};
@@ -12,7 +12,7 @@ pub fn valid(number: &str) -> bool {
         })
 }
 
-pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V) -> Result<V> {
+pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i64>) -> Result<V> {
     let version = v["version"]
         .as_i64()
         .filter(|x| *x > 0)
@@ -27,6 +27,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V) -> Result<V> {
         .await?;
     let request = sqlx::query_scalar::<_, V>(
         "update outbound_tasks t set state='calling',version=version+1,
+         delegated_hold=$5,delegated_at=case when $5::bigint is not null then clock_timestamp() end,
          attempt=gen_random_uuid(),assignment=a.id,line_version=a.ver,
          deadline=clock_timestamp()+interval '10 seconds'
          from assignments a join lines l on l.id=a.line and l.ver=a.ver
@@ -44,7 +45,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V) -> Result<V> {
     )
     .bind(w)
     .bind(id)
-    .bind(version).bind(destination)
+    .bind(version).bind(destination).bind(delegated)
     .fetch_optional(&mut **tx)
     .await?;
     request.ok_or(anyhow::anyhow!("409"))
@@ -86,6 +87,12 @@ async fn submit(pool: &PgPool, w: Uuid, request: V) -> Result<()> {
        where t.attempt=$1 and t.state='calling' and t.deadline>clock_timestamp()
        and s.waiting_answer and s.state='active' and s.lease>clock_timestamp()
        and not u.disabled and a.ended is null and l.state='active' and h.settings->>'enabled'='true'
+       and (t.delegated_at is null or (
+            s.hold=t.delegated_hold and t.delegated_at>=date_trunc('day',clock_timestamp(),'UTC')
+            and exists(select from ai_grants g cross join delegation_usage u
+             where g.ws=t.ws and g.generation=t.origin_generation and g.policy_revision=t.policy_revision
+             and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp())
+             and u.used_calls<=g.daily_calls and u.used_micro_eur<=g.daily_micro_eur for share of g nowait)))
        and (t.origin_generation is null or exists(select from ai_subscriptions sub
           where sub.ws=t.ws and sub.task=t.id and sub.generation=t.origin_generation
           and sub.expires>clock_timestamp() for share))

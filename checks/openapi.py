@@ -41,6 +41,8 @@ Confirm forwarded:b
 Consent full:b
 Link token
 Grant active:b subscribed:b expires:n
+Delegation revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
+DelegationEdit revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
 Authorize consent:b
 Task id:u created version:i title state call_id:n result:n destination chat_required:b subscribed:b
 TaskDraft title idempotency_key:u destination?
@@ -86,6 +88,12 @@ schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],desc
 schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
 for kind in ("TaskDraft","SavedTask","Task","ApproveTask"):
     schemas[kind]["properties"]["destination"].update(pattern="^(700|[+][1-9][0-9]{6,14})$",description="Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only.")
+for kind in ("Delegation","DelegationEdit"):
+    props=schemas[kind]["properties"]
+    props["countries"]=dict(type="array",items=dict(type="string",enum=["IT","CH","FR","DE","CA"]),uniqueItems=True)
+    props["daily_calls"].update(minimum=1, maximum=10)
+    props["daily_micro_eur"].update(minimum=1, maximum=200000)
+    schemas[kind]["additionalProperties"]=False
 schemas["ApproveTask"]["additionalProperties"] = False
 schemas["Task"]["properties"]["state"]["enum"] = ["draft","cancelled","calling","completed","partial","unknown","removed"]
 
@@ -123,6 +131,8 @@ post telegram/link Link
 delete telegram/link
 post telegram/confirm Status Consent
 get mcp Grant
+get mcp/delegation Delegation
+post mcp/delegation Delegation DelegationEdit
 post mcp Link Authorize
 delete mcp
 get tasks Task[]
@@ -227,7 +237,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.9.0"),
+            info=dict(title="Family Secretary", version="1.10.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

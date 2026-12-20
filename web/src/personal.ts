@@ -1,6 +1,19 @@
 export const personal = {
   ru: {
     title: "Мой AI · MCP",
+    delegation: "Звонки по поручению AI",
+    delegate:
+      "Разрешаю AI запускать тестовые звонки без подтверждения в кабинете",
+    boundaries:
+      "Только новые вопросы из подписанного чата. Без бронирований, оплаты и автоматического перезвона. При переподключении AI разрешение сбросится.",
+    routes: "Тестовые направления",
+    maxCalls: "Звонков в сутки",
+    maxCost: "Дневной бюджет, €",
+    today: "Сегодня по UTC",
+    enabled: "Включено",
+    disabled: "Выключено",
+    apply: "Сохранить разрешение",
+    stop: "Отключить запуск из чата",
     scope:
       "Мой AI сможет читать все мои сообщения и расшифровки, видеть, создавать, менять и отменять исходящие задачи. Обновления содержат только идентификатор, тип и версию записи. Реальные звонки отключены.",
     consent: "Разрешаю этот доступ на 24 часа",
@@ -36,6 +49,18 @@ export const personal = {
   },
   it: {
     title: "La mia IA · MCP",
+    delegation: "Chiamate su richiesta dell’IA",
+    delegate: "Autorizzo l’IA ad avviare simulazioni senza conferma sul sito",
+    boundaries:
+      "Solo nuove domande dalla chat iscritta. Nessuna prenotazione, pagamento o richiamata automatica. Collegando di nuovo l’IA occorre rinnovare il permesso.",
+    routes: "Destinazioni di prova",
+    maxCalls: "Chiamate al giorno",
+    maxCost: "Budget giornaliero, €",
+    today: "Oggi in UTC",
+    enabled: "Attivo",
+    disabled: "Disattivato",
+    apply: "Salva permesso",
+    stop: "Disattiva chiamate dalla chat",
     scope:
       "La mia IA potrà leggere tutti i miei messaggi e trascrizioni e consultare, creare, modificare e annullare le attività in uscita. Gli eventi contengono solo ID, tipo e versione. Le chiamate reali sono disattivate.",
     consent: "Autorizzo questo accesso per 24 ore",
@@ -71,6 +96,18 @@ export const personal = {
   },
   en: {
     title: "My AI · MCP",
+    delegation: "Calls requested by AI",
+    delegate: "Allow AI to start simulated calls without website confirmation",
+    boundaries:
+      "Only new questions from a subscribed chat. No bookings, payments or automatic redial. Reconnecting AI resets this permission.",
+    routes: "Test destinations",
+    maxCalls: "Calls per day",
+    maxCost: "Daily budget, €",
+    today: "Today in UTC",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    apply: "Save permission",
+    stop: "Disable calls from chat",
     scope:
       "My AI can read all my messages and transcripts and view, create, edit and cancel outbound tasks. Updates contain only a record ID, type and version. Real calls are disabled.",
     consent: "Allow this access for 24 hours",

@@ -131,3 +131,205 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     print(
         "PASS Q02 two PJSIP destinations, same-chat filtered results, stable lost-ACK retry"
     )
+
+    policy = "mcp/delegation"
+
+    def settings():
+        return a.get(base + policy).json()
+
+    def configure(countries, count=2, budget=600):
+        previous = settings()["revision"]
+        body = dict(
+            revision=previous,
+            enabled=bool(countries),
+            countries=countries,
+            daily_calls=count,
+            daily_micro_eur=budget,
+        )
+        assert post(a, policy, **body).ok
+        assert post(a, policy, **body).status_code == 409
+        assert settings()["enabled"] == bool(countries)
+
+    def prepare(number=numbers[1]):
+        ref = str(uuid.uuid4())
+        task = tool(
+            a,
+            "create_task",
+            title="Synthetic hours",
+            destination=number,
+            idempotency_key=ref,
+        )
+        tasks.append(task["id"])
+        keys.append(ref)
+        return dict(
+            id=task["id"],
+            version=1,
+            reference=ref,
+            destination=number,
+            title="Synthetic hours",
+        )
+
+    def start(args):
+        return tool(a, "start_task", **args)
+
+    assert settings()["enabled"] is False
+    old = prepare()
+    assert "result" in subscribe(-1, "b")
+    assert start(old) is None
+    assert (
+        post(
+            b,
+            policy,
+            revision=settings()["revision"],
+            enabled=True,
+            countries=["CA"],
+            daily_calls=1,
+            daily_micro_eur=500,
+        ).status_code
+        == 409
+    )
+    for invalid in [
+        dict(countries=[]),
+        dict(countries=["*"]),
+        dict(daily_calls=0),
+        dict(daily_micro_eur=200001),
+    ]:
+        body = dict(
+            revision=settings()["revision"],
+            enabled=True,
+            countries=["CA"],
+            daily_calls=1,
+            daily_micro_eur=500,
+        )
+        assert post(a, policy, **dict(body, **invalid)).status_code == 422
+    configure(["IT"])
+    outside = prepare()
+    assert "result" in subscribe(-1, "b")
+    assert start(outside) is None
+    configure(["CA"])
+    assert start(old) is None and start(outside) is None
+    premium = prepare("+19005550123")
+    assert "result" in subscribe(-1, "b")
+    assert start(premium) is None
+    job = prepare()
+    assert start(job) is None
+    assert "result" in subscribe(-1, "b")
+    for diff in [
+        dict(reference=keys[0]),
+        dict(destination=numbers[0]),
+        dict(version=2),
+        dict(title="Changed"),
+        dict(override=True),
+    ]:
+        assert start(dict(job, **diff)) is None
+    assert tool(b, "start_task", **job) is None
+    assert tool(a, "get_task", id=job["id"])["state"] == "draft"
+    requests.post(peer + "scenario/number-en").raise_for_status()
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(start, [job, job]))
+    assert [r["state"] for r in results if r] == ["calling"]
+    wait(lambda: len(captured()) == 4)
+    row = captured()[-1]
+    assert row["chat"] == "b" and row["event"]["data"]["id"] == job["id"]
+    result = tool(a, "get_task", id=job["id"])
+    assert result["call_id"] not in calls
+    assert row["event"]["eventId"] not in [
+        r["event"]["eventId"] for r in captured()[:-1]
+    ]
+    assert result["state"] == "completed" and result["result"] == "marker-82 / desk1"
+    assert start(job) is None
+    assert settings()["used_calls"] == 1 and settings()["used_micro_eur"] == 341
+    limited = prepare()
+    assert "result" in subscribe(-1, "b")
+    assert start(limited) is None
+    configure(["CA"], 1, 10000)
+    limited = prepare()
+    assert "result" in subscribe(-1, "b")
+    assert start(limited) is None
+    configure(["CA"], 3, 10000)
+    revoked = prepare()
+    assert "result" in subscribe(-1, "b")
+    configure([])
+    assert start(revoked) is None
+    configure(["CA"], 3, 10000)
+    assert start(revoked) is None
+    assert len(captured()) == 4
+    print(
+        "PASS Q04 delegated execution without website confirmation, scoped reply, stale revision, quota and replay denials"
+    )
+
+
+def revoke_before_dial(a, tool, rpc, post, wait, base, sql):
+    import subprocess
+    from pathlib import Path
+
+    path = "mcp/delegation"
+
+    def set_permission(enabled):
+        rev = a.get(base + path).json()["revision"]
+        assert post(
+            a,
+            path,
+            revision=rev,
+            enabled=enabled,
+            countries=["CA"] if enabled else [],
+            daily_calls=3,
+            daily_micro_eur=10000,
+        ).ok
+
+    set_permission(True)
+    ref = str(uuid.uuid4())
+    job = tool(
+        a,
+        "create_task",
+        title="Synthetic hours",
+        destination="+14165550124",
+        idempotency_key=ref,
+    )
+    tid = job["id"]
+    assert "result" in rpc(
+        a,
+        "events/subscribe",
+        name="task.result",
+        arguments=dict(task_id=tid, reference=ref),
+        delivery=dict(
+            mode="webhook",
+            url="https://receiver.example.invalid/chat/b",
+            secret="whsec_" + base64.b64encode(b"b" * 32).decode(),
+        ),
+    )
+    # Stall voice admission only. Release it immediately after revoking permission.
+    with subprocess.Popen(
+        ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as db:
+        try:
+            db.stdin.write("select pg_advisory_lock(6819); select 1;\n")
+            db.stdin.flush()
+            assert (
+                db.stdout.readline().strip() == ""
+                and db.stdout.readline().strip() == "1"
+            )
+            job.pop("state")
+            assert tool(a, "start_task", reference=ref, **job)["state"] == "calling"
+            set_permission(False)
+        finally:
+            db.stdin.close()
+    attempt = sql(f"select attempt from outbound_tasks where id='{tid}'")
+    wait(
+        lambda: (
+            sql(f"select count(*) from slots where id='{attempt}' and waiting_answer")
+            == "1"
+        )
+    )
+    wait(lambda: tool(a, "get_task", id=tid)["state"] == "unknown")
+    assert not (Path("/var/lib/cs-sip") / (uuid.UUID(attempt).hex + ".dial")).exists()
+    assert sql(f"select count(*) from calls where id='{attempt}'") == "0"
+    wait(lambda: sql(f"select state from slots where id='{attempt}'") == "closed")
+    print(
+        "PASS Q06 delegation revoked after acceptance, no PBX receipt, waiting slot closed"
+    )

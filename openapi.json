@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "servers": [
     {
@@ -971,6 +971,77 @@
               }
             }
           }
+        }
+      }
+    },
+    "/mcp/delegation": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delegation"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationEdit"
+              }
+            }
+          },
+          "required": true
         }
       }
     },
@@ -3459,6 +3530,102 @@
           "subscribed",
           "expires"
         ]
+      },
+      "Delegation": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "IT",
+                "CH",
+                "FR",
+                "DE",
+                "CA"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "daily_calls": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "daily_micro_eur": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200000
+          },
+          "used_calls": {
+            "type": "integer"
+          },
+          "used_micro_eur": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "countries",
+          "daily_calls",
+          "daily_micro_eur",
+          "used_calls",
+          "used_micro_eur"
+        ],
+        "additionalProperties": false
+      },
+      "DelegationEdit": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "IT",
+                "CH",
+                "FR",
+                "DE",
+                "CA"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "daily_calls": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "daily_micro_eur": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200000
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "countries",
+          "daily_calls",
+          "daily_micro_eur"
+        ],
+        "additionalProperties": false
       },
       "Authorize": {
         "type": "object",

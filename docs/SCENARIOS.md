@@ -18,6 +18,7 @@ An offline PASS means the synthetic journey was exercised. Partial and BLOCKED i
 | Member receives ChatGPT updates after a new message | Partial | Signed lab receiver only |
 | Member asks ChatGPT to create, edit or cancel an outgoing task | Partial | Scoped MCP drafts tested. Hosted ChatGPT pending |
 | Member approves one test call and reads the reply | Offline | [O01–O05](OUTBOUND.md) cover extension 700, website, signed MCP updates and the private Telegram sink |
+| A connected AI starts a new question within the member’s limits without website reconfirmation | PASS offline | [Q04–Q06](OUTBOUND.md). No public calls or hosted client qualification |
 | Two numbered questions return to their respective chats | Partial | [Q01–Q03](OUTBOUND.md) use two loopback targets and two signed receivers. Hosted conversation wake-up and carrier routing pending |
 | Operator invites, suspends or restores a member without reading content | PASS offline | Operator browser and fault suites |
 | Operator manages inventory, quarantine and reassignment | PASS offline | T09, T16 |

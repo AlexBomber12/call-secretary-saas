@@ -492,6 +492,41 @@
   let ai = $derived(personal[locale]);
   let consent = $state(false),
     accessKey = $state("");
+  let policy: S["Delegation"] | undefined = $state();
+  let delegated = $state(false),
+    destinations = $state<string[]>([]),
+    maxCalls = $state(3),
+    maxCost = $state(0.01);
+  const regions = {
+    IT: "+39 02 · 06",
+    CH: "+41 22 · 44 · 91",
+    FR: "+33 1–5",
+    DE: "+49 30 · 40 · 89",
+    CA: "+1 514 / 416 555 01xx",
+  };
+  const regionNames = $derived(
+    new Intl.DisplayNames([locale], { type: "region" }),
+  );
+  function editDelegation(value?: S["Delegation"]) {
+    policy = value;
+    delegated = value?.enabled ?? false;
+    destinations = [...(value?.countries ?? [])];
+    maxCalls = value?.daily_calls ?? 3;
+    maxCost = (value?.daily_micro_eur ?? 10000) / 1000000;
+  }
+  function saveDelegation() {
+    if (!policy || busy) return;
+    const body = {
+      revision: policy.revision,
+      enabled: delegated,
+      countries: delegated ? destinations : [],
+      daily_calls: delegated ? maxCalls : policy.daily_calls,
+      daily_micro_eur: delegated
+        ? Math.round(maxCost * 1000000)
+        : policy.daily_micro_eur,
+    };
+    run(async () => editDelegation(await api("mcp/delegation", "POST", body)));
+  }
   let grant: S["Grant"] | undefined = $state(),
     tasks: S["Task"][] = $state([]);
   const ed = $derived(edition[locale]);
@@ -652,6 +687,7 @@
       totals = await api("costs");
       connection = await api("oauth/request");
       grant = await api("mcp");
+      editDelegation(grant?.active ? await api("mcp/delegation") : undefined);
       if (!grant?.active) accessKey = "";
       tasks = await api("tasks");
       line = await api("line").catch((e) => {
@@ -1168,6 +1204,73 @@
           {#if grant?.active && grant.expires}
             <p>{ai.active} {date(grant.expires)}</p>
             <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
+            {#if policy}
+              <form
+                class="delegation"
+                onsubmit={preventDefault(saveDelegation)}
+              >
+                <h3>{ai.delegation}</h3>
+                <p data-testid="delegation-status" role="status">
+                  {policy.enabled ? ai.enabled : ai.disabled} · {ai.today} · {policy.used_calls}/{policy.daily_calls}
+                  · {(policy.used_micro_eur / 1000000).toLocaleString(locale, {
+                    maximumFractionDigits: 6,
+                  })} €
+                </p>
+                <label
+                  ><input
+                    type="checkbox"
+                    data-testid="delegate"
+                    bind:checked={delegated}
+                    disabled={busy}
+                  />{ai.delegate}</label
+                >
+                <p>{ai.boundaries}</p>
+                {#if delegated}
+                  <fieldset disabled={busy}>
+                    <legend>{ai.routes}</legend>
+                    {#each Object.entries(regions) as [code, prefix]}
+                      <label
+                        ><input
+                          type="checkbox"
+                          bind:group={destinations}
+                          value={code}
+                        />{regionNames.of(code)} <small>{prefix}</small></label
+                      >
+                    {/each}
+                  </fieldset>
+                  <div class="limits">
+                    <label
+                      >{ai.maxCalls}<input
+                        type="number"
+                        data-testid="daily-calls"
+                        required
+                        min="1"
+                        max="10"
+                        step="1"
+                        bind:value={maxCalls}
+                      /></label
+                    >
+                    <label
+                      >{ai.maxCost}<input
+                        type="number"
+                        data-testid="daily-eur"
+                        required
+                        min="0.000001"
+                        max="0.2"
+                        step="0.000001"
+                        bind:value={maxCost}
+                      /></label
+                    >
+                  </div>
+                {/if}
+                <button
+                  data-testid="save-delegation"
+                  disabled={busy ||
+                    (delegated ? !destinations.length : !policy.enabled)}
+                  >{delegated ? ai.apply : ai.stop}</button
+                >
+              </form>
+            {/if}
             {#if accessKey}
               <label
                 >{ai.token}<input
@@ -2013,6 +2116,32 @@
   .setting p,
   footer p {
     margin-bottom: 0;
+  }
+  .delegation {
+    margin: 22px 0;
+    padding: 18px 0;
+    border-block: 1px solid var(--rule);
+  }
+  .delegation h3 {
+    font: 1.5rem var(--serif);
+    margin: 0;
+  }
+  .delegation p,
+  .delegation small {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .delegation fieldset {
+    display: block;
+    min-width: 0;
+  }
+  .delegation fieldset label {
+    margin: 8px 0;
+  }
+  .limits {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 10px;
   }
   article.compact {
     justify-content: space-between;
