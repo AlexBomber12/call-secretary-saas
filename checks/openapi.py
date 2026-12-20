@@ -42,7 +42,10 @@ Consent full:b
 Link token
 Grant active:b subscribed:b expires:n
 Authorize consent:b
-Task id:u created version:i title state
+Task id:u created version:i title state call_id:n result:n
+TaskDraft title idempotency_key:u
+SavedTask id:u title state version:i
+ApproveTask version:i destination
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
@@ -77,6 +80,11 @@ Audit id:u action created""".splitlines():
         if not f.endswith("?"):
             required.append(k)
     schemas[n] = dict(type="object", properties=p, required=required)
+
+
+schemas["ApproveTask"]["properties"]["destination"]["const"] = "700"
+schemas["ApproveTask"]["additionalProperties"] = False
+schemas["Task"]["properties"]["state"]["enum"] = ["draft","cancelled","calling","completed","partial","unknown","removed"]
 
 
 def content(n):
@@ -115,6 +123,8 @@ get mcp Grant
 post mcp Link Authorize
 delete mcp
 get tasks Task[]
+post tasks SavedTask TaskDraft
+post tasks/{id}/confirm Status ApproveTask
 post tasks/{id}/cancel Status Cancel
 get admin/members Member[]
 post admin/members/{id}/access Status Access
@@ -214,7 +224,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.6.0"),
+            info=dict(title="Family Secretary", version="1.7.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
