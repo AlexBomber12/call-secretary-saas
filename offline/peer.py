@@ -114,6 +114,13 @@ async def summary(r):
     b = await r.json()
     if b["input"] in ("marker-43 / desk1","marker-44 / desk1","marker-80 / desk1"):
         assert "Summarize in ru," in b["instructions"]
+    if os.getenv("VOICE_PROBE") == "1" and not b["input"].startswith("marker-"):
+        from brief import summarize
+        reports = summarize(b["input"])
+        if reports is None:
+            raise web.HTTPUnprocessableEntity()
+        lang = b["instructions"].split(",")[0].removeprefix("Summarize in ")
+        b["input"] = reports[lang]
     if b["input"]=="marker-108 / desk3":
         raise web.HTTPServiceUnavailable()
     if b["input"].startswith("marker-105 "):
@@ -177,10 +184,10 @@ async def scenario(r):
     return web.json_response({})
 
 
-async def probe_speech(ws, text, pace=False):
+async def probe_speech(ws, text, pace=False, lang="it"):
     # Isolated VM only. Raw synthetic audio stays in process memory.
     proc = await asyncio.create_subprocess_exec(
-        "espeak-ng", "--stdout", "-v", "it", "-s", "240", text,
+        "espeak-ng", "--stdout", "-v", lang, "-s", "240", text,
         stdout=asyncio.subprocess.PIPE,
     )
     wave, _ = await proc.communicate()
@@ -207,6 +214,16 @@ async def audio(r):
         await asyncio.sleep(4)
     await ws.prepare(r)
     connections.add(ws)
+    if mode in ("paired-it","paired-ru") and os.getenv("VOICE_PROBE") == "1":
+        import sys
+        if "/checks" not in sys.path:
+            sys.path.insert(0,"/checks")
+        from paired_provider import session
+        try:
+            await session(ws,mode[-2:],probe_speech)
+        finally:
+            connections.discard(ws)
+        return ws
     import struct, math
 
     data = bytearray()

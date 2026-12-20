@@ -33,7 +33,7 @@ createdb family_test
 export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
-if [ '@MODE@' = quality ]; then
+if [ '@MODE@' = quality ] || [ '@MODE@' = paired ]; then
  export VOICE_PROBE=1
  sed -i 's/^contact=sip:127.0.0.1:5060$/contact=sip:127.0.0.1:5098/' /gateway/lab-endpoint.inc
 fi
@@ -70,6 +70,7 @@ if [ "$FULL" = yes ]; then
  echo PASS 103 unique usage entries including 3 controls
  python3 -u /checks/browser.py
 fi
+if [ '@MODE@' = paired ];then python3 -u /checks/paired_phone.py;fi
 if [ '@MODE@' = quality ];then python3 -u /checks/voice_probe.py;fi
 if [ '@MODE@' = quick ];then python3 -u /checks/outbound.py;fi
 if [ '@MODE@' = limits ];then python3 -u /checks/limits.py;fi
