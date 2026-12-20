@@ -2,7 +2,7 @@
 
 [Product contract](../SPEC-v2.1.md) · [Plan](DELIVERY.md) · [Other release gates](ACCEPTANCE.md)
 
-This is a test design. All VQ gates start BLOCKED pending independent evidence. These manual and system checks are additional to V01–V20. The current comparator does not evaluate them. A PCM marker can prove routing and still leave a caller confused.
+Use the [offline voice lab](VOICE-LAB.md) for scripted media probes, role packs and independent observation scoring. All VQ gates start BLOCKED pending independent evidence. These manual and system checks are additional to V01–V20. The current comparator does not evaluate them. A PCM marker can prove routing and still leave a caller confused.
 
 ## Independent observations
 
