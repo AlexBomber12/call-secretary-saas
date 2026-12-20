@@ -3,12 +3,22 @@
 use super::*;
 use tokio::time::{Duration, sleep, timeout};
 
+pub fn valid(number: &str) -> bool {
+    number == "700"
+        || number.strip_prefix('+').is_some_and(|n| {
+            (7..=15).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && language::opening(&n[..4]).is_some()
+        })
+}
+
 pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V) -> Result<V> {
     let version = v["version"]
         .as_i64()
         .filter(|x| *x > 0)
         .ok_or(anyhow::anyhow!("422"))?;
-    if v["destination"] != "700" || v.as_object().map(|m| m.len()) != Some(2) {
+    let destination = v["destination"].as_str().unwrap_or_default();
+    if !valid(destination) || v.as_object().map(|m| m.len()) != Some(2) {
         bail!("422")
     }
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
@@ -22,28 +32,82 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V) -> Result<V> {
          from assignments a join lines l on l.id=a.line and l.ver=a.ver
          join accounts u on u.ws=a.ws join assistants s on s.ws=a.ws
          where t.ws=$1 and t.id=$2 and t.version=$3 and t.state='draft'
+         and t.destination=$4 and (t.destination='700' or not exists(select from lines where did=t.destination))
+         and (t.origin_generation is null or exists(select from ai_subscriptions s where s.ws=t.ws
+              and s.task=t.id and s.generation=t.origin_generation and s.expires>clock_timestamp() for share))
          and a.ws=t.ws and a.ended is null and l.state='active' and not u.disabled
          and l.ingress in ('line1','line2','line3') and s.settings->>'enabled'='true'
          and not exists(select from outbound_tasks where state='calling')
          and not exists(select from calls where ended is null)
-         returning jsonb_build_object('attempt',t.attempt,'line',l.ingress,
+         returning jsonb_build_object('attempt',t.attempt,'line',l.ingress,'did',l.did,'destination',t.destination,
                                       'deadline',extract(epoch from t.deadline))",
     )
     .bind(w)
     .bind(id)
-    .bind(version)
+    .bind(version).bind(destination)
     .fetch_optional(&mut **tx)
     .await?;
     request.ok_or(anyhow::anyhow!("409"))
 }
 
-pub async fn dispatch(request: V) {
-    // Even a lost HTTP response may mean a channel was created.
-    let _ = timeout(
-        Duration::from_secs(3),
-        sip::gateway(Some(json!({"originate":request}))),
+async fn preflight(request: &V) -> Result<()> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut socket = tokio::net::TcpStream::connect("voice:9091").await?;
+    let data=json!({"id":request["attempt"],"time":SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),
+       "outbound":true,"reserve":true,"ingress":request["line"],"did":request["did"],"destination":request["destination"]}).to_string();
+    let msg = format!("{} {data}", digest(&data));
+    socket.write_u16(msg.len().try_into()?).await?;
+    socket.write_all(msg.as_bytes()).await?;
+    let receipt = digest(&format!("reserved/{data}"));
+    let mut buf = vec![0; receipt.len()];
+    socket.read_exact(&mut buf).await?;
+    if receipt.as_bytes() != buf {
+        bail!("reservation")
+    }
+    Ok(())
+}
+
+async fn submit(pool: &PgPool, w: Uuid, request: V) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    scope(&mut tx, w).await?;
+    let id: Uuid = serde_json::from_value(request["attempt"].clone())?;
+    // The operator cannot suspend, reassign or revoke the route between this
+    // check and handing the single request off to the local PBX.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
+        .bind(w)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "select 1 from outbound_tasks t join slots s on s.id=t.attempt and s.ws=t.ws
+       join assignments a on a.ws=t.ws and a.id=t.assignment and a.ver=t.line_version
+       join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws
+       join assistants h on h.ws=t.ws
+       where t.attempt=$1 and t.state='calling' and t.deadline>clock_timestamp()
+       and s.waiting_answer and s.state='active' and s.lease>clock_timestamp()
+       and not u.disabled and a.ended is null and l.state='active' and h.settings->>'enabled'='true'
+       and (t.origin_generation is null or exists(select from ai_subscriptions sub
+          where sub.ws=t.ws and sub.task=t.id and sub.generation=t.origin_generation
+          and sub.expires>clock_timestamp() for share))
+       for share of t,l,a,h",
     )
-    .await;
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    sip::gateway(Some(json!({"originate":request}))).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn dispatch(pool: PgPool, w: Uuid, request: V) {
+    if !matches!(
+        timeout(Duration::from_secs(2), preflight(&request)).await,
+        Ok(Ok(()))
+    ) {
+        return;
+    }
+    // Even a lost HTTP response may mean a channel was created.
+    let _ = timeout(Duration::from_secs(3), submit(&pool, w, request)).await;
 }
 
 async fn reconcile(pool: &PgPool, w: Uuid) -> Result<()> {

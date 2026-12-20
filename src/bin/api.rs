@@ -548,12 +548,12 @@ async fn route(
                 );
             }
             ("POST", ["tasks"]) if sandbox() => {
-                out = personal::create(&mut tx, w, &v).await?;
+                out = personal::create(&mut tx, w, &v, None).await?;
             }
             ("POST", ["tasks", id, "confirm"]) if sandbox() => {
                 let request = outbound::approve(&mut tx, w, uuid(id)?, &v).await?;
                 tx.commit().await?;
-                tokio::spawn(outbound::dispatch(request));
+                tokio::spawn(outbound::dispatch(p, w, request));
                 return Ok(reply(out));
             }
             ("POST", ["tasks", id, "cancel"]) => {

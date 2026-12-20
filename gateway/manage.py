@@ -133,14 +133,15 @@ def finish(s, q, result):
     return result
 
 
-def originate(q):
-    # No client-supplied channel, URI, context or CLI fragments.
+def originate(q, *, carrier_routes=None):
+    from dial import target, receipt as stamp
     import uuid
 
     route = q["line"]
     attempt = uuid.UUID(q["attempt"]).hex
     if route not in LINES or not 0 < q["deadline"] - time.time() <= 11:
         raise ValueError()
+    channel = target(q["destination"], route, carrier_routes=carrier_routes)
     # Persist a one-shot receipt before handing the attempt to the PBX.
     now = time.time()
     for path in ROOT.glob("*.dial"):
@@ -149,8 +150,18 @@ def originate(q):
     receipt = ROOT / (attempt + ".dial")
     if receipt.exists():
         return "submitted"
-    write(receipt, "issued")
-    cli(f"channel originate PJSIP/lab700/sip:700@127.0.0.1:5060 extension {route[-1]}{attempt}@outbound")
+    write(receipt, json.dumps(stamp(q["destination"])))
+    # Never include the number in process arguments or the persistent receipt.
+    # The local channel consumes a volatile single-use route before Dial.
+    scratch = Path("/dev/shm/cs-originate")
+    scratch.mkdir(mode=0o700, exist_ok=True)
+    for old in scratch.glob("*.route"):
+        if now-old.stat().st_mtime>15:
+            old.unlink(missing_ok=True)
+    entry = scratch / (attempt+".route")
+    with entry.open("x") as f:
+        json.dump({"channel":channel, "deadline":q["deadline"]}, f)
+    cli(f"channel originate Local/1{attempt}@cs-place/n extension {route[-1]}{attempt}@outbound")
     return "submitted"
 
 

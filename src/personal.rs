@@ -44,8 +44,8 @@ fn tools() -> V {
         ),
         (
             "create_task",
-            "Save a draft only. No call is placed. Reuse the same key on retry.",
-            json!({"title":title,"idempotency_key":id}),
+            "Save a draft only. For a numbered call supply an international destination and a fresh UUID. Ask to monitor task.result in THIS conversation with task_id from the result and reference equal to idempotency_key before website approval. Never share the reference. Reuse the key on retry.",
+            json!({"title":title,"idempotency_key":id,"destination":{"type":"string","pattern":"^(700|[+][1-9][0-9]{6,14})$"}}),
             json!(["title", "idempotency_key"]),
         ),
         (
@@ -61,7 +61,7 @@ fn tools() -> V {
     })).collect::<Vec<_>>()})
 }
 
-async fn execute(tx: &mut Tx, w: Uuid, p: &V) -> Result<V> {
+async fn execute(tx: &mut Tx, w: Uuid, generation: Uuid, p: &V) -> Result<V> {
     let name = field(p, "name")?;
     let a = &p["arguments"];
     let catalog = tools();
@@ -93,7 +93,7 @@ async fn execute(tx: &mut Tx, w: Uuid, p: &V) -> Result<V> {
         .bind(uuid(field(a,"id")?)?).fetch_one(&mut **tx).await?,
       "get_message"=>sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'started',started,'outcome',outcome,'summary',summary,'transcript',(select jsonb_agg(body order by seq) from utterances where id=$1)) from calls where id=$1")
         .bind(uuid(field(a,"id")?)?).fetch_one(&mut **tx).await?,
-      "create_task"=>create(tx,w,a).await?,
+      "create_task"=>create(tx,w,a,Some(generation)).await?,
       "update_task"=>{
           let title=question(a)?;
           let state=field(a,"state")?;
@@ -148,7 +148,7 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
         }
         "ping" => json!({}),
         "tools/list" => tools(),
-        "tools/call" => match execute(&mut tx, w, params).await {
+        "tools/call" => match execute(&mut tx, w, generation, params).await {
             Ok(data) => data,
             Err(_) => {
                 return Ok(error(
@@ -184,13 +184,28 @@ fn question(a: &V) -> Result<&str> {
     Ok(title)
 }
 
-pub async fn create(tx: &mut Tx, w: Uuid, a: &V) -> Result<V> {
+pub async fn create(tx: &mut Tx, w: Uuid, a: &V, generation: Option<Uuid>) -> Result<V> {
     let title = question(a)?;
-    ensure!(a.as_object().map(|o| o.len()) == Some(2), "422");
+    ensure!(
+        a.as_object().is_some_and(|o| o
+            .keys()
+            .all(|k| matches!(k.as_str(), "title" | "idempotency_key" | "destination"))),
+        "422"
+    );
+    let number = a
+        .get("destination")
+        .map_or(Some("700"), V::as_str)
+        .ok_or(anyhow::anyhow!("422"))?;
+    ensure!(super::outbound::valid(number), "422");
+    let origin = generation.filter(|_| number != "700");
     let key = uuid(field(a, "idempotency_key")?)?;
-    let digest = hash(title);
-    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title) values($1,$2,$3,$4) on conflict(ws,dedupe) do nothing")
-            .bind(w).bind(key).bind(&digest).bind(title).execute(&mut **tx).await?;
-    sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'title',title,'state',state,'version',version) from outbound_tasks where dedupe=$1 and original=$2")
-            .bind(key).bind(digest).fetch_optional(&mut **tx).await?.ok_or(anyhow::anyhow!("409"))
+    let digest = if number == "700" {
+        hash(title)
+    } else {
+        hash(&format!("{number}\n{title}"))
+    };
+    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title,destination,origin_generation) values($1,$2,$3,$4,$5,$6) on conflict(ws,dedupe) do nothing")
+            .bind(w).bind(key).bind(&digest).bind(title).bind(number).bind(origin).execute(&mut **tx).await?;
+    sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'title',title,'state',state,'version',version,'destination',destination) from outbound_tasks where dedupe=$1 and original=$2 and origin_generation is not distinct from $3")
+            .bind(key).bind(digest).bind(origin).fetch_optional(&mut **tx).await?.ok_or(anyhow::anyhow!("409"))
 }

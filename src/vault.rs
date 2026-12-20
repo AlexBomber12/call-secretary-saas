@@ -28,6 +28,9 @@ fn seal(key: &LessSafeKey, aad: &str, value: &str) -> Result<Vec<u8>> {
                 || b"-_:.=".contains(&b)
                 || (aad.starts_with("family-slot-v1/smtp/") && b.is_ascii_graphic()))
     );
+    encrypt(key, aad, value)
+}
+fn encrypt(key: &LessSafeKey, aad: &str, value: &str) -> Result<Vec<u8>> {
     let nonce = rand::random::<[u8; 12]>();
     let mut buf = value.as_bytes().to_vec();
     key.seal_in_place_append_tag(
@@ -40,13 +43,25 @@ fn seal(key: &LessSafeKey, aad: &str, value: &str) -> Result<Vec<u8>> {
     sealed.extend_from_slice(&buf);
     Ok(sealed)
 }
-fn open(key: &LessSafeKey, aad: &str, mut sealed: Vec<u8>) -> Result<String> {
+fn open(key: &LessSafeKey, aad: &str, sealed: Vec<u8>) -> Result<String> {
     ensure!((44..=540).contains(&sealed.len()));
+    decrypt(key, aad, sealed)
+}
+fn decrypt(key: &LessSafeKey, aad: &str, mut sealed: Vec<u8>) -> Result<String> {
     let nonce = Nonce::try_assume_unique_for_key(&sealed[..12]).map_err(|_| anyhow!("nonce"))?;
     let plain = key
         .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut sealed[12..])
         .map_err(|_| anyhow!("unseal"))?;
     Ok(std::str::from_utf8(plain)?.into())
+}
+
+pub async fn seal_callback(sid: &str, data: &str) -> Result<Vec<u8>> {
+    ensure!((16..=4096).contains(&data.len()));
+    encrypt(&root().await?, &format!("mcp-callback-v1/{sid}"), data)
+}
+pub async fn open_callback(sid: &str, data: Vec<u8>) -> Result<String> {
+    ensure!((44..=4124).contains(&data.len()));
+    decrypt(&root().await?, &format!("mcp-callback-v1/{sid}"), data)
 }
 
 pub async fn read(p: &PgPool, target: &str) -> Result<String> {
