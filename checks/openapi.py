@@ -42,9 +42,9 @@ Consent full:b
 Link token
 Grant active:b subscribed:b expires:n
 Authorize consent:b
-Task id:u created version:i title state call_id:n result:n
-TaskDraft title idempotency_key:u
-SavedTask id:u title state version:i
+Task id:u created version:i title state call_id:n result:n destination chat_required:b subscribed:b
+TaskDraft title idempotency_key:u destination?
+SavedTask id:u title state version:i destination
 ApproveTask version:i destination
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
@@ -84,7 +84,8 @@ Audit id:u action created""".splitlines():
 
 schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
 schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
-schemas["ApproveTask"]["properties"]["destination"]["const"] = "700"
+for kind in ("TaskDraft","SavedTask","Task","ApproveTask"):
+    schemas[kind]["properties"]["destination"].update(pattern="^(700|[+][1-9][0-9]{6,14})$",description="Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only.")
 schemas["ApproveTask"]["additionalProperties"] = False
 schemas["Task"]["properties"]["state"]["enum"] = ["draft","cancelled","calling","completed","partial","unknown","removed"]
 
@@ -226,7 +227,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.8.0"),
+            info=dict(title="Family Secretary", version="1.9.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

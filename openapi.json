@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "servers": [
     {
@@ -3510,6 +3510,17 @@
               "string",
               "null"
             ]
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^(700|[+][1-9][0-9]{6,14})$",
+            "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
+          },
+          "chat_required": {
+            "type": "boolean"
+          },
+          "subscribed": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3519,7 +3530,10 @@
           "title",
           "state",
           "call_id",
-          "result"
+          "result",
+          "destination",
+          "chat_required",
+          "subscribed"
         ]
       },
       "TaskDraft": {
@@ -3531,6 +3545,11 @@
           "idempotency_key": {
             "type": "string",
             "format": "uuid"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^(700|[+][1-9][0-9]{6,14})$",
+            "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
           }
         },
         "required": [
@@ -3553,13 +3572,19 @@
           },
           "version": {
             "type": "integer"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^(700|[+][1-9][0-9]{6,14})$",
+            "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
           }
         },
         "required": [
           "id",
           "title",
           "state",
-          "version"
+          "version",
+          "destination"
         ]
       },
       "ApproveTask": {
@@ -3570,7 +3595,8 @@
           },
           "destination": {
             "type": "string",
-            "const": "700"
+            "pattern": "^(700|[+][1-9][0-9]{6,14})$",
+            "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
           }
         },
         "required": [

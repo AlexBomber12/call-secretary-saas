@@ -2989,11 +2989,17 @@ export interface components {
             state: "draft" | "cancelled" | "calling" | "completed" | "partial" | "unknown" | "removed";
             call_id: string | null;
             result: string | null;
+            /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
+            destination: string;
+            chat_required: boolean;
+            subscribed: boolean;
         };
         TaskDraft: {
             title: string;
             /** Format: uuid */
             idempotency_key: string;
+            /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
+            destination?: string;
         };
         SavedTask: {
             /** Format: uuid */
@@ -3001,11 +3007,13 @@ export interface components {
             title: string;
             state: string;
             version: number;
+            /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
+            destination: string;
         };
         ApproveTask: {
             version: number;
-            /** @constant */
-            destination: "700";
+            /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
+            destination: string;
         };
         Cancel: {
             version: number;

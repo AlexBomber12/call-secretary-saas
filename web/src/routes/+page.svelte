@@ -497,24 +497,31 @@
   const ed = $derived(edition[locale]);
   let filter = $state("all");
   let question = $state("");
+  let destination = $state("700");
   let draftKey = "";
   function saveQuestion() {
     const title = question.trim();
     if (!title || busy) return;
     draftKey ||= crypto.randomUUID();
     run(async () => {
-      await api("tasks", "POST", { title, idempotency_key: draftKey });
+      await api("tasks", "POST", {
+        title,
+        destination,
+        idempotency_key: draftKey,
+      });
       question = draftKey = "";
+      destination = "700";
       filter = "all";
       tasks = await api("tasks");
     });
   }
   function approveTask(task: S["Task"]) {
-    if (!confirm(ai.approve + "\n\n" + task.title)) return;
+    if (!confirm(ai.approve + "\n" + task.destination + "\n\n" + task.title))
+      return;
     filter = "all";
     change("tasks/" + task.id + "/confirm", {
       version: task.version,
-      destination: "700",
+      destination: task.destination,
     });
   }
   $effect(() => {
@@ -523,7 +530,10 @@
       busy ||
       error ||
       !me?.workspace ||
-      !tasks.some((t) => t.state === "calling")
+      !tasks.some(
+        (t) =>
+          t.state === "calling" || (t.state === "draft" && t.chat_required),
+      )
     )
       return;
     const timer = setTimeout(
@@ -609,6 +619,7 @@
         accessKey = issued = link = code = "";
         tasks = [];
         question = draftKey = "";
+        destination = "700";
         members = [];
         invites = [];
         items = [];
@@ -996,6 +1007,20 @@
       {@render mast(ed.tasks, ai.tasks)}
       <p>{ed.note}</p>
       <form class="row" onsubmit={preventDefault(saveQuestion)}>
+        <label
+          >{ai.destination}
+          <input
+            bind:value={destination}
+            oninput={() => (draftKey = "")}
+            disabled={busy}
+            type="tel"
+            autocomplete="off"
+            required
+            maxlength="16"
+            pattern={"700|[+][1-9][0-9]{6,14}"}
+            placeholder="+15145550123"
+          />
+        </label>
         <input
           bind:value={question}
           oninput={() => (draftKey = "")}
@@ -1022,6 +1047,11 @@
             <div>
               <strong>{task.title}</strong>
               <p>
+                <bdi>{task.destination}</bdi>
+                {#if task.chat_required}
+                  · {task.subscribed ? ai.connected : ai.watch}{/if}
+              </p>
+              <p>
                 {ai[task.state]} · {task.id.slice(0, 10)} · {date(task.created)}
               </p>
               {#if task.result}<blockquote>{task.result}</blockquote>{/if}
@@ -1031,8 +1061,10 @@
                 disabled={busy ||
                   line?.state !== "active" ||
                   !a?.enabled ||
+                  (task.chat_required && !task.subscribed) ||
                   tasks.some((t) => t.state === "calling")}
-                onclick={() => approveTask(task)}>{ai.dial}</button
+                onclick={() => approveTask(task)}
+                >{task.destination === "700" ? ai.dial : ai.simulate}</button
               >
               <button
                 disabled={busy}
