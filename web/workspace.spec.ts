@@ -123,7 +123,7 @@ test("grant delegation requires a separate explicit opt-in", async ({
 }) => {
   const writes = await fixture(page, false);
   const policy = {
-    revision: "r1",
+    revision: "r1", generation:"g1", permissions:[],
     enabled: false,
     countries: [],
     daily_calls: 3,
@@ -151,6 +151,9 @@ test("grant delegation requires a separate explicit opt-in", async ({
   const save = page.getByTestId("save-delegation");
   await expect(save).toBeDisabled();
   await page.getByLabel("Италия", { exact: false }).check();
+  await expect(save).toBeDisabled();
+  await page.getByTestId("trusted-number").fill("+390200000000");
+  await page.getByTestId("trusted-question").fill("Когда открытие?");
   await page.getByTestId("daily-calls").fill("2");
   await page.getByTestId("daily-eur").fill("0.025");
   await fits(page);
@@ -162,7 +165,7 @@ test("grant delegation requires a separate explicit opt-in", async ({
       {
         revision: "r1",
         enabled: true,
-        countries: ["IT"],
+        countries: ["IT"],permissions:[{number:"+390200000000",question:"Когда открытие?"}],
         daily_calls: 2,
         daily_micro_eur: 25000,
       },
@@ -172,7 +175,7 @@ test("grant delegation requires a separate explicit opt-in", async ({
   await save.click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({
-    revision: "r2",
+    revision: "r2",generation:"g1",
     enabled: false,
     countries: [],
   });
@@ -185,8 +188,12 @@ test("chat subscription enables owner review without a reload", async ({
   await page.getByRole("button", { name: "Поручения", exact: true }).click();
   const confirm = page.getByRole("button", { name: "Проверить звонок" });
   await expect(confirm).toBeDisabled();
+  const input=page.locator("input[maxlength='500']");
+  await input.fill("Тест");
   chat.active = true;
   await expect(confirm).toBeEnabled();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Тест");
   expect(writes).toEqual([]);
 });
 for (const width of [360, 1280]) {

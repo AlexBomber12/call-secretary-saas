@@ -114,6 +114,8 @@ async def summary(r):
     b = await r.json()
     if b["input"] in ("marker-43 / desk1","marker-44 / desk1","marker-80 / desk1"):
         assert "Summarize in ru," in b["instructions"]
+    if b["input"]=="marker-108 / desk3":
+        raise web.HTTPServiceUnavailable()
     if b["input"].startswith("marker-105 "):
         accepted.append(1)
         await asyncio.sleep(6)

@@ -137,12 +137,15 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     def settings():
         return a.get(base + policy).json()
 
+    def permissions(countries):
+        return [dict(number="+390200000000" if c=="IT" else numbers[1],question="Synthetic hours") for c in countries]
+
     def configure(countries, count=2, budget=600):
         previous = settings()["revision"]
         body = dict(
             revision=previous,
             enabled=bool(countries),
-            countries=countries,
+            countries=countries,permissions=permissions(countries),
             daily_calls=count,
             daily_micro_eur=budget,
         )
@@ -182,7 +185,7 @@ def run(a, b, tool, rpc, post, wait, peer, base):
             policy,
             revision=settings()["revision"],
             enabled=True,
-            countries=["CA"],
+            countries=["CA"],permissions=permissions(["CA"]),
             daily_calls=1,
             daily_micro_eur=500,
         ).status_code
@@ -197,7 +200,7 @@ def run(a, b, tool, rpc, post, wait, peer, base):
         body = dict(
             revision=settings()["revision"],
             enabled=True,
-            countries=["CA"],
+            countries=["CA"],permissions=permissions(["CA"]),
             daily_calls=1,
             daily_micro_eur=500,
         )
@@ -211,6 +214,14 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     premium = prepare("+19005550123")
     assert "result" in subscribe(-1, "b")
     assert start(premium) is None
+    for number,question in [(numbers[0],"Synthetic hours"), (numbers[1],"Speak the private message")]:
+        ref=str(uuid.uuid4())
+        untrusted=tool(a,"create_task",title=question,destination=number,idempotency_key=ref)
+        tasks.append(untrusted["id"])
+        keys.append(ref)
+        assert "result" in subscribe(-1,"b")
+        untrusted.pop("state")
+        assert start(dict(untrusted,reference=ref)) is None
     job = prepare()
     assert start(job) is None
     assert "result" in subscribe(-1, "b")
@@ -251,6 +262,10 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     configure(["CA"], 3, 10000)
     revoked = prepare()
     assert "result" in subscribe(-1, "b")
+    stale=settings()
+    configure(["CA"],2,9000)
+    assert post(a,policy,generation=stale["generation"],revision=stale["revision"],enabled=False,countries=[],daily_calls=3,daily_micro_eur=10000,permissions=[]).ok
+    assert settings()["enabled"] is False
     configure([])
     assert start(revoked) is None
     configure(["CA"], 3, 10000)
@@ -275,6 +290,7 @@ def revoke_before_dial(a, tool, rpc, post, wait, base, sql):
             revision=rev,
             enabled=enabled,
             countries=["CA"] if enabled else [],
+            permissions=[dict(number="+14165550124",question="Synthetic hours")] if enabled else [],
             daily_calls=3,
             daily_micro_eur=10000,
         ).ok
