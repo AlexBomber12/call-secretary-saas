@@ -6,17 +6,19 @@
 
 ## Delivery sequence
 
+Follow the [ordered implementation plan](DELIVERY.md). These IDs group evidence. Qualify the internal paths through S4 and S5 before S3 commercial integration.
+
 | Stage | Outcome | Evidence required before expanding |
 |---|---|---|
 | S0 | Approve boundaries and authorize engineering scope | Product decisions, threat review and explicit unresolved items |
-| S1 | One complete offline signup through internal coverage, assignment, private call and usage record | V01, V03, V04, V17 and existing registration and isolation suites |
+| S1 | One complete offline signup through internal coverage, optional assignment, private call and usage record | V01, V03, V04, V17 and existing registration and isolation suites |
 | S2 | Remove fixed topology, replace global admission, qualify route generation and fencing | V02, V05–V07, V18 and baseline SIP, faults and full media controls |
-| S3 | Sell one recurring plan to a synthetic customer, through fake checkout, activation, usage, renewal, cancellation and refund | V08–V13, V20 and server interlocks |
+| S3 | After the family pilot, integrate Stripe hosted billing using offline signed fixtures for activation, renewal, cancellation and refunds | V08–V13, V20 and server interlocks |
 | S4 | Grant-scoped task execution, pull fallback and verified delivery | V14–V16 plus existing Q and R regressions |
 | S5 | Operator and user flows, cost reconciliation and independent release review | All applicable offline gates and explicit gaps, fresh install and upgrade |
 | Future | Evaluate a business WhatsApp endpoint | V19 and separate provider and legal qualification |
 
-### First engineering increment
+### Upgrade coverage tests
 
 Start with failing PostgreSQL and HTTP tests for an existing owner and a new fourth customer. Use a disposable additional endpoint fixture with no static name dependency for ownership checks. Reuse an existing lab route for the first end-to-end voice path until S2. Seed the internal offer via operator data. Sign in, issue a personal membership and open coverage in the same transaction, activate a verified route, accept a synthetic call and read the private result. The finance principal sees aggregate supplier usage only. After one simulated renewal boundary confirm no customer debit, invoice delivery, external payment intent or personal limit. Roll back the reader, replay backfill twice and compare ownership and counters. Keep current voice enforcement during shadow evaluation. Do not mark the fourth live route ready until S2.
 
@@ -38,7 +40,7 @@ Start with failing PostgreSQL and HTTP tests for an existing owner and a new fou
 
 ## Resilience targets to validate
 
-One host and one gateway remain failure domains. No automatic PBX failover in the first cohort. Web restart must leave in-flight voice untouched. On PBX loss mark affected attempts interrupted or unknown, retain disputed holds, fence retries and preserve outboxes. Proposed lab recovery target is 15 minutes to verified routing after a single process failure with persistent stores intact. Target zero lost committed ledger and restriction events for process restarts. Measure actual host-loss RPO and RTO separately by restoring encrypted backups and replaying independent receipts. No host-loss SLA until proven.
+One host and one gateway remain failure domains. No automatic PBX failover in the first cohort. Web restart must leave in-flight voice untouched. On PBX loss mark affected attempts interrupted or unknown, retain disputed holds, fence retries and preserve outboxes. Proposed lab recovery target is 15 minutes to verified routing after a single process failure with persistent stores intact. Target zero lost committed usage records, payment receipts and restriction events for process restarts. Measure actual host-loss RPO and RTO separately by restoring encrypted backups and replaying independent receipts. No host-loss SLA until proven.
 
 Track queue age, unresolved reservations, webhook lag, cost divergence, suppression receipt age, stale leases, authorization denials and gateway health without content labels. Alert and recover against a synthetic sink. Benchmark at 3, 10, 100 and 1,000 registered workspaces independently of concurrency. Increase simultaneous calls up to configured capacity and test one beyond. Vary gateway count only after proving disjoint ownership. Do not infer scale from an idle registration count.
 

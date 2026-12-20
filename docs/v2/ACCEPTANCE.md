@@ -15,6 +15,10 @@ The first command mutates synthetic observations to test rejection. The second p
 
 Use separate disposable deployments or reset between rows, deterministic clock, synthetic identity seed 42, unreachable egress canary and an empty ledger unless specified. Money in these test vectors is integer euro cents after settlement, duration in seconds. Use real runtime roles, PostgreSQL, Asterisk, API, worker and built UI where applicable. Substitute external peers only. Capture counts independently at caller, gateway, provider sink, authenticated browser and restricted database probes. Do not query implementation estimates as the oracle for supplier spend.
 
+For [the first Stripe offer](BILLING.md), add a separate fixed-plan control. Give 60 included seconds, request 100 and verify no paid processing beyond 60, no extra charge and no automatic top-up. Verify an internal account creates zero Stripe requests even on restart. Test invalid signatures, crossed customer bindings, stale restore, secret rotation and absence of call data in outbound Stripe payloads. These are additional required observations outside the original comparator.
+
+V09 and V12 retain their original numerical checks as offline compatibility vectors. Supply independent synthetic Stripe documents for the historical overage scenario. Reconcile source totals and refund receipts without enabling paid overage on the launch plan or implementing a second invoice engine. For V12 compare debits and credits in the source settlement evidence per currency and verify the projection independently. Missing evidence stays BLOCKED.
+
 | ID | Input and operation | Required observation and evidence source |
 |---|---|---|
 | V01 | Grant internal service to an arbitrary fourth customer. Advance 13 months and ingest supplier receipts of 400 and 20. | Active grant, actual cost 420, zero due and no checkout or invoice at payment sink. |
@@ -24,7 +28,7 @@ Use separate disposable deployments or reset between rows, deterministic clock, 
 | V05 | Provision 3, 10, 100 and 1,000 principals in successive fixtures with opaque endpoints and two country policies. Route one synthetic marker per endpoint sequentially. | Last fixture has 1,000 distinct correct routes. Inspect peer markers. No code change or concurrent-call claim. |
 | V06 | Saturate one tenant on a shared trunk with a protected inbound permit for B. Run 100 sequential B calls, replay release twice. | All B calls admitted. Check maximum leases vs capacity and unique token returns. Record p95/p99 admission and baseline on same hardware. |
 | V07 | Drain, quarantine and reassign a number. Replay previous ingress, a task and a late finalizer. | No old dial, old content in new inbox or stale mutation. |
-| V08 | Replay a paid renewal twice, deliver it again after authoritative cancellation at period end. Reverse arrival order on a clean copy. | One renewal per run, same closed state after end and no duplicate postings. |
+| V08 | Replay a paid renewal twice, deliver it again after authoritative cancellation at period end. Reverse arrival order on a clean copy. | One renewal per run, same closed state after end and no duplicate financial effects. |
 | V09 | Base 900 includes 60 seconds. Use 100 seconds at 30 cents per extra minute prorated per second, overage enabled, supplier cost 140. | Invoice 920 before tax. Compare itemized bill to independent arithmetic. |
 | V10 | Race two reservations of 60 against 60 remaining, no overage. Winner uses 25 and closes. | One winner, zero held, 25 used and 35 left. Inspect allocation journal. |
 | V11 | Lose final supplier receipt after reserving 60 seconds. Restart, allow B, then reconcile using one authoritative CDR twice. | 60 unavailable before reconciliation, zero unresolved after, one peer call and no blind retry. |

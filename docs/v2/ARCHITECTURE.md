@@ -9,12 +9,12 @@ flowchart LR
   UI[Website and operator UI] --> API[Axum API]
   Chat[MCP client] --> API
   API --> Auth[Membership and grants]
-  API --> Catalog[Orders and subscriptions]
+  API --> Catalog[Service orders and coverage]
   API --> Task[Task coordinator]
   Catalog --> DB[(PostgreSQL)]
   Auth --> DB
   Task --> DB
-  PSP[Payment provider] --> Inbox[Verified webhook inbox]
+  PSP[Stripe Billing, commercial only] --> Inbox[Verified webhook inbox]
   Inbox --> DB
   DB --> Jobs[Workers and reconciliation]
   Jobs --> PSP
@@ -34,7 +34,7 @@ flowchart LR
 | Module | Exclusive decisions | Interface to others |
 |---|---|---|
 | Identity | Authenticated principal, membership, session, role, grant revocation | Transaction-scoped principal and authorized workspace |
-| Commerce | Orders, contracts, payments, customer ledger | Versioned entitlement projection with valid interval |
+| Commerce | Service orders, verified Stripe facts, internal coverage | Versioned entitlement projection with valid interval |
 | Usage | Normalized units, supplier evidence, retail rating | Reservation, commit, release, correction |
 | Telephony | Verified routes, trunk and gateway capacity, assignment epoch | Resolve, admit, renew, end and reconcile |
 | AI | Approved provider route, model, voice, language, tool boundary | Per-attempt execution under a finite grant |
@@ -80,4 +80,4 @@ Save the private result before notifying. Bind each conversation subscription to
 
 ## Public contracts
 
-Keep OpenAPI v1 and its current tests intact. Publish a distinct versioned OpenAPI document before changing runtime behavior. Proposed v2 resources include workspaces, membership, coverage, offers, checkout sessions, subscriptions, usage, invoices, routes, tasks and connected clients. Require caller-bound idempotency keys and canonical payload hashes on economic or dispatch commands, version preconditions on edits, 409 for conflicting reuse and 202 with a status resource for pending work. Return redacted correlation IDs, no secrets. No externally routable provider webhooks until authorized.
+Keep OpenAPI v1 and its current tests intact. Publish a distinct versioned OpenAPI document before changing runtime behavior. Proposed v2 resources include workspaces, membership, coverage, service offers, Stripe checkout and portal sessions, coverage, usage, Stripe invoice references, routes, tasks and connected clients. Require caller-bound idempotency keys and canonical payload hashes on economic or dispatch commands, version preconditions on edits, 409 for conflicting reuse and 202 with a status resource for pending work. Return redacted correlation IDs, no secrets. No externally routable provider webhooks until authorized.

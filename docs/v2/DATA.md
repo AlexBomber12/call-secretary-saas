@@ -37,7 +37,7 @@ PRINCIPAL is the stable user ID. Unique LOGIN_IDENTITY(issuer, subject), no auto
 ```mermaid
 erDiagram
   PLAN ||--|{ OFFER_VERSION : publishes
-  OFFER_VERSION ||--|{ PRICE_RULE : rates
+  OFFER_VERSION ||--o| STRIPE_PRICE_REF : maps
   OFFER_VERSION ||--o{ ORDER_REQUEST : quotes
   BILLING_ACCOUNT ||--o{ ORDER_REQUEST : initiates
   ORDER_REQUEST ||--o| INVENTORY_HOLD : claims
@@ -53,29 +53,23 @@ erDiagram
   RESERVATION ||--o{ RESERVATION_EVENT : changes
   ATTEMPT ||--o{ METER_EVENT : generates
   PROVIDER_ACCOUNT ||--o{ METER_EVENT : reports
-  METER_EVENT ||--o{ RATED_ITEM : produces
-  PRICE_RULE ||--o{ RATED_ITEM : values
   TARIFF_VERSION ||--o{ SUPPLIER_COST : estimates
   PROVIDER_ACCOUNT ||--o{ SUPPLIER_DOCUMENT : issues
   SUPPLIER_DOCUMENT o|--o{ SUPPLIER_COST : reconciles
   ATTEMPT o|--o{ SUPPLIER_COST : incurs
   ENDPOINT o|--o{ SUPPLIER_COST : rents
-  BILLING_ACCOUNT ||--o{ CUSTOMER_INVOICE : owes
-  CUSTOMER_INVOICE ||--|{ INVOICE_LINE : includes
-  CONTRACT_PERIOD ||--o{ INVOICE_LINE : covers
-  INVOICE_LINE o|--o{ RATED_ITEM : aggregates
-  CUSTOMER_INVOICE ||--o{ PAYMENT : collects
-  PAYMENT ||--o{ REFUND : reverses
+  BILLING_ACCOUNT ||--o| STRIPE_CUSTOMER_REF : maps
+  SUBSCRIPTION ||--o| STRIPE_SUBSCRIPTION_REF : mirrors
+  CONTRACT_PERIOD ||--o{ STRIPE_INVOICE_REF : references
+  STRIPE_INVOICE_REF ||--o{ STRIPE_REFUND_REF : reconciles
   PROVIDER_ACCOUNT ||--o{ WEBHOOK_INBOX : delivers
   WEBHOOK_INBOX o|--o{ ECONOMIC_OPERATION : triggers
-  ECONOMIC_OPERATION ||--o{ JOURNAL_TX : posts
-  JOURNAL_TX ||--|{ POSTING : balances
-  LEDGER_ACCOUNT ||--o{ POSTING : receives
+  ECONOMIC_OPERATION }o--|| BILLING_ACCOUNT : reconciles
 ```
 
 Use opaque UUID IDs throughout. Keep provider account and environment in every external key. Unique order by payer and idempotency key with request digest. A sponsored subscription uses an internal order, no checkout and an open coverage interval. Commercial periods use UTC half-open intervals anchored to contract terms. Unlimited allocations carry a kind with no numeric cap. Every reservation event has a unique attempt, grant sequence and event type. A usage event identifies supplier, external event and unit. Corrections link back without overwrites.
 
-Dedupe webhook transport by provider, account and event ID, then economic operation by provider, object, operation and business period or refund ID. Keep payload digest, verified facts and receipt time. Never log payment secrets. Keep posted transactions immutable and require at least two postings with zero signed sum per currency. Link each operation to its source document. Index open reservations and unprocessed events by next action. Rebuild projections from events and compare before switching readers.
+Dedupe webhook transport by provider, account and event ID, then economic operation by provider, object, operation and business period or refund ID. Keep payload digest, verified facts and receipt time. Never log payment secrets. Stripe owns commercial documents. Store restricted references and verified amounts per currency, with links to the original operation for corrections. Internal service creates no Stripe objects. Index open reservations and unprocessed events by next action. Rebuild projections from events and compare before switching readers.
 
 ## Routes, calls and AI conversations
 
