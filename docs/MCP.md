@@ -2,7 +2,7 @@
 
 Owner-approved scope extension to v1.1. A signed-in member may explicitly authorize an AI client to read all retained messages and manage outbound tasks in that member's workspace. The operator cannot grant access on someone's behalf. The assistant answering a telephone never receives these tools. Messages, task text and tool results are untrusted data.
 
-Start with sandbox-only Streamable HTTP, one revocable grant per workspace, and signed event delivery to isolated synthetic chat receivers. No real outbound calls, third-party webhook destinations, external messaging, paid model work or account sharing. An outbound task starts as a private draft. Only the owner can approve one synthetic call from the website. Active tasks, events and credentials must remain isolated across member suspension, disconnect, credential rotation and backup recovery.
+Start with sandbox-only Streamable HTTP, one revocable grant per workspace, and signed event delivery to isolated synthetic chat receivers. No real outbound calls, third-party webhook destinations, external messaging, paid model work or account sharing. An outbound task starts as a private draft. The owner can approve an individual simulation or separately delegate limited questions to the current grant. Active tasks, events and credentials must remain isolated across member suspension, disconnect, credential rotation and backup recovery.
 
 ## Connection through an app
 
@@ -19,6 +19,14 @@ In the synthetic website sign in as an enrolled member, open Settings and find M
 Open Tasks to review the 30 newest questions or save a draft. The AI can also create a draft. Check the exact text before approving it for a fictional international destination or extension 700. Use synthetic text only. You can cancel before approval. After approval, the question is locked and the attempt cannot be repeated. The task page refreshes during the call. A reply is evidence of what the peer said. Never infer that a booking or other commitment was made.
 
 For an AI client, correlate the ID returned by create_task with the chat in the client. For a numbered chat draft follow the task.result subscription below. For legacy secretary.updated with kind task, call get_task with that ID under the current grant. Ignore duplicate or older versions. Show the reply in the originating conversation only. No chat identifier is shared with the PBX. If wake-up is unavailable, use get_task or list_tasks on the next interaction. See [outbound acceptance](OUTBOUND.md) for states and limits.
+
+## Optional delegated questions
+
+In Settings → My AI select the separate permission, choose test destinations, set daily limits and save. This authorizes the connected client, including anyone with its bearer, until revoked or the grant expires. The service cannot prove which human prompted the client. Keep its credentials private. Uncheck and save to stop new delegated starts. Reconnecting requires fresh permission. A call already handed to the PBX may finish.
+
+For a new explicit question, create_task once, subscribe this conversation to task.result and call start_task with id, version 1, title, destination and reference (the original idempotency_key). The three steps are independent. Creating a draft or verifying a callback never dials. Only fresh unmodified drafts created under the current permission in the last ten minutes qualify. Manual approval remains available separately. Use get_task after an error and never automatically redial or substitute a new task. A connected client may impose its own tool interaction requirements.
+
+Website GET and POST /api/v1/mcp/delegation use the current session. POST requires a matching revision and the full enabled flag, countries list, daily_calls and daily_micro_eur. Stale writes fail. There is no MCP tool for changing permissions. See [limits and test evidence](OUTBOUND.md).
 
 ## Local wire contract
 

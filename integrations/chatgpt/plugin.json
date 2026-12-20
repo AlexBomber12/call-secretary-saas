@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "family-call-secretary",
-  "version": "0.1.0",
-  "description": "Prepare private phone questions for owner approval and follow their outcomes in the subscribed chat."
+  "version": "0.2.0",
+  "description": "Prepare private phone questions or run delegated simulations and follow their outcomes in the subscribed chat."
 }
