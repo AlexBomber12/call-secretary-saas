@@ -22,6 +22,8 @@ For each layer with a user result, the blind reader gets only the delivered mess
 
 **Accounting.** Record all attempts including failures and retries. Separate setup or peer defects, uncertain attribution, confirmed product violations and unresolved user goals. If a peer departs against the script, invalidate the dependent check unless the product caused the departure. For a planned hang-up check partial handling instead. Never erase observed harm due to a failed judge or missing later evidence. Repeat on controlled evidence before assigning blame. Group repeated exceptions by impact and cause. Keep only synthetic typed evidence, versions, timings and codes. No transcript or audio in logs. Free dialogue is exploratory. Convert reproducible failures into fixed regression cases.
 
+The [current measurement record](VOICE-EVIDENCE.md) documents the finite vocabulary, controlled counterexamples and remaining gaps. Repeat fixed speech probes with the same synthesis seed and compare exception keys before expanding to variable voices. Count repeated openings as correlated samples. Measure anonymized token presence only as a diagnostic. It cannot turn a failed or missing reconstruction into a success. Keep a second transfer pack for scenario outcomes in the recipient's language and judge invented consent separately from pricing.
+
 ## Independent observations
 
 The following procedure applies to formal independently scored release trials. Automated engineering runs do not create human observer records or satisfy these gates.

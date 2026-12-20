@@ -2,7 +2,7 @@
 
 [Quality protocol](VOICE-QUALITY.md) · [Local prerequisites and pinned VM](../LAB.md)
 
-Two instruments answer different questions. Neither closes VQ01–VQ05. Use only disposable synthetic inputs. No hosted judge, real carrier, recording, paid call, API key or participant is needed. The scripts do not accept a SIP destination from the user.
+Use the [repeatable engineering runs](#repeatable-engineering-runs) for unattended checks and the independent observation pack for separate release trials. See the [measured exceptions and coverage](VOICE-EVIDENCE.md). No automated result closes VQ01–VQ05. Use only disposable synthetic inputs. No hosted judge, real carrier, recording, paid call, API key or participant is needed. The scripts do not accept a SIP destination from the user.
 
 See the [isolated Spark voice project](../../offline/spark/README.md) for standalone multilingual synthesis and a separately gated GPU round trip. It does not change the default VM or call providers.
 
@@ -26,7 +26,68 @@ PY
 )
 ```
 
-Do not infer VQ02 clearance from these cases. A future model reader must run the same controls independently and then handle held-out phrasing. Existing Spark marker checks and Qwen ratings remain investigative signals. Do not mix them with signed-off human observations.
+Do not infer VQ02 clearance from these cases. Every model reader must run the same controls independently and then handle held-out phrasing. Existing Spark marker checks and Qwen ratings remain investigative signals. Do not mix them with signed-off human observations.
+
+## Repeatable engineering runs
+
+Run from a clean private checkout. Use Python 3.12 for preparation. The host runner was also exercised on 3.13 with audioop-lts. All trials use synthetic material. Never forward messages, connect a SIP trunk or point the lab at a shared speech service. Never preserve process logs, prompts or waveforms. The journal stores only counters, durations, fixed case and reason codes, model identity and revision. Inspect the restricted directory locally.
+
+| Command after `python3 checks/voice_regression.py` | Question | Prerequisite |
+|---|---|---|
+| `portable` | Can the comparator detect damaged observations, permission violations and missing evidence? | Standard library, Git |
+| `audio` | Which turns change between identical text and speech paths? | Local Piper container and pinned multilingual Whisper |
+| `recipient` | Can a blind candidate reconstruct the right facts from one message at a time? | Local GGUF and llama-cpp-python |
+| `vm` | Do synthetic calls produce the expected observable outcomes through the product? | Accelerated offline guest and build caches |
+| `all` | Run all the above locally in sequence | All prerequisites, exclusive lab window |
+
+Every scope includes portable checks. A setup failure or malformed model result must leave the gate closed. Exit zero applies only to the technical scope. Compare successive files under `.run/voice-journal/` for the same scope. A repeated defect still returns nonzero. Only new or increased counts are printed. Keep that directory private between runs. A new workspace starts without a baseline. Scheduled portable CI uses a fresh runner at 02:37 UTC once the workflow is on the default branch. It does not fetch models or access a lab host.
+
+### Provision separately
+
+Follow [the VM guide](../LAB.md) for toolchains, offline npm installation, Cargo dependencies, pinned guest and browser assets and acceleration. Use a disposable x86-64 workstation. Prepare the [Piper TTS image and assets](../../offline/spark/README.md) under `offline/spark` in the same checkout. Only TTS is required. Rebuild the isolated image after the seeded-mode change. Run `python3 check_seeded.py` inside `offline/spark` to compare two fresh containers per language. The `seeded` command sets ONNX Runtime seed 19 before loading each voice. Ordinary `speak` remains variable. Leave GPU and Spark services alone. On Linux use an isolated local Docker context. On Windows explicitly set `VQ_WSL` to the isolated WSL distribution name and `VQ_DOCKER_SOCKET` to its absolute Unix socket path. Do not select an existing service daemon.
+
+In a separate network-enabled preparation window, use an empty private directory outside the checkout for the public weights. The test scripts verify the exact file set and SHA-256 digests before loading. Do not mix in other applications' caches. Prepare the Python dependencies in a lab-only virtual environment. On Linux llama-cpp-python may need a C++ build toolchain.
+
+```sh
+set -eu
+umask 077
+: "${LAB_CACHE:?set LAB_CACHE outside the checkout}"
+python3.12 -m venv "$LAB_CACHE/vq-env"
+. "$LAB_CACHE/vq-env/bin/activate"
+python -m pip install faster-whisper==1.2.1 llama-cpp-python==0.3.2
+export VQ_WHISPER="$LAB_CACHE/vq-whisper-small"
+export VQ_READER="$LAB_CACHE/recipient.gguf"
+mkdir "$VQ_WHISPER"
+for name in config.json model.bin tokenizer.json vocabulary.txt
+do
+  curl -fLsS --retry 2 -o "$VQ_WHISPER/$name" \
+    "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/$name"
+done
+test ! -e "$VQ_READER"
+curl -fLsS --retry 2 -o "$VQ_READER" \
+  https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+```
+
+Keep these environment variables for offline execution. Run the separate scopes before scheduling a combined job. No network access is needed during the tests.
+
+### What the measurements mean
+
+* B uses six roles per language in Italian and Russian. A garage reveals labour only after a question, disconnects, gives an inclusive price or pressures for a booking. A courier's message arrives with two minutes remaining or after expiration on a logical clock. Replay each branch as text and as Piper speech through the 8 kHz adapter and CPU int8 Whisper. A fixed policy gets only what crossed the channel. The peer can withhold the supplement if the question is lost. Count 12 pairs, including unsuccessful attempts. Unrecognized phrases receive no semantic credit. Diagnostic markers can localize omissions but cannot establish intent. A word change may still be understandable to a person.
+* C runs `quality`, `paired`, `quick`, `mcp`, `faults` and `full` as separate guests. To isolate one use `python3 offline/vm/run.py paired` after building the sandbox. The paired run uses eSpeak, PCMU and a closed acoustic vocabulary. A scripted substitute responds to observed speech. It never sees the case ID. Check the interaction at the remote phone, expected transcript, owner result, task linkage, foreign denial, exact simulated Telegram envelope, call, slot and task count deltas and final sink count after two seconds. A finite reader reconstructs the opposite-language report. This probes in-call clarification. It does not establish a general callback right, catch arbitrarily late effects or measure production speech quality. Separate marker trials cover concurrent isolation and deliberate stream swaps.
+* D independently challenges a local Qwen2.5 1.5B Q4_K_M candidate, temperature zero, seed 19, with 48 date controls, 24 additional date formulations and 12 Italian or Russian translated outcome paraphrases including invented consent. Reset context between reports. A neutral question and one message are the only task inputs. This tests reconstruction of a class, not translation generation or full numerical extraction. Every class must be correct, unsupported answers remain inconclusive. Keep arbitrary prose ungraded after any failure. Freeze new unseen variants for a future release evaluation.
+* The 16 I/O/F case cards exercise observation handling and missing evidence in the portable suite. They are not 16 independently observed phone conversations. Record formal trials separately under the protocol below.
+
+### Unattended local run
+
+Use an unprivileged lab user and one dedicated checkout with fixed local prerequisites. Reserve a quiet time for accelerated VM checks. In a private shell wrapper set the working directory to that checkout, activate the lab virtual environment, export the paths above, `CARGO_TARGET_DIR` and accelerator settings, then run
+
+```sh
+umask 077
+export HF_HUB_OFFLINE=1
+exec flock -n -E 75 "$LAB_CACHE/voice-regression.lock" python3 checks/voice_regression.py all
+```
+
+For example, on an authorized lab host only, schedule that wrapper in the user's crontab with `37 2 * * * "$HOME/.local/bin/cs-voice-regression"`. Disable outbound cron mail. Capture stdout privately for exception deltas and monitor exit 75 as a skipped run. Verify journal freshness independently. Stop the schedule by removing that one entry. No remote timer, SSH permission or daemon is provisioned by this repository.
 
 ## Phone path
 
