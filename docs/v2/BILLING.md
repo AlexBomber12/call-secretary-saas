@@ -2,7 +2,7 @@
 
 [Architecture](ARCHITECTURE.md) · [Data model](DATA.md) · [Test vectors](ACCEPTANCE.md)
 
-## Two offers for the first release
+## Two offers for the initial engineering slice
 
 | Dimension | Internal sponsored | Commercial personal |
 |---|---|---|
@@ -12,6 +12,8 @@
 | Customer collection | No payment method, subscription request or customer invoice sent externally | Hosted subscription payment and customer portal |
 | Cost accounting | Full supplier usage, cost and optional comparable retail estimate | Same usage plus customer rating and settlement |
 | Safety | Same operational controls | Same operational controls |
+
+Recurring billing is an engineering requirement. Commercial launch order depends on the [pricing and journey experiments](MARKET.md). A task pack would need its own allocation and dispute rules before sale.
 
 Create the three initial subscriptions through the ordinary internal offer workflow. No email exceptions, infinity arithmetic, privileged identities, fabricated deposits or perpetual coupons. Entitlement units are tagged as unlimited, bundled or unavailable. Unlimited means no customer balance check. Risk controls on abusive behavior and total supplier exposure remain mandatory. An operator can stop paid operations without deleting a customer's account or private history. Record reason, actor, scope and expiry separately from plan status.
 
@@ -27,7 +29,7 @@ Maintain effective-dated immutable versions of catalog offers, supplier tariffs 
 ## Provisioning and subscription lifecycle
 
 1. Check market, identity requirements, route eligibility and inventory before taking payment. Acquire an expiring inventory hold and create one idempotent order for a signed-in payer, accepted coverage target, quote and period. Make duplicate submissions return that order. A competing claim on scarce inventory must lose before charging.
-2. Create a hosted checkout using an opaque order reference and idempotent provider key. Never store card data. The browser redirect only opens a status page. Verify webhook signatures over the original bytes with replay bounds. Persist a deduplicated inbox item scoped to provider account and event ID before acknowledging. Never accept tenant identity or price from callback metadata alone.
+2. For an inbound offer verify the required inbound path, including forwarding if promised, before collection. If that path cannot be demonstrated, defer capture and automatic renewal until readiness or cancel the pending order. An outbound-only offer instead requires a lawful, qualified outbound identity and route. Do not promise the customer's own caller ID. Create a hosted checkout using an opaque order reference and idempotent provider key. Never store card data. The browser redirect only opens a status page. Verify webhook signatures over the original bytes with replay bounds. Persist a deduplicated inbox item scoped to provider account and event ID before acknowledging. Never accept tenant identity or price from callback metadata alone.
 3. Reconcile authoritative customer, subscription, invoice, currency, amount, order and period. Conflicting or stale events trigger a fetch, never blind last-arrival updates. Deduplicate economic effects again by operation and external object. Atomically update local coverage, entitlement revision, invoice projection and outbox. Reconcile missing events periodically. External requests use retryable intents outside transactions.
 4. Activate service only when eligibility, paid coverage or internal grant and usable inventory coincide. If payment succeeded after the hold expired, freeze activation, stop future collection, offer the exact route if safely recoverable or issue idempotent compensation. Track refund pending through settlement. Never silently replace a number.
 5. On cancellation record nonrenewal, preserve paid service through the agreed instant and retain quarantine. On failure expose the recovery deadline. Grace and behavior of inbound, outbound and AI features come from policy. Default grace disables new paid outbound calls. On expiry deny new paid work while retaining private access for export, payment recovery and deletion under retention policy. Financial changes alone allow an active conversation to finish within its existing bounded authorization. Fraud or security revocation can stop it earlier.

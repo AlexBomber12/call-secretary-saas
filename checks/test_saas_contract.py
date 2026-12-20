@@ -40,6 +40,12 @@ class Contract(unittest.TestCase):
                 else:
                     self.assertIn("duplicate key", result.stderr)
 
+    def test_failed_activation_cannot_be_charged_even_if_refunded(self):
+        for field in ("captures_before_ready", "renewals_before_ready"):
+            self.assertEqual(CASES["V20"][1][field], 0)
+            wrong = {**CASES["V20"][1], field: 1}
+            self.assertEqual(compare({"V20": wrong})["V20"], "FAIL")
+
     def test_inventory(self):
         validate()
         self.assertEqual(list(CASES), [f"V{i:02}" for i in range(1, 21)])

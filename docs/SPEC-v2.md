@@ -10,6 +10,7 @@ Build a multi-tenant SaaS where a person can receive a private summary of a miss
 
 | Decision | Contract |
 |---|---|
+| Buyer hypotheses, alternatives, journey gaps and pilot thresholds | [Commercial review](v2/MARKET.md) |
 | Service boundaries, tenancy, call and task lifecycle, threats | [Architecture](v2/ARCHITECTURE.md) |
 | Target entities, keys and relationships | [Logical ER model](v2/DATA.md) |
 | Recurring payment, sponsored accounts and margin | [Billing](v2/BILLING.md) |
@@ -20,7 +21,7 @@ Build a multi-tenant SaaS where a person can receive a private summary of a miss
 
 ## Product decisions
 
-First serve individuals who miss calls or need help speaking another language. The first paid offer is a personal subscription with one usable voice route, a published allowance and explicit opt-in for overage. Support multiple workspaces and payers in the data model. Default to one private workspace per signup. Team inboxes, a public number marketplace, general automation, automatic bookings, payments by the assistant and resale of telephone service require separate decisions. Never advertise unverified coverage or a hosted chat integration on the website.
+First serve individuals who miss calls or need help speaking another language. The first subscription design is a personal plan with one usable voice route, a published allowance and explicit opt-in for overage. Test a small task bundle against a recurring offer before choosing a default. A direct outbound question does not require the customer to forward incoming calls. Support multiple workspaces and payers in the data model. Default to one private workspace per signup. Team inboxes, a public number marketplace, general automation, automatic bookings, payments by the assistant and resale of telephone service require separate decisions. Never advertise unverified coverage or a hosted chat integration on the website.
 
 The initial business question is whether customers get useful answers at a predictable monthly cost. Measure activation through first verified call, minutes to first useful private message, task response rate, confirmed result delivery, cancellation, provider cost per completed task, gross contribution per account and support incidents. A returned transcript alone does not establish that the goal was met. Report sample sizes, incomplete attempts, customer feedback and provider-cost coverage. Exclude internal subscriptions from paid conversion and recurring revenue. Avoid message text and phone identifiers in analytics. Three users establish workflow feasibility only.
 
@@ -29,7 +30,7 @@ The initial business question is whether customers get useful answers at a predi
 | Actor | Happy path | Failure or recovery | Gate |
 |---|---|---|---|
 | Sponsored individual | Invite, verified sign-in, personal space, internal entitlement, line selection and test call | No inventory gives a waiting state with no charge | V01, V05, V20 |
-| Paying individual | Check eligibility and coverage, review recurring price, allowance, taxes, renewal and cancellation, select route, pay, verify service | Pending payment has a resumable status. Late payment without service enters compensation | V08–V10, V20 |
+| Paying individual | Check eligibility and coverage, review recurring price, allowance, taxes, renewal and cancellation, select route, verify service readiness, pay, confirm activation | Pending payment has a resumable status. Late payment without service enters compensation | V08–V10, V20 |
 | Caller | Reach the correct assistant, hear disclosure and leave a message | Unknown route gives neutral local handling without AI | V06, V07, T04 |
 | Recipient | Read private history, set report language independently, optionally verify Telegram, export or erase content | Unknown delivery remains visible in history without blind retry | V04, V16 |
 | AI user | Authorize one client and grant, ask a question in chat, get a result in that thread | Revoke queued work, retrieve privately when wake-up is unavailable | V14, V15 |

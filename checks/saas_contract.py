@@ -89,7 +89,13 @@ CASES = {
     ),
     "V20": (
         "Paid onboarding with unavailable inventory",
-        {"unassigned_charges": 0, "orphan_claims": 0, "duplicate_subscriptions": 0},
+        {
+            "captures_before_ready": 0,
+            "renewals_before_ready": 0,
+            "unassigned_charges": 0,
+            "orphan_claims": 0,
+            "duplicate_subscriptions": 0,
+        },
     ),
 }
 
