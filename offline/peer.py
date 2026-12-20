@@ -201,6 +201,10 @@ async def audio(r):
                 assert "explicit language request" in instruction
                 assert "substantive speech" in instruction
                 assert "language" not in event["session"]["audio"]["input"]["transcription"]
+            if mode.startswith("number-"):
+                prompt = event["session"]["instructions"]
+                assert "Opening language: "+mode.split("-")[1]+"." in prompt
+                assert "Synthetic hours" in prompt and "55501" not in prompt
             if mode == "outbound":
                 prompt = event["session"]["instructions"]
                 assert event["session"]["tools"] == []
@@ -291,6 +295,41 @@ async def audio(r):
                 await ws.send_json({"type": "response.done", "response": receipt})
     connections.discard(ws)
     return ws
+
+
+chat_capture = []
+
+
+@routes.get("/chat-capture")
+async def chats(r):
+    return web.json_response(chat_capture)
+
+
+@routes.post("/chat/{chat}")
+async def chat_delivery(r):
+    import hmac
+    chat = r.match_info["chat"]
+    raw = await r.read()
+    ts = r.headers["webhook-timestamp"]
+    event_id = r.headers["webhook-id"]
+    sid = r.headers["X-MCP-Subscription-Id"]
+    if chat not in ("a","b") or abs(int(ts)-time.time()) > 60:
+        raise web.HTTPForbidden()
+    signed = (event_id + "." + ts + ".").encode()+raw
+    signatures = r.headers["webhook-signature"].split()
+    keys = [b"z"*32, b"a"*32] if chat=="a" else [b"b"*32]
+    valid = ["v1," + base64.b64encode(hmac.digest(k,signed,"sha256")).decode() for k in keys]
+    if not signatures or not all(s in valid for s in signatures):
+        raise web.HTTPForbidden()
+    event = json.loads(raw)
+    if chat=="a" and event.get("type")!="verification" and signatures != valid:
+        raise web.HTTPForbidden()
+    if event.get("type") == "verification":
+        return web.json_response({"challenge":event["challenge"]})
+    if event["name"] != "task.result" or event["eventId"] != event_id:
+        raise web.HTTPBadRequest()
+    chat_capture.append(dict(chat=chat,sid=sid,event=event,signatures=len(signatures)))
+    return web.Response(status=502 if len(chat_capture)==1 else 204)
 
 
 event_capture = []
