@@ -1,12 +1,44 @@
 """Contract runner tests use invented observations only."""
 
 import copy
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from saas_contract import CASES, compare, validate
 
 
 class Contract(unittest.TestCase):
+    def test_cli_rejects_partial_wrong_and_duplicate_results(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root) / "observed.json"
+            for payload, code in [
+                ("{}", 2),
+                (json.dumps({"V01": {"due": 1}}), 1),
+                ('{"V01": {}, "V01": {}}', 1),
+            ]:
+                data.write_text(payload, encoding="utf-8")
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(Path(__file__).with_name("saas_contract.py")),
+                        "--observed",
+                        str(data),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, code)
+                if payload == "{}":
+                    self.assertEqual(result.stdout.count("BLOCKED"), 20)
+                elif "due" in payload:
+                    self.assertIn("V01 FAIL", result.stdout)
+                else:
+                    self.assertIn("duplicate key", result.stderr)
+
     def test_inventory(self):
         validate()
         self.assertEqual(list(CASES), [f"V{i:02}" for i in range(1, 21)])
