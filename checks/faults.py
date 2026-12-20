@@ -435,6 +435,7 @@ try:
     assert s.delete(BASE+"mcp",headers=headers).status_code==503
     assert count("ai_grants")==0
     assert count("pending_restrictions")==1
+    assert s.get(BASE+"mcp").ok
 finally:
     marker.unlink()
 ap.kill()
@@ -442,7 +443,7 @@ ap.wait()
 ap=start("api")
 check(lambda:count("pending_restrictions")==0)
 check(lambda:ap.poll() is None and s.get(BASE+"mcp").ok)
-print("PASS R04 revoke persisted during checkpoint outage, retry witnessed before service")
+print("PASS R04 revoke persisted during checkpoint outage, retry witnessed after restart")
 assert post(s, "mcp", consent=True).ok
 assert count("ai_grants") == 1
 older = backup()
@@ -633,8 +634,23 @@ finally:
         "insert into checkpoints select * from saved; drop table saved", role="postgres"
     )
 print("PASS active API rejected rollback of both stores")
-repaired.kill()
-repaired.wait()
+# Force a failure after fsync but before the independent witness accepts the row.
+witness("revoke insert on checkpoints from cs_checkpoint", role="postgres")
+try:
+    assert not s.delete(BASE + "calls/" + kept, headers=headers).ok
+    assert s.get(BASE + "calls/" + kept).ok
+    assert events.read_bytes().startswith(complete) and events.stat().st_size > len(complete)
+    repaired.kill()
+    repaired.wait()
+    stale = start("api", subprocess.PIPE)
+    assert stale.wait(timeout=6) != 0
+    assert b"suppression checkpoint mismatch" in stale.stderr.read()
+finally:
+    # Disposable fixture only. Production requires independent reconciliation.
+    witness("grant insert on checkpoints to cs_checkpoint", role="postgres")
+    events.write_bytes(complete)
+    mark.write_text(str(len(complete)))
+print("PASS R05 unwitnessed append blocks restart")
 print("PASS API refused joint rollback and resumed with complete witnessed prefix")
 inspect(older, "old_copy", deleted, kept)
 inspect(backup(), "new_copy", deleted, kept)

@@ -176,7 +176,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             ensure!(ok);
             c.f = Some(
                 sqlx::query_scalar(
-                    "insert into slots(id,ws,hold,rate,waiting_answer) values($1,$2,$3,$4,$5) returning fence",
+                    "insert into slots(id,ws,hold,rate,waiting_answer,media_started) values($1,$2,$3,$4,$5,false) returning fence",
                 )
                 .bind(id)
                 .bind(w)

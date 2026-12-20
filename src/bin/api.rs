@@ -37,7 +37,16 @@ mod worker;
 async fn main() -> Result<()> {
     let p = pool().await?;
     checkpoint::init(&p).await?;
-    privacy::flush(&p).await?;
+    let queue = p.clone();
+    tokio::spawn(async move {
+        loop {
+            let failed = privacy::flush(&queue).await.is_err();
+            if failed {
+                eprintln!("restriction_receipt_pending");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(if failed { 15 } else { 3 })).await;
+        }
+    });
     vault::start(&p, false).await?;
     tokio::spawn(worker::run(p.clone()));
     if sandbox() {

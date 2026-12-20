@@ -1,7 +1,7 @@
 -- Unknown legacy sessions remain fenced, even if they never reported media.
 alter table slots add column media_started boolean not null default true;
-alter table slots alter column media_started set default false;
-grant update(outcome) on calls to cs_api;
+alter table calls add column summary_unavailable boolean not null default false;
+grant update(outcome,summary_unavailable) on calls to cs_api;
 
 -- Country-level permissions cannot be upgraded to exact approvals implicitly.
 update ai_grants set countries='{}',policy_revision=gen_random_uuid();

@@ -776,10 +776,14 @@
     )
       return;
     run(async () => {
-      await api(path, method, body);
-      code = link = "";
-      detail = undefined;
-      await refresh();
+      try {
+        await api(path, method, body);
+      } finally {
+        // A restriction can commit before the independent receipt fails.
+        code = link = "";
+        detail = undefined;
+        await refresh();
+      }
     });
   }
   function date(s: string) {

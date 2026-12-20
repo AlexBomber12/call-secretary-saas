@@ -5,4 +5,6 @@ create table pending_restrictions (
  target uuid not null,
  created timestamptz not null default clock_timestamp()
 );
+-- PostgreSQL requires update privilege on one column for SELECT FOR UPDATE.
+grant update(created) on pending_restrictions to cs_api;
 grant select,insert,delete on pending_restrictions to cs_api;

@@ -48,7 +48,7 @@ async fn step(p: &PgPool) -> Result<bool> {
             return Ok(true);
         }
         costs::meter(&mut t, id, "responses", &receipt).await?;
-        sqlx::query("update calls set summary=$2,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
+        sqlx::query("update calls set summary=$2,summary_unavailable=$3,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
             .bind(id)
             .bind(text).bind(unavailable)
             .execute(&mut *t)
@@ -69,11 +69,10 @@ async fn step(p: &PgPool) -> Result<bool> {
         }
         t.commit().await?;
     } else {
-        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
         t.commit().await?;
         let result = if let Some(row) = binding {
-            let missing = row.get::<&str, _>("outcome") == "partial"
-                && row.get::<&str, _>("summary").is_empty();
+            let missing = row.get::<bool, _>("summary_unavailable");
             let text = if missing {
                 "Summary unavailable"
             } else if row.get("full_text") {
