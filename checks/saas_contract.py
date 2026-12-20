@@ -8,83 +8,88 @@ DOCS = Path(__file__).resolve().parents[1] / "docs" / "v2"
 CASES = {
     "V01": (
         "Internal service beyond renewal",
-        dict(due=0, provider_cost=420, payment_requests=0, active=True),
+        {"due": 0, "provider_cost": 420, "payment_requests": 0, "active": True},
     ),
     "V02": (
         "Exposure breaker on abusive internal traffic",
-        dict(new_dials=0, peer_admitted=True, personal_debit=0),
+        {"new_dials": 0, "peer_admitted": True, "personal_debit": 0},
     ),
     "V03": (
         "Sponsorship without reading rights",
-        dict(foreign_items=0, billing_visible=True, cross_grants=0),
+        {"foreign_items": 0, "billing_visible": True, "cross_grants": 0},
     ),
     "V04": (
         "Pool reuse and membership revocation",
-        dict(leaks=0, stale_writes=0, wrong_exports=0),
+        {"leaks": 0, "stale_writes": 0, "wrong_exports": 0},
     ),
     "V05": (
         "Inventory independent of cohort",
-        dict(sizes=[3, 10, 100, 1000], distinct_routes=1000, foreign_routes=0),
+        {"sizes": [3, 10, 100, 1000], "distinct_routes": 1000, "foreign_routes": 0},
     ),
     "V06": (
         "Independent admission with reserved capacity",
-        dict(peer_success=100, overbooked=0, double_returns=0),
+        {"peer_success": 100, "overbooked": 0, "double_returns": 0},
     ),
     "V07": (
         "Late traffic after reassignment",
-        dict(old_dials=0, new_owner_old_items=0, stale_finalizations=0),
+        {"old_dials": 0, "new_owner_old_items": 0, "stale_finalizations": 0},
     ),
     "V08": (
         "Renewal replay and out of order cancellation",
-        dict(renewals=1, active_after_end=False, duplicate_entries=0),
+        {"renewals": 1, "active_after_end": False, "duplicate_entries": 0},
     ),
     "V09": (
         "Paid plan with allowance and overage",
-        dict(base=900, extra=20, due=920, provider_cost=140),
+        {"base": 900, "extra": 20, "due": 920, "provider_cost": 140},
     ),
     "V10": (
         "Atomic bundle spend and release",
-        dict(winners=1, reserved=0, consumed=25, available=35),
+        {"winners": 1, "reserved": 0, "consumed": 25, "available": 35},
     ),
     "V11": (
         "Uncertain provider receipt",
-        dict(retries=0, blocked_seconds=60, peer_calls=1, open_after_reconcile=0),
+        {
+            "retries": 0,
+            "blocked_seconds": 60,
+            "peer_calls": 1,
+            "open_after_reconcile": 0,
+        },
     ),
     "V12": (
         "Refund replay and tariff change",
-        dict(credit=20, original_due=920, net=900, imbalance=0),
+        {"credit": 20, "original_due": 920, "net": 900, "imbalance": 0},
     ),
     "V13": (
         "Expiry during a call and web outage",
-        dict(completed=1, new_paid_sessions=0, number_reassigned=False),
+        {"completed": 1, "new_paid_sessions": 0, "number_reassigned": False},
     ),
     "V14": (
         "One authorized task with a lost wake-up",
-        dict(dials=1, results=1, foreign_events=0, pull_visible=True),
+        {"dials": 1, "results": 1, "foreign_events": 0, "pull_visible": True},
     ),
     "V15": (
         "Untrusted instructions and revoked permission",
-        dict(forbidden_dials=0, paid_requests=0, child_tasks=0),
+        {"forbidden_dials": 0, "paid_requests": 0, "child_tasks": 0},
     ),
     "V16": (
         "Ambiguous Telegram acceptance",
-        dict(sends=1, state="unknown", inbox_items=1),
+        {"sends": 1, "state": "unknown", "inbox_items": 1},
     ),
     "V17": (
         "Expand migrate rollback with a live lease",
-        dict(lost_calls=0, replayed_sends=0, resurrected_grants=0),
+        {"lost_calls": 0, "replayed_sends": 0, "resurrected_grants": 0},
     ),
     "V18": (
         "Gateway loss and isolated restore",
-        dict(unverified_reuse=0, external_sends=0, reopened_before_check=0),
+        {"unverified_reuse": 0, "external_sends": 0, "reopened_before_check": 0},
     ),
     "V19": (
         "WhatsApp capability boundary",
-        dict(unconsented_calls=0, pstn_bridges=0, external_requests=0),
+        {"unconsented_calls": 0, "pstn_bridges": 0, "external_requests": 0},
     ),
     "V20": (
         "Paid onboarding with unavailable inventory",
-        dict(unassigned_charges=0, orphan_claims=0, duplicate_subscriptions=0),
+        {"unassigned_charges": 0, "orphan_claims": 0, "duplicate_subscriptions": 0},
     ),
 }
 

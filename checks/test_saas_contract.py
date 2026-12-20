@@ -28,6 +28,7 @@ class Contract(unittest.TestCase):
                         "--observed",
                         str(data),
                     ],
+                    check=False,
                     capture_output=True,
                     text=True,
                 )
