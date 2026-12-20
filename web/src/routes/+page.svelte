@@ -7,7 +7,7 @@
   import Dial from "../Dial.svelte";
   import { edition } from "../edition";
   import Cafe from "../Cafe.svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { personal } from "../personal";
   import { sipCopy } from "../sip";
   import { controls } from "../controls";
@@ -127,6 +127,32 @@
     detail: S["Detail"] | undefined = $state();
   let items: S["Call"][] = $state([]);
   let lines: S["Number"][] = $state([]);
+  function resetChecks() {
+    checkedLine = "";
+    reasonByLine = {};
+  }
+  function transition(line: S["Number"], action: string) {
+    if (busy) return;
+    const reason = reasonByLine[line.id]?.trim();
+    const cancelled = checkedLine === line.id && line.state === "quarantine";
+    if (!reason || (action === "available" && !cancelled)) return;
+    if (
+      !confirm(
+        labels.actions[action as keyof typeof labels.actions] +
+          " · " +
+          line.did +
+          "?",
+      )
+    )
+      return;
+    resetChecks();
+    change("admin/lines/" + line.id + "/transition", {
+      state: action,
+      ver: line.ver,
+      cancelled: action === "available" && cancelled,
+      reason,
+    });
+  }
   let health: S["Health"] | undefined = $state(),
     usage: S["Usage"] | undefined = $state(),
     audit: S["Audit"][] = $state([]);
@@ -489,7 +515,9 @@
     consent = false;
     detail = undefined;
     filter = "all";
+    resetChecks();
     page = next;
+    window.scrollTo(0, 0);
   }
   let page = $state(12),
     busy = $state(true),
@@ -503,10 +531,10 @@
     query = $state(""),
     did = $state(""),
     ingress = $state(""),
-    secret_ref = $state(""),
-    reason = $state("");
-  let full = $state(false),
-    cancelled = $state(false);
+    secret_ref = $state("");
+  let full = $state(false);
+  let checkedLine = $state("");
+  let reasonByLine = $state<Record<string, string>>({});
   const languages = ["it", "ru", "en"];
   async function api(
     path: string,
@@ -565,6 +593,7 @@
     }
   }
   async function refresh() {
+    resetChecks();
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
@@ -823,8 +852,14 @@
           >
         {/if}
       {/each}
-      <button class="reload" disabled={busy} onclick={() => run(refresh)}
-        ><span aria-hidden="true">↻</span> {t[44]}</button
+      <button
+        title={t[44]}
+        aria-label={t[44]}
+        class="reload"
+        disabled={busy}
+        onclick={() => run(refresh)}
+        ><span aria-hidden="true">↻</span>
+        <span class="reload-label">{t[44]}</span></button
       >
     </nav>
     {#if line && page !== 14 && me.workspace}<article
@@ -875,7 +910,7 @@
           <button class="light" onclick={() => (detail = undefined)}
             >← {t[12]}</button
           >
-          <h1>{ed.letter}</h1>
+          <h1 tabindex="-1">{ed.letter}</h1>
           <small>{date(detail.started)} · {outcome(detail.outcome)}</small>
           <p>{detail.summary || ed.empty}</p>
           <details>
@@ -897,6 +932,8 @@
             onclick={() =>
               run(async () => {
                 detail = await api("calls/" + item.id);
+                await tick();
+                document.querySelector<HTMLElement>(".letter h1")?.focus();
               })}
             ><small>{date(item.started)} · {outcome(item.outcome)}</small
             ><strong>{item.summary || "…"}</strong><span aria-hidden="true"
@@ -952,7 +989,13 @@
           </div>
         {:else}<p>{tasks.length ? ed.none : ai.empty}</p>{/each}
       </article>
-      <button class="light" onclick={() => navigate(13)}>{ed.settings} ↗</button
+      <button
+        class="light"
+        onclick={async () => {
+          navigate(13);
+          await tick();
+          document.getElementById("personal-ai")?.focus();
+        }}>{ed.settings} ↗</button
       >
     {:else if page === 13 && a && me.workspace}
       {@render mast(t[13], ed.private)}
@@ -961,7 +1004,7 @@
             <h2>{bill[0]} · {bill[13]}</h2>
             {@render expenses(totals)}
           </article>{/if}
-        <article>
+        <article class="assistant">
           <h2>{t[53]}</h2>
           <label>{t[20]}<input maxlength="40" bind:value={a.name} /></label>
           <label
@@ -1020,7 +1063,7 @@
           >
         </article>
         <article>
-          <h2>{ai.title}</h2>
+          <h2 id="personal-ai" tabindex="-1">{ai.title}</h2>
           <p>{ai.scope}</p>
           {#if grant?.active && grant.expires}
             <p>{ai.active} {date(grant.expires)}</p>
@@ -1105,7 +1148,13 @@
               maximumFractionDigits: 6,
             })}</strong
           >
-          <p>{labels.metrics.held} · {usage.held / 1e6}</p>
+          <p>
+            {labels.metrics.held} · {(usage.held / 1e6).toLocaleString(locale, {
+              style: "currency",
+              currency: "EUR",
+              maximumFractionDigits: 6,
+            })}
+          </p>
         </article>
       </div>
       <div class="desk">
@@ -1125,8 +1174,7 @@
                   run(loadSip);
                 }
                 issued = "";
-                cancelled = false;
-                reason = "";
+                resetChecks();
               }}
               >{section === "asterisk"
                 ? "Asterisk"
@@ -1404,11 +1452,8 @@
                 >{t[35]}</button
               >
             </article>
-            <label>{t[59]}<input bind:value={reason} /></label>
-            <label
-              ><input type="checkbox" bind:checked={cancelled} />{t[58]}</label
-            >
-            {#each lines as l}<article>
+            {#each lines as l (l.id)}
+              <article data-line={l.id}>
                 <strong>{l.did}</strong> · {labels.states[
                   l.state as keyof typeof labels.states
                 ] ?? l.state}
@@ -1416,19 +1461,42 @@
                 <p>
                   SIP · {l.registered ? date(l.registered) : labels.unknown}
                 </p>
-                {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : l.state === "suspended" ? ["active"] : [] as state}
-                  <button
-                    onclick={() =>
-                      change(
-                        "admin/lines/" + l.id + "/transition",
-                        { state, ver: l.ver, cancelled, reason },
-                        "POST",
-                        true,
-                      )}
-                    >{labels.actions[
-                      state as keyof typeof labels.actions
-                    ]}</button
-                  >{/each}
+                {#if ["active", "suspended", "quarantine"].includes(l.state)}
+                  <fieldset disabled={busy}>
+                    <label
+                      >{t[59]}<input
+                        required
+                        name="reason"
+                        bind:value={reasonByLine[l.id]}
+                      /></label
+                    >
+                    {#if l.state === "quarantine"}
+                      <label
+                        ><input
+                          name="cancelled"
+                          type="checkbox"
+                          checked={checkedLine === l.id}
+                          onchange={(e) =>
+                            (checkedLine = e.currentTarget.checked ? l.id : "")}
+                        />{t[58]} · {l.did}</label
+                      >
+                    {/if}
+                    {#each l.state === "quarantine" ? ["retired", "available"] : l.state === "active" ? ["suspended"] : ["active"] as state}
+                      <button
+                        type="button"
+                        onclick={() => transition(l, state)}
+                        class={{ danger: state === "retired" }}
+                        disabled={busy ||
+                          !reasonByLine[l.id]?.trim() ||
+                          (state === "available" && checkedLine !== l.id)}
+                      >
+                        {labels.actions[
+                          state as keyof typeof labels.actions
+                        ]}</button
+                      >
+                    {/each}
+                  </fieldset>
+                {/if}
               </article>{/each}
           {:else if panel === "asterisk"}
             <div class="setting">
@@ -1949,7 +2017,7 @@
     margin-left: auto;
     color: var(--muted);
   }
-  .primary span {
+  .primary span:first-child {
     font-size: 19px;
   }
   .primary [aria-pressed="true"],
@@ -2071,7 +2139,7 @@
   .preferences article {
     margin: 0;
   }
-  .preferences article:has(input[maxlength="40"]) {
+  .preferences .assistant {
     grid-row: 1 / span 3;
   }
   .disconnect {
@@ -2328,12 +2396,20 @@
     .mast :global(svg) {
       max-width: 25%;
     }
+    .primary button {
+      padding-inline: 7px;
+    }
     .primary {
       gap: 2px;
       padding-bottom: 10px;
     }
+    .primary .reload-label {
+      display: none;
+    }
     .primary .reload {
-      margin-left: 0;
+      margin-left: auto;
+      min-width: 40px;
+      padding: 4px;
     }
     .compact h2 {
       font-size: 14px;

@@ -59,7 +59,20 @@ async function fixture(page: Page, admin: boolean) {
       rejected: 0,
     },
     "admin/lines": [
-      { did: "+3906000001", id: "l", ingress: "demo1", state: "active" },
+      {
+        did: "+3906000001",
+        id: "l",
+        ingress: "demo1",
+        state: "quarantine",
+        ver: 4,
+      },
+      {
+        did: "+3906000002",
+        id: "q",
+        ingress: "demo2",
+        state: "quarantine",
+        ver: 5,
+      },
     ],
     "admin/integrations": [{ provider: "OpenAI", mode: "synthetic" }],
     "admin/audit": [{ created: time, action: "preview" }],
@@ -146,3 +159,35 @@ for (const width of [360, 1280]) {
     expect(writes).toEqual([]);
   });
 }
+
+test("line clearance belongs to one number and expires on refresh", async ({
+  page,
+}) => {
+  const writes = await fixture(page, true);
+  await page.locator("[data-panel=numbers]").click();
+  const first = page.locator("[data-line=l]"),
+    second = page.locator("[data-line=q]");
+  await first.getByRole("checkbox").check();
+  await first.getByRole("textbox").fill("First");
+  await second.getByRole("textbox").fill("Second");
+  const release = (row: typeof first) =>
+    row.getByRole("button", { name: "Вернуть в пул" });
+  await expect(release(first)).toBeEnabled();
+  await expect(release(second)).toBeDisabled();
+  await page.locator(".reload").click();
+  await expect(first.getByRole("checkbox")).not.toBeChecked();
+  await expect(release(first)).toBeDisabled();
+  await second.getByRole("checkbox").check();
+  await second.getByRole("textbox").fill("Verified");
+  page.once("dialog", (d) => d.accept());
+  await release(second).click();
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      [
+        "POST",
+        "admin/lines/q/transition",
+        { state: "available", ver: 5, cancelled: true, reason: "Verified" },
+      ],
+    ]);
+});
