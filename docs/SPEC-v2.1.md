@@ -2,6 +2,14 @@
 
 Decision for the target product, based on [2.0](SPEC-v2.md) at 1dec972. This revision overrides conflicting scope in the v2 design pack. [Lab v1.1](SPEC.md) remains the baseline for implemented behavior. No release, live payment, outbound message, production access, provider registration or public plugin distribution is authorized here.
 
+## Commercial boundary and delivery order
+
+[Implementation plan and ownership](v2/DELIVERY.md) and [billing contract](v2/BILLING.md) supersede earlier proposals for a local retail ledger, payment simulator and multi-processor support. Internal service and the family pilot must work with zero Stripe configuration, requests or customer records at Stripe.
+
+Stripe Billing is the sole processor for the first commercial release. Use Stripe Products and Prices, hosted Checkout, Customer Portal and Dashboard for commercial pricing, payment, renewal, invoices, changes, cancellation and refunds. Start with one fixed recurring offer with included usage. Stop at the allowance with no paid overage. Amount, allowance, market, tax and invoicing decisions remain open.
+
+The service enforces eligibility, service periods, routing, inventory, safety, usage and supplier costs. A signed event triggers reconciliation. Neither a checkout redirect nor payment alone grants a route or clears a restriction. No local card collection, wallet, retail double-entry system or duplicate billing portal. Preserve existing supplier reconciliation and independent recovery records. External Stripe testing and collection each require separate approval.
+
 ## Promise and positioning
 
 Answer while I am unavailable, call on my behalf and send me the result in my language. Users can resolve a phone question entirely by text. Preserve the existing human-facing promise and Milano Cinema direction. “Give your AI a phone” explains the integration in plugin listings. The service works for people who prefer or require text, even without an external assistant. No final brand choice.
@@ -27,7 +35,7 @@ A public price inquiry needs no personal details. Order tracking may need an ord
 
 ## Economics and boundaries
 
-Offer outbound service without forwarding. Only customers setting up forwarding need a permanent personal number in the initial product. Shared outbound identities require approved routes. Promise a callback only when an unambiguous inbound route exists. No automatic 24-hour number rental per task. Keep recurring subscriptions, usage accounting and an internal zero-price indefinite offer. Compare task packs before choosing a first paid offer. Keep retail charging separate from supplier costs. No paid overage by default.
+Offer outbound service without forwarding. Only customers setting up forwarding need a permanent personal number in the initial product. Shared outbound identities require approved routes. Promise a callback only when an unambiguous inbound route exists. No automatic 24-hour number rental per task. Keep recurring subscriptions, usage accounting and an internal zero-price indefinite offer. Evaluate task packs later using measured cost per useful outcome. Keep retail charging separate from supplier costs. No paid overage by default.
 
 Events Lab tested the general client mechanism per owner report. This product has synthetic two-conversation delivery. Qualify product-specific isolation and re-entry separately. Hosted notifications are optional. Private results must remain retrievable by an authorized client. A lost acknowledgement cannot justify another dial.
 
