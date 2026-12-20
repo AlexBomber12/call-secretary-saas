@@ -865,7 +865,7 @@
     {#if line && page !== 14 && me.workspace}<article
         class={{ compact: line.state !== "pending" }}
       >
-        <small
+        <small data-line-state={line.state}
           >{t[7]} · {labels.states[line.state as keyof typeof labels.states] ??
             line.state}</small
         >

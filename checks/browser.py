@@ -176,7 +176,7 @@ for i in [1, 2]:
     wait("document.querySelector('article button')?.innerText.includes('проверил')")
     click("article button")
 step = 7
-wait("document.querySelector('article small')?.innerText.includes('active')")
+wait("document.querySelector('article small[data-line-state=active]')?.innerText.toLowerCase().includes('активен')")
 from concurrent.futures import ThreadPoolExecutor
 
 with ThreadPoolExecutor(1) as pool:

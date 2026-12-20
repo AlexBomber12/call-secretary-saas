@@ -109,6 +109,9 @@ for (const width of [360, 1280]) {
   test("personal workspace " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
     const writes = await fixture(page, false);
+    await expect(
+      page.locator("article small[data-line-state=active]"),
+    ).toHaveText("Номер · Активен");
     await page.locator(".message").first().click();
     await page.locator("details summary").click();
     await expect(page.getByText("Martedì alle nove?")).toBeVisible();
