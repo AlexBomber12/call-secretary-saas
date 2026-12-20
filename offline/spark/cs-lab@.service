@@ -1,0 +1,27 @@
+[Unit]
+Description=One synthetic voice lab request
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I -B /opt/cs-lab/control.py serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+WorkingDirectory=/opt/cs-lab
+UMask=0077
+RuntimeMaxSec=25min
+TasksMax=96
+MemoryMax=512M
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/cs-lab
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32

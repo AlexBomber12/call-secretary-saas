@@ -26,6 +26,26 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
 
+## Optional Spark controller
+
+Install once on the existing arm64 lab host from a clean, operator-reviewed revision. As the checkout owner, use `bash offline/spark/install-control.sh FULL_COMMIT_ID` at the repository root. Inspect the installer and units before granting sudo. It expects systemd, Python 3.11+, the existing sg-audit primary group, local Docker, the previously built TTS image pinned in the installer, the pinned Whisper image and about 4 GB free on /opt. Nothing is pulled. It copies and hashes the prepared model files, creates a locked cs-lab service account and installs a separate root-owned snapshot. The user checkout is never a runtime mount.
+
+The local systemd socket accepts commands from the sg-audit group. No SSH keys, group memberships, sudoers changes or TCP listeners are needed. Do not share that group with other users. The root handler accepts a short fixed grammar, serializes jobs, and brokers at most 18 bounded requests to two fixed image IDs over a private socketpair. The Python dialogue controller runs as cs-lab without supplementary groups. No user-supplied paths, content, free-form flags, software updates or arbitrary Docker operations are exposed. The media jobs have no network. The host controller uses shared local Ollama. A compromised Docker daemon or compromised host administrator is outside this boundary.
+
+```bash
+/usr/local/bin/cs-lab status
+/usr/local/bin/cs-lab calibrate
+/usr/local/bin/cs-lab result
+# Wait for exit=0 before the next job
+/usr/local/bin/cs-lab trial ru 356 clean
+/usr/local/bin/cs-lab result
+/usr/local/bin/cs-lab scene officina gap 1
+```
+
+A started response only acknowledges submission. Poll result until idle. Read the exit marker and check the revision, job and timestamp. Missing exit means interrupted or incomplete. Status probes memory, GPU use and Ollama occupancy. Only the latest job output is kept in /run/cs-lab until replacement or reboot. The service lifetime is limited to 25 minutes. Do not run spark.sh concurrently, its checkout lock is separate. Neither lock reserves the shared GPU. Defer work during Speakr use. A timeout does not guarantee immediate release of already submitted inference or Docker work.
+
+To revoke access, run `sudo systemctl disable --now cs-lab.socket` after the active job finishes. This leaves files and the locked account intact. To resume, run `sudo systemctl enable --now cs-lab.socket`. A Git pull alone cannot change the approved snapshot. Changing the broker or test code requires a new operator-reviewed installation. Never grant sg-audit write access to /opt/cs-lab or permission to run the installer.
+
 ## Speech validation
 
 The host normalizes NFC, typographic dashes, ellipses, selected nonbreaking spaces and paired outer quotation marks before the same strict Piper validation. Invalid speech stops the run. Only the speaker, turn and fixed error category are reported. Do not paste raw model output. No automatic regeneration or truncation occurs.
