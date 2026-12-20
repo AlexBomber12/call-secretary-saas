@@ -6,7 +6,7 @@
 
 ## Delivery sequence
 
-Follow the [ordered implementation plan](DELIVERY.md). These IDs group evidence. Qualify the internal paths through S4 and S5 before S3 commercial integration.
+Follow the [ordered implementation plan](DELIVERY.md). Start with independent [conversation quality](VOICE-QUALITY.md) and inbound behavior. VQ01–VQ05 apply before the family pilot. These IDs group evidence. Qualify the internal paths through S4 and S5 before S3 commercial integration.
 
 | Stage | Outcome | Evidence required before expanding |
 |---|---|---|

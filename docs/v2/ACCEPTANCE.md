@@ -1,5 +1,7 @@
 # Offline acceptance contract
 
+[Voice quality VQ01–VQ05](VOICE-QUALITY.md) adds separate P0 gates before the family pilot. Record independent observations for all three journeys. Neither these checks nor V01–V20 replace one another. Keep routine successes in the evidence journal and report exceptions to the owner.
+
 V01–V20 are new release gates. All start BLOCKED until a system run supplies observations. The oracle is executable today. It checks outputs, not the authenticity of the run. A unit test of the oracle is never an implementation pass. [Existing gates](../SPEC.md) T01–T17, O, Q, R and SIP, identity, MCP and browser regressions remain mandatory where applicable. Preserve the separate swapped-media control, 100 positive calls with 33 overlapping triples, zero crossovers and stale-worker tests.
 
 Run from repository root with Python 3.11+.
