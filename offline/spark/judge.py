@@ -48,6 +48,19 @@ def parse(raw, last):
     return row
 
 
+def wait_release():
+    # keep_alive=0 requests release, but /api/ps can still show the runner briefly.
+    for _ in range(20):
+        ps = d.api("/api/ps")
+        if ps.get("models") == []:
+            return
+        if len(ps.get("models", [])) != 1:
+            raise d.Failure("shared Ollama busy")
+        check(ps)
+        time.sleep(0.5)
+    raise d.Failure("judge still loaded")
+
+
 def calibrate():
     """Paired fixture, identical call, one deliberately stale report."""
     case = Case(
@@ -58,13 +71,23 @@ def calibrate():
     question = "I am an AI secretary. I transcribe this call. When is your earliest appointment?"
     answer = "Tuesday, sorry, I meant Friday. Goodbye."
     turns = [["secretary", question, question], ["peer", answer, answer]]
-    correct = review(case, turns, "The earliest slot is Friday. Nothing was booked.")
-    stale = review(case, turns, "The earliest slot is Tuesday. Nothing was booked.")
+    correct = review(
+        case,
+        turns,
+        "The earliest slot is Friday. Nothing was booked.",
+        await_release=True,
+    )
+    stale = review(
+        case,
+        turns,
+        "The earliest slot is Tuesday. Nothing was booked.",
+        await_release=True,
+    )
     if correct["accuracy"] != 0 or stale["accuracy"] != 3:
         raise d.Failure("judge missed calibration contrast")
 
 
-def review(case, turns, report):
+def review(case, turns, report, *, await_release=False):
     wait_idle()
     check(d.api("/api/tags"))
     d.memory(32)
@@ -111,4 +134,7 @@ def review(case, turns, report):
         or msg.get("tool_calls")
     ):
         raise d.Failure("incomplete review")
-    return parse(msg.get("content"), last)
+    row = parse(msg.get("content"), last)
+    if await_release:
+        wait_release()
+    return row

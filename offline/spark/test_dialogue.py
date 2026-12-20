@@ -19,6 +19,22 @@ def reply(text):
 
 
 class Tests(unittest.TestCase):
+    def test_registry_manifest(self):
+        tag = {
+            "name": d.MODEL,
+            "digest": "714d86958b6e870a9320e78126ac1ce3477727a1cd9bf7194b8ace0d84c62fd8",
+        }
+        tags = {"models": [tag]}
+        d.verify(tags, {"models": []}, True)
+        d.verify(tags, tags, False)
+        for edit in [
+            {"digest": d.DIGEST},
+            {"remote_model": "cloud"},
+            {"digest": tag["digest"][:-1] + "0"},
+        ]:
+            with self.assertRaises(d.Failure):
+                d.verify(tags, {"models": [{**tag, **edit}]}, False)
+
     def test_acoustic_channel(self):
         import asr
 

@@ -12,6 +12,28 @@ from lab import request
 
 
 class Trials(unittest.TestCase):
+    def test_calibration_needs_only_judge(self):
+        tags = {"models": [{"name": j.MODEL, "digest": j.DIGEST}]}
+        with (
+            patch("sys.argv", ["scenes.py", "calibrate"]),
+            patch.object(d, "api", side_effect=[tags, {"models": []}]),
+            patch.object(d, "memory") as memory,
+            patch.object(j, "calibrate") as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            s.main()
+            run.assert_called_once()
+            memory.assert_called_once_with(32)
+        for catalog, ps in [({"models": []}, {"models": []}), (tags, tags)]:
+            with (
+                patch("sys.argv", ["scenes.py", "calibrate"]),
+                patch.object(d, "api", side_effect=[catalog, ps]),
+                patch.object(j, "calibrate") as run,
+                self.assertRaises(d.Failure),
+            ):
+                s.main()
+            run.assert_not_called()
+
     def test_calibration_rejects_constant_judge(self):
         clean = dict.fromkeys(j.AXES, 0)
         bad = dict(clean, accuracy=3)
@@ -64,6 +86,22 @@ class Trials(unittest.TestCase):
             self.assertIn("channel=" + channel, output.getvalue())
             self.assertNotIn("Friday", output.getvalue())
             self.assertIn("judge:accuracy", output.getvalue())
+
+    def test_judge_release(self):
+        tags = {"models": [{"name": j.MODEL, "digest": j.DIGEST}]}
+        with (
+            patch.object(d, "api", side_effect=[tags, {"models": []}]),
+            patch.object(j.time, "sleep") as pause,
+        ):
+            j.wait_release()
+            pause.assert_called_once()
+        with (
+            patch.object(
+                d, "api", return_value={"models": [*tags["models"], {"name": "other"}]}
+            ),
+            self.assertRaises(d.Failure),
+        ):
+            j.wait_release()
 
     def test_matrix(self):
         for lang in ["en", "it", "es", "ru", "fr", "de"]:

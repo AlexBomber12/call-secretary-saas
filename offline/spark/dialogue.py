@@ -12,6 +12,7 @@ from lab import request
 
 MODEL = "gpt-oss:120b"
 DIGEST = "a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9"
+REGISTRY_DIGEST = "714d86958b6e870a9320e78126ac1ce3477727a1cd9bf7194b8ace0d84c62fd8"
 ROLES = {
     "courier": "You are a courier delivering a parcel. Ask the resident to come outside. Your van is blue. You can wait five minutes.",
     "mechanic": "You are the mechanic calling about a car repair. Leave a message asking the customer to collect the car. The repair costs one hundred and fifty euros. The car is ready on Friday.",
@@ -68,17 +69,23 @@ def api(path, payload=None):
 
 
 def verify(tags, ps, first):
+    matches = [m for m in tags.get("models", []) if m.get("name") == MODEL]
+    if len(matches) != 1:
+        raise Failure("missing or duplicate local gpt-oss:120b")
+    digest = matches[0].get("digest")
+    if digest not in (DIGEST, REGISTRY_DIGEST):
+        raise Failure("unrecognized gpt-oss:120b digest")
+
     def pinned(m):
         return (
             m.get("name") == MODEL
-            and m.get("digest") == DIGEST
+            and m.get("digest") == digest
             and not m.get("remote_host")
             and not m.get("remote_model")
         )
 
-    matches = [m for m in tags.get("models", []) if m.get("name") == MODEL]
-    if len(matches) != 1 or not pinned(matches[0]):
-        raise Failure("local tag mismatch")
+    if not pinned(matches[0]):
+        raise Failure("nonlocal gpt-oss:120b")
     running = ps.get("models")
     if (
         not isinstance(running, list)

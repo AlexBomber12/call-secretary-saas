@@ -222,7 +222,10 @@ def main():
         return
     parser = argparse.ArgumentParser()
     if sys.argv[1:] == ["calibrate"]:
-        d.preflight()
+        judge.check(d.api("/api/tags"))
+        if d.api("/api/ps").get("models") != []:
+            raise d.Failure("shared Ollama busy")
+        d.memory(32)
         judge.calibrate()
         print("judge distinguished the corrected day from a stale report")
         return

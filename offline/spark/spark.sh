@@ -41,7 +41,7 @@ case "$1" in
         exec 9>.run/benchmark.lock
         flock -n 9 || { echo 'Lab busy.' >&2; exit 1; }
         if [[ $1 != bench-tts ]]; then
-            [[ -f .run/large-v3/model.bin ]] || { echo 'Run prepare-asr first.' >&2; exit 1; }
+            [[ $1 == calibrate || -f .run/large-v3/model.bin ]] || { echo 'Run prepare-asr first.' >&2; exit 1; }
             for sample in 1 2 3; do
                 busy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)
                 [[ $busy =~ ^[0-9]+$ && $busy -le 10 ]] || {
