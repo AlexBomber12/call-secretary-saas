@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 #[path = "../checkpoint.rs"]
 mod checkpoint;
+#[path = "../delegation.rs"]
+mod delegation;
 #[path = "../invoice.rs"]
 mod invoice;
 #[path = "../mail.rs"]
@@ -498,9 +500,12 @@ async fn route(
                 out = oauth::consent(&mut tx, w, &browser, ticket, (verb == "POST").then_some(&v))
                     .await?;
             }
+            ("GET" | "POST", ["mcp", "delegation"]) if sandbox() => {
+                out = delegation::settings(&mut tx, w, (verb == "POST").then_some(&v)).await?;
+            }
             ("GET", ["mcp"]) if sandbox() => {
                 out = val!(
-                    "select jsonb_build_object('active',exists(select from ai_grants where ws=$1 and expires>now()),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",
+                    "select jsonb_build_object('active',exists(select from ai_grants where ws=$1 and expires>now() and not exists(select from oauth_secrets where ws=$1 and kind='code')),'expires',(select expires from ai_grants where ws=$1 and expires>now()),'subscribed',exists(select from ai_subscriptions where ws=$1 and expires>now()))",
                     w
                 );
             }
@@ -551,7 +556,7 @@ async fn route(
                 out = personal::create(&mut tx, w, &v, None).await?;
             }
             ("POST", ["tasks", id, "confirm"]) if sandbox() => {
-                let request = outbound::approve(&mut tx, w, uuid(id)?, &v).await?;
+                let request = outbound::approve(&mut tx, w, uuid(id)?, &v, None).await?;
                 tx.commit().await?;
                 tokio::spawn(outbound::dispatch(p, w, request));
                 return Ok(reply(out));
