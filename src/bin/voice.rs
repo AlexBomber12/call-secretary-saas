@@ -135,6 +135,13 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         settings: V::Null,
         assignment,
     };
+    let approved = if v["outbound"] == true {
+        ensure!(sandbox() && row.get::<&str, _>("state") == "active");
+        Some(sqlx::query_scalar::<_,String>("select title from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
+            .bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).fetch_one(&mut *t).await?)
+    } else {
+        None
+    };
     if row.get::<&str, _>("state") == "active" {
         let (hold, rate) = profiles::reservation(&mut t).await?;
         let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets where started>=date_trunc('month',now(),'UTC') or state in ('active','blocked')").bind(w).bind(hold).fetch_one(&mut *t).await?;
@@ -159,6 +166,9 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             .abs_diff(v["time"].as_u64().unwrap_or_default() as u128)
             < 650
     );
+    if let Some(title) = approved {
+        c.settings["outbound"] = V::String(title);
+    }
     t.commit().await?;
     map.lock().unwrap().insert(id, c);
     s.write_all(b"OK").await?;
@@ -187,7 +197,7 @@ async fn stream(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         _=sleep_until(c.at+sec(300))=>break "partial",
         _=renew.tick()=>{
         let at=Instant::now();
-        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.state='active')").bind(id).bind(c.f).bind(c.assignment).execute(p);
+        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.state='active' and exists(select from accounts u where u.ws=a.ws and not u.disabled))").bind(id).bind(c.f).bind(c.assignment).execute(p);
         match timeout(Duration::from_millis(800),q).await{
         Ok(Ok(r)) if r.rows_affected()==1 && Instant::now()<deadline=>deadline=at+sec(10),
         Ok(Ok(_))=>break "interrupted",

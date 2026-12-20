@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
-async fn gateway(command: Option<V>) -> Result<V> {
+pub(super) async fn gateway(command: Option<V>) -> Result<V> {
     ensure!(sandbox());
     let nonce = token();
     let mut req = json!({"at":now()?,"nonce":nonce});

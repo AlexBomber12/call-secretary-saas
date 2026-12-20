@@ -70,6 +70,7 @@ def inspect(snapshot, name, deleted, kept):
         b"1" if name == "old_copy" else b"0"
     )
     psql(b"""begin; update accounts set disabled=true; truncate sessions,flows,oauth_pending,oauth_secrets,mail_codes,vault_values,invites,challenges,link_index,ai_grants,ai_subscriptions,ai_events;
+ update outbound_tasks set state='unknown',version=version+1 where state='calling';
  delete from sip_changes where outcome in ('pending','blocked');
  update vault_slots set state='failed';
  update bindings set revoked=now(),link=null,confirmed=false;

@@ -186,5 +186,6 @@ print("PASS internal network without default route, egress canary unreachable")
             interactive()
     else:
         run("run", "--rm", "--no-deps", "acceptance")
+        run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/outbound.py")
 finally:
     run("down", "--volumes")

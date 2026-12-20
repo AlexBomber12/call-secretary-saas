@@ -133,7 +133,30 @@ def finish(s, q, result):
     return result
 
 
+def originate(q):
+    # No client-supplied channel, URI, context or CLI fragments.
+    import uuid
+
+    route = q["line"]
+    attempt = uuid.UUID(q["attempt"]).hex
+    if route not in LINES or not 0 < q["deadline"] - time.time() <= 11:
+        raise ValueError()
+    # Persist a one-shot receipt before handing the attempt to the PBX.
+    now = time.time()
+    for path in ROOT.glob("*.dial"):
+        if now - path.stat().st_mtime > 60:
+            path.unlink()
+    receipt = ROOT / (attempt + ".dial")
+    if receipt.exists():
+        return "submitted"
+    write(receipt, "issued")
+    cli(f"channel originate PJSIP/lab700/sip:700@127.0.0.1:5060 extension {route[-1]}{attempt}@outbound")
+    return "submitted"
+
+
 def operate(q):
+    if "originate" in q:
+        return originate(q["originate"])
     s = read()
     line = q["line"]
     if line not in LINES:

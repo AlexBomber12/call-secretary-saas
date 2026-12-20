@@ -35,6 +35,16 @@ elif __name__ == "__main__":
     signal.setitimer(signal.ITIMER_REAL, 1.1)
     while input().strip():
         pass
+    if sys.argv[1] == "outbound":
+        token = sys.argv[2]
+        if len(token) != 33 or token[0] not in "123":
+            sys.exit(1)
+        cid = str(uuid.UUID(token[1:]))
+        send(dict(id=cid, time=int(time.time()*1000), ingress="line"+token[0],
+                  did="+39060000"+token[0], outbound=True))
+        print("SET VARIABLE CALL_UUID " + cid, flush=True)
+        input()
+        sys.exit(0)
     route = sys.argv[1]
     did = "+39060000" + route[-1]
     cid = str(uuid.uuid4())

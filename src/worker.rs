@@ -66,7 +66,7 @@ async fn step(p: &PgPool) -> Result<bool> {
         }
         t.commit().await?;
     } else {
-        let binding=sqlx::query("select b.chat,b.full_text,c.summary from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
         t.commit().await?;
         let result = if let Some(row) = binding {
             let text = if row.get("full_text") {
@@ -74,10 +74,20 @@ async fn step(p: &PgPool) -> Result<bool> {
             } else {
                 "New message"
             };
+            let task = row.get::<Option<Uuid>, _>("task");
+            let label = if task.is_some() && row.get("full_text") {
+                if row.get::<&str, _>("outcome") == "complete" && !text.trim().is_empty() {
+                    "Task reply · "
+                } else {
+                    "Partial task · "
+                }
+            } else {
+                ""
+            };
             let msg = format!(
-                "{} · {} {}",
+                "{label}{} · {} {}",
                 text.chars().take(3500).collect::<String>(),
-                &id.to_string()[..10],
+                &task.unwrap_or(id).to_string()[..10],
                 env("ORIGIN")
             );
             send(p, row.get("chat"), &msg)
