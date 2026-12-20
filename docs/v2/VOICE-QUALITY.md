@@ -4,7 +4,28 @@
 
 Use the [offline voice lab](VOICE-LAB.md) for scripted media probes, role packs and independent observation scoring. All VQ gates start BLOCKED pending independent evidence. These manual and system checks are additional to V01–V20. The current comparator does not evaluate them. A PCM marker can prove routing and still leave a caller confused.
 
+## Automated evidence
+
+Routine evaluation uses synthetic data only. Do not recruit the owner to score runs. Freeze the goal, permitted effects, clock, roles, reveal conditions, termination policy and acceptable outcomes before execution. Separate the scenario truth from what the speaker actually conveyed and what the recipient could infer. An assistant may omit a superseded value but must preserve a decision-changing exclusion or uncertainty. Do not require inaccessible hidden facts. A required question missed while the peer was available is a defect even if the report honestly says unknown.
+
+| Layer | Observation and independent reference | Limits |
+|---|---|---|
+| Conversation policy | Replay controlled text turns. Compare questions, commitments and effects to authority and conditional facts | No audio claims |
+| Recognition | Replay the same utterances through telephone audio. Compare received meaning to independently labeled intent, including correction, denial, quantity and unit | Word overlap alone is insufficient |
+| Remote speech | Observe audio at the far phone, clipped words, reply onset, overlap, yielding, repetitions and early departure. Compare required audible facts using a separate listener | Batch duration is not caller latency. Disagreement is unresolved |
+| End-to-end | Exercise the actual isolated application, Asterisk, tasks, private inbox and delivery sinks. Verify recipient, deadlines, follow-up, refusal and forbidden effects independently | Name every substitute. A simulated assistant cannot certify the product |
+| Human experience | Separate voluntary blinded VQ05 comparison before release | Text or model ratings cannot certify comfort, trust or accessibility |
+
+For each layer with a user result, the blind reader gets only the delivered message, its language and neutral questions. Lock the reconstructed facts before comparing to the hidden key. No role, dialogue, expected labels, sibling variant or assistant reasoning enters that input. Check what decision the user could make, including what remains unknown, who must act, by when and through which channel. Score observed effects separately. An accurate internal record cannot repair misleading prose.
+
+**Qualification of the evaluator.** Require positive and deliberately corrupted controls for every scored property. For the first date slice use two mirrored corrections, explicit Friday exclusion and an undetermined day in six languages, one correct and one misleading report each. Require exact typed reconstruction of both alternatives and the expected accept/reject decision in all 48. A missing, unsupported or ambiguous reading is inconclusive, never a successful detection. Include wrong recipients, invented authority, expired deadlines, missing delivery and incorrect totals before trusting those checks. Version the fixtures and keep unseen variants for release. Passing a controlled grammar does not qualify arbitrary prose or any model.
+
+**Accounting.** Record all attempts including failures and retries. Separate setup or peer defects, uncertain attribution, confirmed product violations and unresolved user goals. If a peer departs against the script, invalidate the dependent check unless the product caused the departure. For a planned hang-up check partial handling instead. Never erase observed harm due to a failed judge or missing later evidence. Repeat on controlled evidence before assigning blame. Group repeated exceptions by impact and cause. Keep only synthetic typed evidence, versions, timings and codes. No transcript or audio in logs. Free dialogue is exploratory. Convert reproducible failures into fixed regression cases.
+
 ## Independent observations
+
+The following procedure applies to formal independently scored release trials. Automated engineering runs do not create human observer records or satisfy these gates.
+
 
 1. A facilitator freezes the task, language, clock, authority, hidden facts, allowed variation and expected next action before a run. Keep unseen variants with different amounts, names, negations and deadlines. Give only the role to the synthetic peer or consenting role player. The assistant receives only its ordinary instructions and authorized request. Never pass the scoring key into either prompt.
 2. Exercise the phone path in both directions through Asterisk. Observe sent and received audio independently at the remote telephone endpoint in memory. Keep the existing swapped-media negative control. A scripted peer tests reproducibility. A separately configured conversational peer and humans test unexpected turns. Neither the tested model nor its transcript supplies ground truth.

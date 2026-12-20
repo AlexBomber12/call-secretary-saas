@@ -6,6 +6,12 @@ Two instruments answer different questions. Neither closes VQ01–VQ05. Use only
 
 See the [isolated Spark voice project](../../offline/spark/README.md) for standalone multilingual synthesis and a separately gated GPU round trip. It does not change the default VM or call providers.
 
+## Date controls
+
+Run `python3 checks/test_date_controls.py` and `python3 checks/date_controls.py` from the repository root. No Spark, speaker, network, GPU or provider is involved. The first instrument is a controlled-language reference reader and a comparator, not a general natural-language evaluator. Fixed synthetic reports are test fixtures. Each reader call sees just one report and its language. Expected decisions are held separately. A short report may state only the current value. An explicit exclusion differs from the day being unknown. Invalid readings block the affected check. A missed injected defect or false alarm fails the calibration. The CLI emits only exception codes and exits nonzero on any failure or missing evidence.
+
+Do not infer VQ02 clearance from these cases. A future model reader must run the same controls independently and then handle held-out phrasing. Existing Spark marker checks and Qwen ratings remain investigative signals. Do not mix them with signed-off human observations.
+
 ## Phone path
 
 Prepare the lab cache and build the sandbox binaries as in the local guide. From the repository root run

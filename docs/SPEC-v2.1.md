@@ -38,6 +38,8 @@ A courier may ask about delivery. The owner can separately permit â€œafter fiveâ
 
 ### Quality and later refinements
 
+The [evaluation contract](v2/VOICE-QUALITY.md#automated-evidence) separates automated engineering evidence from human release evidence. Daily regression runs require no owner listening or labeling. Test the scorer before scoring the assistant. Independently check what was knowable, what crossed the phone path, what the recipient understood and what actually happened. An unresolved task can be handled correctly. Missing a feasible required clarification, inventing certainty or exceeding authority are separate defects. Report invalid trials and missing evidence separately. A simulated secretary or a text judge alone cannot qualify the product.
+
 [Independent voice quality](v2/VOICE-QUALITY.md) is P0 before the family pilot. Technical media checks alone cannot qualify conversation quality. Require independent caller observations and recipient reconstruction. No production recordings for scoring. Technical reports surface exceptions and decisions only. Continue to deliver requested user results.
 
 P1 candidates after these paths work include an open-question view, optional private daily recap, greeting preview, per-number greetings and schedules, and reversible nuisance filtering. Respect language, permission, retention and channel choices. Keep deadlines visible without a recap. Test whether scheduled routing is supported by each carrier before offering it. No contact import or additional LLM is required by default.
