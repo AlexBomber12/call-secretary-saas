@@ -12,7 +12,7 @@ assert a.get(BASE + "mcp").json()["active"] is False
 
 
 def grant(s):
-    v = post(s, "mcp", consent=True).json()["token"]
+    v = post(s, "mcp", consent=True, history=True).json()["token"]
     assert v not in s.get(BASE + "mcp").text
     return v
 
@@ -155,7 +155,31 @@ print(
     "PASS signed verification, message and task updates, stable retry and unsubscribe"
 )
 assert subscribe(ta)["result"]["id"] == sid
-fresh = grant(a)
+web_data = dict(title="website only", idempotency_key=str(uuid.uuid4()))
+web = post(a, "tasks", **web_data).json()
+assert post(a, "mcp", consent=True, history="yes").status_code == 422
+assert tool(ta, "get_task", id=web["id"])["title"] == web["title"]
+fresh = post(a, "mcp", consent=True).json()["token"]
+assert a.get(BASE+"mcp").json()["history"] is False
+assert {t["name"] for t in rpc(fresh, "tools/list")["result"]["tools"]} == {
+    "list_tasks","get_task","create_task","update_task","start_task"
+}
+assert [e["name"] for e in rpc(fresh,"events/list")["result"]["events"]] == ["task.result"]
+assert "error" in subscribe(fresh)
+assert tool(fresh,"get_message",id=msg["id"]) is None
+assert tool(fresh,"list_messages") is None
+assert tool(fresh,"list_tasks")["items"] == []
+assert tool(fresh,"get_task",id=web["id"]) is None
+assert tool(fresh,"create_task",**web_data) is None
+assert tool(fresh,"update_task",id=web["id"],title="other",state="cancelled",version=1) is None
+own_data = dict(title="own task", idempotency_key=str(uuid.uuid4()))
+own = tool(fresh,"create_task",**own_data)
+assert tool(fresh,"create_task",**own_data) == own
+assert [r["id"] for r in tool(fresh,"list_tasks")["items"]] == [own["id"]]
+assert tool(fresh,"get_task",id=own["id"])["title"] == "own task"
+assert tool(fresh,"update_task",id=own["id"],version=1,state="cancelled",title="own task")["version"] == 2
+assert next(r for r in a.get(BASE+"tasks").json() if r["id"]==web["id"])["state"]=="draft"
+print("PASS task-only grant denies unrelated tasks, replay, edits, messages and general events")
 assert not a.get(BASE + "mcp").json()["subscribed"]
 rpc(ta, "tools/list", status=401)
 assert a.delete(BASE + "mcp", headers={"Origin": ORIGIN, "X-CSRF": "1"}).ok
@@ -176,6 +200,7 @@ assert b.get(BASE + "mcp").json() == {
     "active": False,
     "expires": None,
     "subscribed": False,
+    "history": False,
 }
 tb = grant(b)
 subprocess.run(

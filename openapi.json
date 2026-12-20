@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.11.0"
+    "version": "1.13.0"
   },
   "servers": [
     {
@@ -2844,12 +2844,16 @@
           },
           "expires": {
             "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "email",
-          "expires"
+          "expires",
+          "internal"
         ]
       },
       "Integration": {
@@ -3323,6 +3327,9 @@
         "properties": {
           "email": {
             "type": "string"
+          },
+          "internal": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3421,6 +3428,9 @@
             "type": "string"
           },
           "allow": {
+            "type": "boolean"
+          },
+          "history": {
             "type": "boolean"
           }
         },
@@ -3523,12 +3533,16 @@
               "string",
               "null"
             ]
+          },
+          "history": {
+            "type": "boolean"
           }
         },
         "required": [
           "active",
           "subscribed",
-          "expires"
+          "expires",
+          "history"
         ]
       },
       "Permission": {
@@ -3673,6 +3687,9 @@
         "type": "object",
         "properties": {
           "consent": {
+            "type": "boolean"
+          },
+          "history": {
             "type": "boolean"
           }
         },
@@ -3870,6 +3887,9 @@
       "Totals": {
         "type": "object",
         "properties": {
+          "internal": {
+            "type": "boolean"
+          },
           "input": {
             "type": "integer"
           },
@@ -3899,6 +3919,7 @@
           }
         },
         "required": [
+          "internal",
           "input",
           "output",
           "receipts",

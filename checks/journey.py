@@ -71,7 +71,7 @@ if __name__ == "__main__":
     users = [
         login(
             i,
-            post(op, "admin/invitations", email=f"u{i}@example.invalid").json()[
+            post(op, "admin/invitations", email=f"u{i}@example.invalid", internal=i!=2).json()[
                 "invite"
             ],
         )
@@ -93,6 +93,12 @@ if __name__ == "__main__":
         if r.ok:
             assert s.get(BASE + "admin/health").status_code == 403
             assert post(s, "enrollment/claim").status_code == 403
+    for i, member in enumerate(users,1):
+        costs = member.get(BASE+"costs")
+        if costs.ok:
+            assert costs.json()["internal"] is (i != 2)
+        else:
+            assert costs.status_code == 403 and i in (3,4)
     print("PASS capacity race and callback replay")
     from caller import call
     import time, os

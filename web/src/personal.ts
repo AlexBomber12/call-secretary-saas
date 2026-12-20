@@ -34,7 +34,9 @@ export const personal = {
     apply: "Сохранить разрешение",
     stop: "Отключить запуск из чата",
     scope:
-      "Мой AI сможет читать все мои сообщения и расшифровки, видеть, создавать, менять и отменять исходящие задачи. Обновления содержат только идентификатор, тип и версию записи. Реальные звонки отключены.",
+      "AI сможет создавать поручения, читать их результаты, изменять и отменять свои черновики. Реальные звонки отключены.",
+    history:
+      "Также разрешить чтение всех сообщений, расшифровок и поручений и изменение или отмену других черновиков",
     consent: "Разрешаю этот доступ на 24 часа",
     issue: "Создать ключ",
     active: "Доступ до",
@@ -100,7 +102,9 @@ export const personal = {
     apply: "Salva permesso",
     stop: "Disattiva chiamate dalla chat",
     scope:
-      "La mia IA potrà leggere tutti i miei messaggi e trascrizioni e consultare, creare, modificare e annullare le attività in uscita. Gli eventi contengono solo ID, tipo e versione. Le chiamate reali sono disattivate.",
+      "L’IA può creare incarichi, leggerne i risultati, modificare e annullare le proprie bozze. Le chiamate reali sono disattivate.",
+    history:
+      "Consenti anche di leggere tutti i messaggi, le trascrizioni e gli incarichi e di modificare o annullare altre bozze",
     consent: "Autorizzo questo accesso per 24 ore",
     issue: "Crea chiave",
     active: "Accesso fino a",
@@ -166,7 +170,9 @@ export const personal = {
     apply: "Save permission",
     stop: "Disable calls from chat",
     scope:
-      "My AI can read all my messages and transcripts and view, create, edit and cancel outbound tasks. Updates contain only a record ID, type and version. Real calls are disabled.",
+      "AI can create tasks, read their results, edit and cancel its own drafts. Real calls are disabled.",
+    history:
+      "Also allow reading all messages, transcripts and tasks and editing or cancelling other drafts",
     consent: "Allow this access for 24 hours",
     issue: "Create key",
     active: "Access until",

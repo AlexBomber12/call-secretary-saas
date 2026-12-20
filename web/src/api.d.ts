@@ -2866,6 +2866,7 @@ export interface components {
             id: string;
             email: string;
             expires: string;
+            internal: boolean;
         };
         Integration: {
             provider: string;
@@ -2998,6 +2999,7 @@ export interface components {
         };
         Invite: {
             email: string;
+            internal?: boolean;
         };
         Issued: {
             invite: string;
@@ -3026,6 +3028,7 @@ export interface components {
         Decision: {
             ticket: string;
             allow: boolean;
+            history?: boolean;
         };
         EmailStart: {
             email: string;
@@ -3053,6 +3056,7 @@ export interface components {
             active: boolean;
             subscribed: boolean;
             expires: string | null;
+            history: boolean;
         };
         Permission: {
             number: string;
@@ -3084,6 +3088,7 @@ export interface components {
         };
         Authorize: {
             consent: boolean;
+            history?: boolean;
         };
         Task: {
             /** Format: uuid */
@@ -3136,6 +3141,7 @@ export interface components {
             currency: string;
         };
         Totals: {
+            internal: boolean;
             input: number;
             output: number;
             receipts: number;

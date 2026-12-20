@@ -187,7 +187,10 @@ issued = post(op, "admin/invitations", email="u9@example.invalid").json()
 invites = op.get(BASE + "admin/invitations")
 assert issued["invite"] not in invites.text and "token" not in invites.text
 pending = next(x for x in invites.json() if x["id"] == issued["id"])
-assert set(pending) == {"id", "email", "expires"}
+assert set(pending) == {"id", "email", "expires", "internal"}
+assert pending["internal"] is False
+assert post(op, "admin/invitations", email="u9@example.invalid", internal="yes").status_code == 422
+assert post(s, "admin/invitations", email="u9@example.invalid", internal=True).status_code == 403
 assert op.delete(
     BASE + "admin/invitations/" + pending["id"],
     headers={**headers, "Idempotency-Key": str(uuid.uuid4())},

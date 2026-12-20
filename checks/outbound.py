@@ -14,7 +14,7 @@ assert os.getenv("VM_ONLY") == "ramfs" or os.getenv("OUTBOUND_LAB") == "compose"
 assert not any(row.split()[1] == "00000000" for row in open("/proc/net/route").readlines()[1:])
 a, b, op = login(1), login(2), login(0)
 peer = "http://peer:8000/"
-tokens = {s: post(s, "mcp", consent=True).json()["token"] for s in (a, b)}
+tokens = {s: post(s, "mcp", consent=True, history=True).json()["token"] for s in (a, b)}
 
 
 def rpc(s, method, **params):
@@ -114,6 +114,13 @@ assert tool(a,"get_message",id=cid) is None
 print("PASS O03 deletion removed task feedback and issued a metadata update")
 
 from chat_results import run
+tokens[a] = post(a, "mcp", consent=True).json()["token"]
+assert a.get(BASE+"mcp").json()["history"] is False
+assert tool(a,"get_task",id=tid) is None
+assert tool(a,"get_message",id=cid) is None
+assert tool(a,"list_messages") is None
+assert "error" in rpc(a,"events/subscribe", name="secretary.updated", arguments={}, delivery=delivery)
+print("PASS task-only grant denies prior results, transcripts and general events")
 run(a,b,tool,rpc,post,wait,peer,BASE)
 prior=a.get(BASE+"mcp/delegation").json()
 tokens[a]=post(a,"mcp",consent=True).json()["token"]
@@ -147,6 +154,8 @@ if os.getenv("VM_ONLY") == "ramfs":
     count = sql("select count(*) from slots")
     denied = post(a,"tasks",title="Budget denied",destination="+15145550123",idempotency_key=str(uuid.uuid4())).json()
     assert post(a,"tasks/"+denied["id"]+"/confirm",version=1,destination=denied["destination"]).ok
+    assert tool(a,"get_task",id=denied["id"]) is None
+    tokens[a]=post(a,"mcp",consent=True,history=True).json()["token"]
     wait(lambda: tool(a,"get_task",id=denied["id"])["state"]=="unknown")
     attempt=sql(f"select attempt from outbound_tasks where id='{denied['id']}'")
     assert not (Path("/var/lib/cs-sip")/(uuid.UUID(attempt).hex+".dial")).exists()

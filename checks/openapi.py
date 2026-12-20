@@ -8,7 +8,7 @@ Detail id:u started outcome summary:n transcript:a
 Line did state direct:b verified:b linked:b
 Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
-Invitation id:u email expires
+Invitation id:u email expires internal:b
 Integration provider mode
 SipStatus line:u did ingress state ver:i epoch:i active:i previous:j draft:i outcome healthy:b registered:b
 SipRequest line:u epoch:i version:i action
@@ -26,13 +26,13 @@ Rotation target slot version:i generation:i
 Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
 Apply target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
 Preview proof hold:i registration version:i
-Invite email
+Invite email internal:b?
 Issued invite id:u
 Inventory did ingress secret_ref
 Transition state reason ver:i cancelled:b?
 Start invite?
 OAuthPending pending:b client ticket
-Decision ticket allow:b
+Decision ticket allow:b history:b?
 EmailStart email invite?
 EmailVerify code
 URL url
@@ -40,11 +40,11 @@ Challenge code
 Confirm forwarded:b
 Consent full:b
 Link token
-Grant active:b subscribed:b expires:n
+Grant active:b subscribed:b expires:n history:b
 Permission number question
 Delegation generation:u permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
 DelegationEdit generation:u? permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
-Authorize consent:b
+Authorize consent:b history:b?
 Task id:u created version:i title state call_id:n result:n destination chat_required:b subscribed:b
 TaskDraft title idempotency_key:u destination?
 SavedTask id:u title state version:i destination
@@ -52,7 +52,7 @@ ApproveTask version:i destination
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
-Totals input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Totals internal:b input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
 Charge id:u state started rate input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
 Invoice id:u provider reference amount:i currency
 InvoiceApply id:u provider reference amount:i currency proof
@@ -239,7 +239,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.11.0"),
+            info=dict(title="Family Secretary", version="1.13.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
