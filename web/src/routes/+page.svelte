@@ -4,6 +4,7 @@
     fn();
   };
 
+  import Cafe from "../Cafe.svelte";
   import { onMount } from "svelte";
   import { personal } from "../personal";
   import { sipCopy } from "../sip";
@@ -652,16 +653,8 @@
   {:else if !me}
     <div class="hero">
       <section>
-        <small>● {t[47]}</small>
-        <h1>{t[0]}</h1>
+        <Cafe {locale} badge={t[47]} />
         <p>{t[1]}</p>
-        <div class="wave" aria-hidden="true">
-          {#each Array(48) as _, i}<i
-              style:height={12 +
-                Math.abs(Math.sin(i * 0.47) * Math.cos(i * 0.12)) * 88 +
-                "%"}
-            ></i>{/each}
-        </div>
       </section>
       <article>
         <h2>{t[2]}</h2>
@@ -1717,25 +1710,51 @@
     gap: 3vw;
     grid-template-columns: 1.35fr 1fr;
   }
-  .hero {
-    margin: 10vh 0;
+
+  :global(body:has(.hero)),
+  header:has(+ main .hero) {
+    background: #faf5e9;
+    color: #271b15;
   }
-  .hero p {
-    font-size: 18px;
+  header:has(+ main .hero) span {
+    color: #b63019;
+  }
+  main:has(.hero) {
+    width: min(92%, 1320px);
+  }
+  .hero {
+    margin: 6vh 0;
+    color: #271b15;
+    grid-template-columns: 1.7fr minmax(325px, 1fr);
+  }
+  .hero article {
+    border-color: #e6d9c4;
+    border-radius: 4px;
+    background: #fffcf5;
+  }
+  .hero h2 {
+    margin-top: 0;
+    font:
+      normal clamp(26px, 2.4vw, 36px)/1.1 Georgia,
+      serif;
+  }
+  .hero p,
+  main:has(.hero) footer {
+    color: #544439;
+  }
+  .hero section p {
+    margin: 14px 0 0;
+    max-width: 65ch;
+    font-size: 17px;
   }
   .hero button {
     width: 100%;
+    background: #b7311b;
+    border-radius: 30px;
   }
-  .wave {
-    display: flex;
-    align-items: center;
-    gap: 1%;
-    height: 90px;
-  }
-  i {
-    width: 1%;
-    background: #25927c;
-    border-radius: 8px;
+  .hero button.light {
+    background: #f1e7d8;
+    color: #321b11;
   }
   small {
     color: #196652;
@@ -1754,9 +1773,7 @@
       display: block;
       margin: 26px 0;
     }
-    .wave {
-      height: 42px;
-    }
+
     header {
       gap: 4px;
       padding: 12px 4%;
