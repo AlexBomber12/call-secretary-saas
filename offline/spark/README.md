@@ -26,6 +26,10 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
 
+## Speech validation
+
+The host normalizes NFC, typographic dashes, ellipses, selected nonbreaking spaces and paired outer quotation marks before the same strict Piper validation. Invalid speech stops the run. Only the speaker, turn and fixed error category are reported. Do not paste raw model output. No automatic regeneration or truncation occurs.
+
 ## Generated trials and independent review
 
 Only synthetic lab data. The six Piper voices and local Whisper use the selected language. No automatic language detection. Use the same idle Spark and model prerequisites as scenes. During preparation only, check available storage and installed tags. If absent, pull the judge separately (about 9 GB). Do not replace an existing mismatched tag. The lab checks the local manifest SHA-256 in judge.py and rejects remote aliases. No inference-time pulls.

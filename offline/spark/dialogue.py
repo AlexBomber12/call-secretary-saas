@@ -4,11 +4,12 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from http.client import HTTPConnection
 from pathlib import Path
 
 import run
-from lab import request
+from lab import InvalidTurn, request
 
 MODEL = "gpt-oss:120b"
 DIGEST = "a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9"
@@ -95,6 +96,21 @@ def verify(tags, ps, first):
         raise Failure("shared Ollama busy")
 
 
+# Map common speech typography before applying the existing Piper input contract.
+PUNCTUATION = str.maketrans(
+    {
+        "—": "-",
+        "–": "-",
+        "‑": "-",
+        "‐": "-",
+        "…": "...",
+        "\u00a0": " ",
+        "\u202f": " ",
+        "\u2009": " ",
+    }
+)
+
+
 def answer(response, lang="en"):
     msg = response.get("message", {})
     if (
@@ -108,14 +124,24 @@ def answer(response, lang="en"):
     text = msg.get("content")
     if not isinstance(text, str):
         raise Failure("missing speech")
-    text = re.sub(r"[:;](?= )", ",", text.strip())
+    text = unicodedata.normalize("NFC", text.strip()).translate(PUNCTUATION)
+    if len(text) >= 2 and (text[0], text[-1]) in (
+        ("«", "»"),
+        ("“", "”"),
+        ("„", "“"),
+        ('"', '"'),
+    ):
+        text = text[1:-1].strip()
+    text = re.sub(r"[:;](?= )", ",", text)
     text = re.sub(
         r"€\s*(\d{1,3})\b(?![.,]\d)", r"\1 euro" if lang == "it" else r"\1 euros", text
     )
     try:
         return request(json.dumps({"lang": lang, "text": text}).encode())[1]
+    except InvalidTurn as exc:
+        raise Failure(f"invalid spoken output ({exc})") from None
     except ValueError:
-        raise Failure("invalid spoken output") from None
+        raise Failure("invalid spoken output (envelope)") from None
 
 
 def generate(messages, lang="en"):

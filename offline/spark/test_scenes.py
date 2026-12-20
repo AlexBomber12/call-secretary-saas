@@ -18,6 +18,22 @@ def sample():
 
 
 class Scenes(unittest.TestCase):
+    def test_trial_rejected_output_stops_before_second_audio(self):
+        voice = Mock(side_effect=lambda text: text)
+        case, opening, _ = s.trials.build("ru", 356)
+        with self.assertRaisesRegex(
+            s.d.Failure, r"peer turn=1: invalid spoken output \(character\)"
+        ):
+            s.play(
+                "generated",
+                356,
+                Mock(side_effect=s.d.Failure("invalid spoken output (character)")),
+                voice,
+                case=case,
+                opening=opening,
+            )
+        voice.assert_called_once_with(opening)
+
     def test_quote_variant_does_not_change_opening_or_leak_facts(self):
         for name in ["garage", "officina"]:
             a = s.variant(name, 1)

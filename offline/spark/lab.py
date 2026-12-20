@@ -21,6 +21,10 @@ LINES = {
 }
 
 
+class InvalidTurn(ValueError):
+    """Fixed rejection codes only. Do not include speech in errors."""
+
+
 def request(data):
     if len(data) > 2048:
         raise ValueError("input too large")
@@ -30,14 +34,18 @@ def request(data):
     lang, text = obj["lang"], obj["text"]
     if not isinstance(lang, str) or lang not in VOICES:
         raise ValueError("unknown voice")
-    if (
-        not isinstance(text, str)
-        or not 1 <= len(text) <= 240
-        or not any(c.isalpha() for c in text)
-        or any(not c.isalnum() and c not in " .,?!'’-¡¿" for c in text)
-        or re.search(r"\d{4}", text)
-    ):
-        raise ValueError("invalid turn")
+    if not isinstance(text, str) or not text:
+        raise InvalidTurn("empty")
+    if len(text) > 240:
+        raise InvalidTurn("length")
+    if re.search(r"\d{4}", text):
+        raise InvalidTurn("digits")
+    if not text.isprintable():
+        raise InvalidTurn("control")
+    if not any(c.isalpha() for c in text):
+        raise InvalidTurn("no_letters")
+    if any(not c.isalnum() and c not in " .,?!'’-¡¿" for c in text):
+        raise InvalidTurn("character")
     return lang, text
 
 

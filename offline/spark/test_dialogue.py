@@ -82,6 +82,44 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 d.verify(tags, ps, True)
 
+    def test_russian_correction_to_voice(self):
+        spoken = d.answer(reply("«Во вторник… нет, простите — в\u00a0пятницу!»"), "ru")
+        self.assertEqual(spoken, "Во вторник... нет, простите - в пятницу!")
+        self.assertEqual(
+            d.answer(
+                reply("Я мастер по ремонту велосипедов. Ближайшее время – пятница."),
+                "ru",
+            ),
+            "Я мастер по ремонту велосипедов. Ближайшее время - пятница.",
+        )
+        with (
+            patch.object(d, "memory"),
+            patch.object(
+                d.run, "invoke", side_effect=[b"wav", b'{"heard":"ok"}']
+            ) as invoke,
+        ):
+            d.audio_turn(spoken, "ru")
+            self.assertEqual(
+                d.request(invoke.call_args_list[0].kwargs["data"]), ("ru", spoken)
+            )
+
+    def test_redacted_rejections(self):
+        for text, reason in [
+            ("", "empty"),
+            ("секрет" * 41, "length"),
+            ("секрет 1234", "digits"),
+            ("секрет\\nвторая строка", "character"),
+            ("секрет\nвторая строка", "control"),
+            ("<секрет>", "character"),
+            ("секрет [вздох]", "character"),
+            ("секрет https://example.invalid", "character"),
+            ("123", "no_letters"),
+        ]:
+            with self.assertRaises(d.Failure) as raised:
+                d.answer(reply(text), "ru")
+            self.assertIn(reason, str(raised.exception))
+            self.assertNotIn("секрет", str(raised.exception))
+
     def test_protocol(self):
         response = Mock(status=200)
         response.read.return_value = b'{"models":[]}'
