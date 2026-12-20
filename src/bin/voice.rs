@@ -176,7 +176,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             ensure!(ok);
             c.f = Some(
                 sqlx::query_scalar(
-                    "insert into slots(id,ws,hold,rate,waiting_answer) values($1,$2,$3,$4,$5) returning fence",
+                    "insert into slots(id,ws,hold,rate,waiting_answer,media_started) values($1,$2,$3,$4,$5,false) returning fence",
                 )
                 .bind(id)
                 .bind(w)
@@ -230,6 +230,25 @@ async fn stream(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     if c.f.is_none() {
         return timeout(sec(30), verify(&mut s, p, &c)).await?;
     }
+    // Claim exactly once before opening an upstream connection. Recovery
+    // can release a never-opened slot only if it wins this same row lock.
+    ensure!(
+        timeout(
+            sec(1),
+            sqlx::query(
+                "update slots set media_started=true
+        where id=$1 and ws=$2 and fence=$3 and state='active' and not media_started
+        and not waiting_answer and lease>clock_timestamp()"
+            )
+            .bind(id)
+            .bind(c.w)
+            .bind(c.f)
+            .execute(p)
+        )
+        .await??
+        .rows_affected()
+            == 1
+    );
     let mut deadline = c.at + sec(10);
     let mut renew = interval(sec(3));
     let mut future = Box::pin(media(s, p, &c));
@@ -377,7 +396,7 @@ async fn finish(p: &PgPool, c: &Call, outcome: &str) -> Result<()> {
 }
 async fn recover(p: &PgPool) -> Result<()> {
     let mut t = p.begin().await?;
-    let r=sqlx::query("update slots set state='blocked',fence=gen_random_uuid() where id=(select id from slots where state='active' and lease<now() order by lease limit 1 for update skip locked) and state='active' and lease<now() returning id,ws").fetch_optional(&mut *t).await?;
+    let r=sqlx::query("update slots set state='blocked',fence=gen_random_uuid() where id=(select id from slots where state='active' and lease<now() order by lease limit 1 for update skip locked) and state='active' and lease<now() returning id,ws,media_started").fetch_optional(&mut *t).await?;
     if let Some(r) = r {
         let w = r.get("ws");
         scope(&mut t, w).await?;
@@ -393,6 +412,10 @@ async fn recover(p: &PgPool) -> Result<()> {
             sqlx::query("update slots set state='closed' where id=$1 and state='blocked' and waiting_answer and not exists(select from seen where id=$1)")
                 .bind(r.get::<Uuid,_>("id")).execute(&mut *t).await?;
             return Ok(t.commit().await?);
+        }
+        if !r.get::<bool, _>("media_started") {
+            sqlx::query("update slots set state='closed',hold=0 where id=$1 and ws=$2 and state='blocked' and not media_started")
+                .bind(r.get::<Uuid,_>("id")).bind(w).execute(&mut *t).await?;
         }
         sqlx::query("insert into jobs(ws,id) values($1,$2) on conflict do nothing")
             .bind(w)

@@ -28,8 +28,18 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
             serde_json::from_value(v["countries"].clone()).map_err(|_| anyhow::anyhow!("422"))?;
         let limit = v["daily_calls"].as_i64().unwrap_or_default();
         let budget = v["daily_micro_eur"].as_i64().unwrap_or_default();
+        let pairs = v["permissions"].as_array().ok_or(anyhow::anyhow!("422"))?;
+        let stop = v["enabled"] == false && v.get("generation").is_some();
+        let generation = if stop {
+            Some(uuid(field(v, "generation")?)?)
+        } else {
+            None
+        };
         ensure!(
-            v.as_object().is_some_and(|o| o.len() == 5)
+            pairs.len() <= 12
+                && countries.is_empty() == pairs.is_empty()
+                && v.as_object()
+                    .is_some_and(|o| o.len() == 6 + usize::from(stop))
                 && v["enabled"] == !countries.is_empty()
                 && countries
                     .iter()
@@ -40,14 +50,43 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
             "422"
         );
         let revision = uuid(field(v, "revision")?)?;
-        ensure!(sqlx::query("update ai_grants set policy_revision=gen_random_uuid(),countries=$3,daily_calls=$4,daily_micro_eur=$5
-            where ws=$1 and policy_revision=$2 and expires>clock_timestamp()
+        for (i, pair) in pairs.iter().enumerate() {
+            let number = field(pair, "number")?;
+            let question = field(pair, "question")?;
+            ensure!(
+                pair.as_object().is_some_and(|o| o.len() == 2)
+                    && !pairs[..i].contains(pair)
+                    && region(number).is_some_and(|c| countries.iter().any(|allowed| allowed == c))
+                    && question.trim() == question
+                    && !question.chars().any(char::is_control),
+                "422"
+            );
+        }
+        ensure!(sqlx::query("update ai_grants set policy_revision=gen_random_uuid(),countries=$3,daily_calls=case when $6::uuid is null then $4 else daily_calls end,daily_micro_eur=case when $6::uuid is null then $5 else daily_micro_eur end
+            where ws=$1 and (($6::uuid is null and policy_revision=$2)
+                 or (generation=$6 and cardinality($3::text[])=0))
+                 and expires>clock_timestamp()
             and not exists(select from oauth_secrets where ws=$1 and kind='code')")
-            .bind(w).bind(revision).bind(countries).bind(limit as i32).bind(budget)
+            .bind(w).bind(revision).bind(countries).bind(limit as i32).bind(budget).bind(generation)
             .execute(&mut **tx).await?.rows_affected()==1,"409");
+        sqlx::query("delete from permitted_questions where ws=$1")
+            .bind(w)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(
+            "insert into permitted_questions(ws,generation,number,question)
+            select ws,generation,p.number,p.question from ai_grants cross join
+            jsonb_to_recordset($2::jsonb) as p(number text, question text) where ws=$1",
+        )
+        .bind(w)
+        .bind(&v["permissions"])
+        .execute(&mut **tx)
+        .await?;
     }
     sqlx::query_scalar(
-        "select jsonb_build_object('revision',policy_revision,'enabled',cardinality(countries)>0,
+        "select jsonb_build_object('revision',policy_revision,'generation',generation,
+        'permissions',coalesce((select jsonb_agg(jsonb_build_object('number',p.number,'question',p.question) order by p.number,p.question)
+         from permitted_questions p where p.ws=$1 and p.generation=ai_grants.generation),'[]'::jsonb),'enabled',cardinality(countries)>0,
         'countries',countries,'daily_calls',daily_calls,'daily_micro_eur',daily_micro_eur,
         'used_calls',used_calls,'used_micro_eur',used_micro_eur)
         from ai_grants cross join delegation_usage where ws=$1 and expires>clock_timestamp()
@@ -79,6 +118,8 @@ pub async fn start(tx: &mut Tx, w: Uuid, g: Uuid, a: &V) -> Result<V> {
     sqlx::query("select 1 from outbound_tasks t join ai_grants g on g.ws=t.ws and g.generation=t.origin_generation
         cross join delegation_usage u where t.ws=$1 and t.id=$2 and t.dedupe=$3 and t.title=$4 and t.destination=$5
         and g.generation=$6 and t.policy_revision=g.policy_revision and $7=any(g.countries)
+        and exists(select from permitted_questions p where p.ws=t.ws and p.generation=g.generation
+             and p.number=t.destination and p.question=t.title)
         and t.created>clock_timestamp()-interval '10 minutes' and t.version=1 and t.state='draft'
         and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp())
         and u.used_calls<g.daily_calls and u.used_micro_eur+$8<=g.daily_micro_eur for update of t")

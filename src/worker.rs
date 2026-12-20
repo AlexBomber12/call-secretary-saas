@@ -33,11 +33,14 @@ async fn step(p: &PgPool) -> Result<bool> {
         let r=sqlx::query("select settings->>'summary' as lang,(select string_agg(body,' ' order by seq) from utterances where id=$1) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
         t.commit().await?;
         let body = r.get::<Option<String>, _>("body").unwrap_or_default();
-        let (text, receipt) = if body.is_empty() {
-            (String::new(), serde_json::Value::Null)
+        let summary = if body.is_empty() {
+            Ok((String::new(), serde_json::Value::Null))
         } else {
-            summarize(p, &body, r.get("lang")).await?
+            summarize(p, &body, r.get("lang")).await
         };
+        // Do not retry an ambiguous paid request or settle its hold.
+        let unavailable = summary.is_err();
+        let (text, receipt) = summary.unwrap_or((String::new(), serde_json::Value::Null));
         let mut t = p.begin().await?;
         scope(&mut t, w).await?;
         let locked=sqlx::query("select 1 from jobs where id=$1 and fence=$2 and state='running' and due>now() for update").bind(id).bind(f).fetch_optional(&mut *t).await?;
@@ -45,9 +48,9 @@ async fn step(p: &PgPool) -> Result<bool> {
             return Ok(true);
         }
         costs::meter(&mut t, id, "responses", &receipt).await?;
-        sqlx::query("update calls set summary=$2 where id=$1")
+        sqlx::query("update calls set summary=$2,summary_unavailable=$3,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
             .bind(id)
-            .bind(text)
+            .bind(text).bind(unavailable)
             .execute(&mut *t)
             .await?;
         let send=sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
@@ -58,7 +61,7 @@ async fn step(p: &PgPool) -> Result<bool> {
         .bind(if send { "pending" } else { "done" })
         .execute(&mut *t)
         .await?;
-        if sandbox() {
+        if sandbox() && !unavailable {
             sqlx::query("update slots set spent=hold,hold=0 where id=$1 and state='closed'")
                 .bind(id)
                 .execute(&mut *t)
@@ -66,16 +69,19 @@ async fn step(p: &PgPool) -> Result<bool> {
         }
         t.commit().await?;
     } else {
-        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
         t.commit().await?;
         let result = if let Some(row) = binding {
-            let text = if row.get("full_text") {
+            let missing = row.get::<bool, _>("summary_unavailable");
+            let text = if missing {
+                "Summary unavailable"
+            } else if row.get("full_text") {
                 row.get::<&str, _>("summary")
             } else {
                 "New message"
             };
             let task = row.get::<Option<Uuid>, _>("task");
-            let label = if task.is_some() && row.get("full_text") {
+            let label = if !missing && task.is_some() && row.get("full_text") {
                 if row.get::<&str, _>("outcome") == "complete" && !text.trim().is_empty() {
                     "Task reply · "
                 } else {

@@ -3054,7 +3054,14 @@ export interface components {
             subscribed: boolean;
             expires: string | null;
         };
+        Permission: {
+            number: string;
+            question: string;
+        };
         Delegation: {
+            /** Format: uuid */
+            generation: string;
+            permissions: components["schemas"]["Permission"][];
             /** Format: uuid */
             revision: string;
             enabled: boolean;
@@ -3065,6 +3072,9 @@ export interface components {
             used_micro_eur: number;
         };
         DelegationEdit: {
+            /** Format: uuid */
+            generation?: string;
+            permissions: components["schemas"]["Permission"][];
             /** Format: uuid */
             revision: string;
             enabled: boolean;

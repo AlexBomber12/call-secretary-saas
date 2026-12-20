@@ -189,8 +189,7 @@ pub async fn exchange_code(p: &PgPool, raw: &[u8]) -> Result<Response> {
                 .bind(w)
                 .execute(&mut *t)
                 .await?;
-            privacy::record("ai_revoke", w).await?;
-            t.commit().await?;
+            privacy::restrict(p, t, "ai_revoke", w).await?;
             bail!("400")
         }
         ensure!(kind == "refresh", "400");

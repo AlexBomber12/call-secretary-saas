@@ -134,12 +134,12 @@ def finish(s, q, result):
 
 
 def originate(q, *, carrier_routes=None):
-    from dial import target, receipt as stamp
+    from dial import target, receipt as stamp, dispatch_valid
     import uuid
 
     route = q["line"]
     attempt = uuid.UUID(q["attempt"]).hex
-    if route not in LINES or not 0 < q["deadline"] - time.time() <= 11:
+    if route not in LINES or not dispatch_valid(q, time.time()):
         raise ValueError()
     channel = target(q["destination"], route, carrier_routes=carrier_routes)
     # Persist a one-shot receipt before handing the attempt to the PBX.
@@ -160,7 +160,9 @@ def originate(q, *, carrier_routes=None):
             old.unlink(missing_ok=True)
     entry = scratch / (attempt+".route")
     with entry.open("x") as f:
-        json.dump({"channel":channel, "deadline":q["deadline"]}, f)
+        json.dump({"channel":channel, "deadline":min(q["deadline"], q["dispatch_until"] / 1000)}, f)
+    if not dispatch_valid(q, time.time()):
+        raise ValueError()
     cli(f"channel originate Local/1{attempt}@cs-place/n extension {route[-1]}{attempt}@outbound")
     return "submitted"
 

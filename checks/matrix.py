@@ -34,11 +34,14 @@ def select(ids):
     return {key: tuple(coverage[key].split()) for key in ids or coverage}
 
 
+extensions = ("quick", "sip", "identity", "mcp")
+
+
 def commands(legacy):
     return {
         **{
             mode: [sys.executable, "checks/run.py", mode]
-            for mode in ("fast", "browser", "faults", "full", "limits")
+            for mode in ("fast", "browser", "faults", "full", "limits", *extensions)
         },
         "compose": [sys.executable, "offline/compose.py", "test"],
         "reference": [
@@ -68,13 +71,20 @@ def main():
         "--run", action="store_true", help="execute locally after LAB.md preparation"
     )
     parser.add_argument("--legacy", help="read-only reference path for T16")
+    parser.add_argument(
+        "--extensions",
+        action="store_true",
+        help="also run outbound, SIP, identity and MCP lab suites",
+    )
     args = parser.parse_args()
     try:
         selected = select(args.ids)
+        if args.extensions:
+            selected.update({mode: (mode,) for mode in extensions})
     except ValueError as exc:
         parser.error(str(exc))
     for key, suites in selected.items():
-        print(key, "+".join(suites), rows[key], flush=True)
+        print(key, "+".join(suites), rows.get(key, "Extension suite"), flush=True)
     if not args.run:
         return 0
     status = {}

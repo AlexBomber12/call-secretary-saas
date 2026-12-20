@@ -91,19 +91,19 @@
   const oauthText = {
     ru: [
       "Подключение ChatGPT · тестовый клиент",
-      "Разрешить этому приложению читать все ваши сохранённые сообщения и расшифровки, создавать, изменять и отменять черновики исходящих задач? Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Звонки не выполняются.",
+      "Разрешить этому приложению читать все ваши сохранённые сообщения и расшифровки, создавать, изменять и отменять черновики исходящих задач? Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Для тестовых звонков нужно отдельное разрешение в настройках.",
       "Разрешить",
       "Отказать",
     ],
     en: [
       "Connect ChatGPT · test client",
-      "Allow this client to read all your retained messages and transcripts and manage outbound drafts? This replaces your previous grant for 24 hours. Revoke in Settings. No calls will be placed.",
+      "Allow this client to read all your retained messages and transcripts and manage outbound drafts? This replaces your previous grant for 24 hours. Revoke in Settings. Simulated calls require separate permission in Settings.",
       "Allow",
       "Deny",
     ],
     it: [
       "Collega ChatGPT · client di prova",
-      "Consenti al client di leggere tutti i tuoi messaggi e le trascrizioni conservati e gestire le bozze in uscita? Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Nessuna chiamata verrà effettuata.",
+      "Consenti al client di leggere tutti i tuoi messaggi e le trascrizioni conservati e gestire le bozze in uscita? Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Le chiamate simulate richiedono un’autorizzazione separata nelle impostazioni.",
       "Consenti",
       "Nega",
     ],
@@ -492,9 +492,10 @@
   let ai = $derived(personal[locale]);
   let consent = $state(false),
     accessKey = $state("");
+  let permissions = $state<S["Permission"][]>([]);
   let policy: S["Delegation"] | undefined = $state();
   let delegated = $state(false),
-    destinations = $state<string[]>([]),
+    destinations = $state<S["DelegationEdit"]["countries"]>([]),
     maxCalls = $state(3),
     maxCost = $state(0.01);
   const regions = {
@@ -509,6 +510,9 @@
   );
   function editDelegation(value?: S["Delegation"]) {
     policy = value;
+    permissions = value?.permissions.length
+      ? value.permissions.map((p) => ({ ...p }))
+      : [{ number: "", question: "" }];
     delegated = value?.enabled ?? false;
     destinations = [...(value?.countries ?? [])];
     maxCalls = value?.daily_calls ?? 3;
@@ -516,7 +520,14 @@
   }
   function saveDelegation() {
     if (!policy || busy) return;
-    const body = {
+    const body: S["DelegationEdit"] = {
+      ...(!delegated ? { generation: policy.generation } : {}),
+      permissions: delegated
+        ? permissions.map(({ number, question }) => ({
+            number,
+            question: question.trim(),
+          }))
+        : [],
       revision: policy.revision,
       enabled: delegated,
       countries: delegated ? destinations : [],
@@ -525,7 +536,17 @@
         ? Math.round(maxCost * 1000000)
         : policy.daily_micro_eur,
     };
-    run(async () => editDelegation(await api("mcp/delegation", "POST", body)));
+    run(async () => {
+      try {
+        editDelegation(await api("mcp/delegation", "POST", body));
+      } catch (e) {
+        if (e === 422) {
+          error = ai.invalid;
+          return;
+        }
+        throw e;
+      }
+    });
   }
   let grant: S["Grant"] | undefined = $state(),
     tasks: S["Task"][] = $state([]);
@@ -571,14 +592,23 @@
       )
     )
       return;
-    const timer = setTimeout(
-      () =>
-        run(async () => {
-          tasks = await api("tasks");
-        }),
-      2000,
-    );
-    return () => clearTimeout(timer);
+    // Background reads must neither disable inputs nor replace a newer action.
+    let stopped = false;
+    const timer = setTimeout(async () => {
+      try {
+        const updated = await api("tasks");
+        if (!stopped) tasks = updated;
+      } catch (e) {
+        if (!stopped)
+          run(async () => {
+            throw e;
+          });
+      }
+    }, 2000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   });
   let ticket: HTMLDialogElement;
   const shown = $derived(
@@ -651,6 +681,12 @@
     } catch (e) {
       if (e === 401) {
         me = undefined;
+        editDelegation();
+        grant = connection = line = a = undefined;
+        audit = [];
+        lines = [];
+        charges = [];
+        integrations = [];
         accessKey = issued = link = code = "";
         tasks = [];
         question = draftKey = "";
@@ -687,7 +723,12 @@
       totals = await api("costs");
       connection = await api("oauth/request");
       grant = await api("mcp");
-      editDelegation(grant?.active ? await api("mcp/delegation") : undefined);
+      const current: S["Delegation"] | undefined = grant?.active
+        ? await api("mcp/delegation")
+        : undefined;
+      if (!current || current.revision !== policy?.revision)
+        editDelegation(current);
+      else policy = current;
       if (!grant?.active) accessKey = "";
       tasks = await api("tasks");
       line = await api("line").catch((e) => {
@@ -735,10 +776,14 @@
     )
       return;
     run(async () => {
-      await api(path, method, body);
-      code = link = "";
-      detail = undefined;
-      await refresh();
+      try {
+        await api(path, method, body);
+      } finally {
+        // A restriction can commit before the independent receipt fails.
+        code = link = "";
+        detail = undefined;
+        await refresh();
+      }
     });
   }
   function date(s: string) {
@@ -781,6 +826,7 @@
 {/snippet}
 <header class={{ operator: me?.admin && page === 14 }}>
   <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
+  {#if !me && !preparing}<a href="#sign-in">{t[4]}</a>{/if}
   <select
     aria-label="Language"
     bind:value={locale}
@@ -814,9 +860,19 @@
     <div class="hero">
       <section>
         <Cafe {locale} badge={t[47]} />
-        <p>{t[1]}</p>
+        <p class="lead">{t[1]}</p>
+        <p data-sandbox>{ai.sandbox}</p>
+        <div class="stories">
+          {#each [[ai.inbound, ai.inExample, ai.inStory], [ai.outbound, ai.outExample, ai.outStory]] as story, i}
+            <div data-scenario>
+              <small>0{i + 1}　{story[0]}</small>
+              <h2>{story[1]}</h2>
+              <p>{story[2]}</p>
+            </div>
+          {/each}
+        </div>
       </section>
-      <article>
+      <article id="sign-in" tabindex="-1">
         <h2>{t[2]}</h2>
         <form
           onsubmit={preventDefault(() =>
@@ -1210,7 +1266,11 @@
                 onsubmit={preventDefault(saveDelegation)}
               >
                 <h3>{ai.delegation}</h3>
-                <p data-testid="delegation-status" role="status">
+                <p
+                  data-testid="delegation-status"
+                  data-enabled={policy.enabled}
+                  role="status"
+                >
                   {policy.enabled ? ai.enabled : ai.disabled} · {ai.today} · {policy.used_calls}/{policy.daily_calls}
                   · {(policy.used_micro_eur / 1000000).toLocaleString(locale, {
                     maximumFractionDigits: 6,
@@ -1238,6 +1298,45 @@
                       >
                     {/each}
                   </fieldset>
+                  <p>{ai.authority}</p>
+                  {#each permissions as pair, i}
+                    <fieldset disabled={busy}>
+                      <legend>{String(i + 1).padStart(2, "0")}</legend>
+                      <label
+                        >{ai.trusted}<input
+                          data-testid="trusted-number"
+                          type="tel"
+                          autocomplete="off"
+                          placeholder="+14165550124"
+                          pattern={"[+][1-9][0-9]{6,14}"}
+                          required
+                          bind:value={pair.number}
+                        /></label
+                      >
+                      <label
+                        >{ai.exact}<input
+                          data-testid="trusted-question"
+                          maxlength="256"
+                          required
+                          bind:value={pair.question}
+                        /></label
+                      >
+                      {#if permissions.length > 1}<button
+                          type="button"
+                          class="light"
+                          onclick={() => permissions.splice(i, 1)}
+                          >{ai.remove}</button
+                        >{/if}
+                    </fieldset>
+                  {/each}
+                  {#if permissions.length < 12}<button
+                      type="button"
+                      class="light"
+                      disabled={busy}
+                      onclick={() =>
+                        permissions.push({ number: "", question: "" })}
+                      >{ai.add}</button
+                    >{/if}
                   <div class="limits">
                     <label
                       >{ai.maxCalls}<input
@@ -1266,7 +1365,10 @@
                 <button
                   data-testid="save-delegation"
                   disabled={busy ||
-                    (delegated ? !destinations.length : !policy.enabled)}
+                    (delegated
+                      ? !destinations.length ||
+                        permissions.some((p) => !p.number || !p.question.trim())
+                      : !policy.enabled)}
                   >{delegated ? ai.apply : ai.stop}</button
                 >
               </form>
@@ -1940,7 +2042,7 @@
     {/if}
   {/if}
   <footer>
-    <p>{t[49]} {t[29]}</p>
+    <p>{t[49]} {ai.privacy} {me ? t[29] : ""}</p>
     <button class="ticket" onclick={() => ticket.showModal()}
       >Milano · 19:33 ✳</button
     >
@@ -2402,6 +2504,45 @@
     max-width: 65ch;
     font-size: 17px;
   }
+  header a {
+    display: none;
+  }
+  .hero section .lead {
+    font: 1.35rem/1.35 var(--serif);
+    max-width: 52ch;
+  }
+  .stories {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+    gap: 20px;
+    margin: 22px 0;
+  }
+  .stories > div {
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
+  }
+  .stories small {
+    font-weight: 650;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--red);
+  }
+  .stories h2 {
+    margin: 8px 0;
+    font: normal 1.4rem/1.15 var(--serif);
+  }
+  .hero section .stories p,
+  .hero section [data-sandbox] {
+    font-size: 0.95rem;
+    line-height: 1.45;
+    margin: 0;
+    color: var(--muted);
+  }
+  .hero section [data-sandbox] {
+    margin: 14px 0;
+    padding-left: 12px;
+    border-left: 2px solid var(--red);
+  }
   .grid article {
     margin: 0;
     background: #30251f;
@@ -2581,6 +2722,15 @@
     .desk {
       display: block;
       margin: 16px 0;
+    }
+    header a {
+      display: block;
+      font-size: 13px;
+      color: var(--red);
+      font-weight: 600;
+    }
+    .hero article {
+      margin-top: 20px;
     }
     .grid article {
       padding: 16px;

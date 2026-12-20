@@ -5,6 +5,10 @@ from matrix import commands, results, select
 
 
 class Acceptance(unittest.TestCase):
+    def test_extension_commands(self):
+        for mode in ("quick", "sip", "identity", "mcp"):
+            self.assertEqual(commands(None)[mode][-1], mode)
+
     def test_select(self):
         self.assertEqual(len(select([])), 17)
         self.assertEqual(select(["T16"]), {"T16": ("faults", "full", "reference")})

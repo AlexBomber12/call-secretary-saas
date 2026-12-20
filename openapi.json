@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "servers": [
     {
@@ -3531,9 +3531,36 @@
           "expires"
         ]
       },
+      "Permission": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "question"
+        ]
+      },
       "Delegation": {
         "type": "object",
         "properties": {
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "maxItems": 12,
+            "uniqueItems": true
+          },
           "revision": {
             "type": "string",
             "format": "uuid"
@@ -3573,6 +3600,8 @@
           }
         },
         "required": [
+          "generation",
+          "permissions",
           "revision",
           "enabled",
           "countries",
@@ -3586,6 +3615,18 @@
       "DelegationEdit": {
         "type": "object",
         "properties": {
+          "generation": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "maxItems": 12,
+            "uniqueItems": true
+          },
           "revision": {
             "type": "string",
             "format": "uuid"
@@ -3619,6 +3660,7 @@
           }
         },
         "required": [
+          "permissions",
           "revision",
           "enabled",
           "countries",

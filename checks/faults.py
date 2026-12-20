@@ -365,6 +365,7 @@ b, bv = connect(2)
 c, cv = connect(3)
 denied(av)
 denied(route(1))
+check(lambda: count("slots where state='active' and media_started") == 3)
 old = sql("select fence from slots where id='%s'" % cv["id"])
 sql("update slots set lease=now()-interval '1 second' where id='%s'" % cv["id"])
 check(lambda: count("slots where state='blocked'") == 1)
@@ -424,6 +425,25 @@ call(1, n=106)
 check(lambda: s.get(BASE + "calls").json()[0]["summary"] == "marker-106 / desk1")
 check(lambda: capture()[-1]["chat_id"] == 997)
 sent_count = len(capture())
+assert post(s, "mcp", consent=True).ok
+assert count("ai_grants")==1
+# A broken witness boundary must prevent success but not preserve a live grant.
+marker=Path("/ledger/next")
+with marker.open("x") as f:
+    f.write("simulated unfinished checkpoint")
+try:
+    assert s.delete(BASE+"mcp",headers=headers).status_code==503
+    assert count("ai_grants")==0
+    assert count("pending_restrictions")==1
+    assert s.get(BASE+"mcp").ok
+finally:
+    marker.unlink()
+ap.kill()
+ap.wait()
+ap=start("api")
+check(lambda:count("pending_restrictions")==0)
+check(lambda:ap.poll() is None and s.get(BASE+"mcp").ok)
+print("PASS R04 revoke persisted during checkpoint outage, retry witnessed after restart")
 assert post(s, "mcp", consent=True).ok
 assert count("ai_grants") == 1
 older = backup()
@@ -614,8 +634,23 @@ finally:
         "insert into checkpoints select * from saved; drop table saved", role="postgres"
     )
 print("PASS active API rejected rollback of both stores")
-repaired.kill()
-repaired.wait()
+# Force a failure after fsync but before the independent witness accepts the row.
+witness("revoke insert on checkpoints from cs_checkpoint", role="postgres")
+try:
+    assert not s.delete(BASE + "calls/" + kept, headers=headers).ok
+    assert s.get(BASE + "calls/" + kept).ok
+    assert events.read_bytes().startswith(complete) and events.stat().st_size > len(complete)
+    repaired.kill()
+    repaired.wait()
+    stale = start("api", subprocess.PIPE)
+    assert stale.wait(timeout=6) != 0
+    assert b"suppression checkpoint mismatch" in stale.stderr.read()
+finally:
+    # Disposable fixture only. Production requires independent reconciliation.
+    witness("grant insert on checkpoints to cs_checkpoint", role="postgres")
+    events.write_bytes(complete)
+    mark.write_text(str(len(complete)))
+print("PASS R05 unwitnessed append blocks restart")
 print("PASS API refused joint rollback and resumed with complete witnessed prefix")
 inspect(older, "old_copy", deleted, kept)
 inspect(backup(), "new_copy", deleted, kept)
