@@ -112,6 +112,8 @@ async def accepted_count(r):
 async def summary(r):
     record_slot(r.headers.get("x-lab-slot", "missing"))
     b = await r.json()
+    if b["input"] in ("marker-43 / desk1","marker-44 / desk1","marker-80 / desk1"):
+        assert "Summarize in ru," in b["instructions"]
     if b["input"].startswith("marker-105 "):
         accepted.append(1)
         await asyncio.sleep(6)
@@ -191,6 +193,14 @@ async def audio(r):
         if event["type"] == "session.update":
             name = event["session"]["instructions"].split('name "')[-1].split('"')[0]
             await ws.send_json({"type": "session.updated"})
+            if mode.startswith("language-") or mode == "outbound":
+                initial = "fr" if mode == "outbound" else mode.split("-")[1]
+                instruction = event["session"]["instructions"]
+                assert f"Opening language: {initial}." in instruction
+                assert "1514" not in instruction and "4122" not in instruction
+                assert "explicit language request" in instruction
+                assert "substantive speech" in instruction
+                assert "language" not in event["session"]["audio"]["input"]["transcription"]
             if mode == "outbound":
                 prompt = event["session"]["instructions"]
                 assert event["session"]["tools"] == []

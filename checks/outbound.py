@@ -7,7 +7,8 @@ import time
 import uuid
 
 import requests
-from journey import BASE, login, post
+from journey import BASE, ORIGIN, login, post
+from caller import call, WrongAudio
 
 assert os.getenv("VM_ONLY") == "ramfs" or os.getenv("OUTBOUND_LAB") == "compose"
 assert not any(row.split()[1] == "00000000" for row in open("/proc/net/route").readlines()[1:])
@@ -35,6 +36,21 @@ def wait(check):
         time.sleep(.1)
     raise AssertionError("outbound deadline")
 
+
+# NANP fictional subscriber in the reserved 555-01xx range. The SIP leg
+# supplies the only geographic hint. Neither AI peer receives the digits.
+prefs = a.get(BASE+"assistant").json()
+prefs.update(language="en",summary="ru")
+headers = {"Origin":ORIGIN,"X-CSRF":"1"}
+assert a.patch(BASE+"assistant",json=prefs,headers=headers).ok
+for hint, identity, marker in [("fr","+15145550123",43),("en","anonymous",44)]:
+    requests.post(peer+"scenario/language-"+hint).raise_for_status()
+    call(1,n=marker,identity=identity)
+    wait(lambda: any(r["summary"] == "marker-"+str(marker)+" / desk1"
+                     for r in a.get(BASE+"calls").json()))
+    wait(lambda: any(row["text"].startswith("marker-"+str(marker)+" / desk1")
+                     for row in requests.get(peer+"capture").json()))
+print("PASS A01 Quebec regional greeting, hidden fallback and independent Russian summaries")
 
 delivery = dict(mode="webhook", url="https://receiver.example.invalid/mcp",
                 secret="whsec_"+base64.b64encode(os.environ["MCP_FIXTURE_KEY"].encode()).decode())
@@ -84,7 +100,6 @@ print("PASS O02 PJSIP media, owner result, signed task events, one verified Tele
 
 
 # A deleted answer must disappear on every read and generate a new version.
-from journey import ORIGIN
 assert a.delete(BASE+"calls/"+cid,headers={"Origin":ORIGIN,"X-CSRF":"1"}).ok
 removed = tool(a,"get_task",id=tid)
 assert removed["result"] is None and removed["call_id"] is None
@@ -126,7 +141,6 @@ if os.getenv("VM_ONLY") == "ramfs":
     print("PASS O04 unacknowledged and suspended attempts cannot restart")
     # Rehearse a rejected inbound leg with the marker from the Compose incident.
     # The independent PCM check must reject fallback speech even on an answered SIP leg.
-    from caller import call, WrongAudio
     assert post(op,access,disabled=True,version=2).ok
     try:
         call(1,n=75)

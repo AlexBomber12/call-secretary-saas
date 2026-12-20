@@ -23,7 +23,14 @@ fn ambiguous_is_terminal() {
 #[test]
 fn untrusted_prompt() {
     let p = session(
-        &json!({"language":"it","name":"Beta","voice":"marin","greeting":"hello","tool":"dial"}),
+        &json!({"language":"it","name":"Beta","voice":"marin","greeting":"hello","tool":"dial","outbound":"dial"}),
+        None,
+    );
+    assert!(
+        p["session"]["instructions"]
+            .as_str()
+            .unwrap()
+            .starts_with("Answer as")
     );
     assert_eq!(p["session"]["tools"], json!([]));
     assert_eq!(p["session"]["audio"]["input"]["format"]["rate"], 24000);

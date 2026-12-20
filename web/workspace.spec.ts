@@ -141,6 +141,16 @@ for (const width of [360, 1280]) {
     expect(writes).toEqual([["POST", "tasks/t0/cancel", { version: 4 }]]);
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
     await expect(page.locator("[data-mcp=consent]")).toBeVisible();
+    await expect(page.getByText(/по стране и региону/)).toBeVisible();
+    const fallback = page.getByLabel("Резервный язык разговора");
+    const report = page.getByLabel("Язык сводки");
+    await expect(fallback).toHaveValue("it");
+    await fallback.selectOption("en");
+    await expect(report).toHaveValue("ru");
+    for (const locale of ["it", "en", "ru"]) {
+      await page.locator("header select").selectOption(locale);
+      await fits(page);
+    }
     await fits(page);
   });
   test("outbound approval " + width, async ({ page }) => {
