@@ -3,7 +3,49 @@ use anyhow::Result;
 use secretary::scope;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+// Commit only denials before witnessing. A failed receipt is not a successful
+// response. Replaying a restriction after a crash is conservative and idempotent.
+pub async fn restrict(
+    p: &PgPool,
+    mut tx: secretary::Tx,
+    action: &'static str,
+    target: Uuid,
+) -> Result<()> {
+    sqlx::query("insert into pending_restrictions(action,target) values ($1,$2)")
+        .bind(action)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    flush(p).await
+}
+
+pub async fn flush(p: &PgPool) -> Result<()> {
+    loop {
+        let mut tx = p.begin().await?;
+        let row=sqlx::query("select id,action,target from pending_restrictions order by created,id limit 1 for update")
+            .fetch_optional(&mut *tx).await?;
+        let Some(row) = row else {
+            return tx.commit().await.map_err(Into::into);
+        };
+        let action = match row.get::<&str, _>("action") {
+            "disable" => "disable",
+            "disconnect" => "disconnect",
+            "revoke" => "revoke",
+            "ai_revoke" => "ai_revoke",
+            _ => anyhow::bail!("unexpected restriction"),
+        };
+        record(action, row.get("target")).await?;
+        sqlx::query("delete from pending_restrictions where id=$1")
+            .bind(row.get::<Uuid, _>("id"))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
+}
+
 pub async fn expire(p: &PgPool) -> Result<()> {
+    flush(p).await?;
     let workspaces = sqlx::query_scalar::<_, Uuid>("select ws from accounts where ws is not null")
         .fetch_all(p)
         .await?;

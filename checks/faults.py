@@ -426,6 +426,24 @@ check(lambda: s.get(BASE + "calls").json()[0]["summary"] == "marker-106 / desk1"
 check(lambda: capture()[-1]["chat_id"] == 997)
 sent_count = len(capture())
 assert post(s, "mcp", consent=True).ok
+assert count("ai_grants")==1
+# A broken witness boundary must prevent success but not preserve a live grant.
+marker=Path("/ledger/next")
+with marker.open("x") as f:
+    f.write("simulated unfinished checkpoint")
+try:
+    assert s.delete(BASE+"mcp",headers=headers).status_code==503
+    assert count("ai_grants")==0
+    assert count("pending_restrictions")==1
+finally:
+    marker.unlink()
+ap.kill()
+ap.wait()
+ap=start("api")
+check(lambda:count("pending_restrictions")==0)
+check(lambda:ap.poll() is None and s.get(BASE+"mcp").ok)
+print("PASS R04 revoke persisted during checkpoint outage, retry witnessed before service")
+assert post(s, "mcp", consent=True).ok
 assert count("ai_grants") == 1
 older = backup()
 assert s.delete(BASE + "mcp", headers=headers).ok

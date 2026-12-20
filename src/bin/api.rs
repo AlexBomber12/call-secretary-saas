@@ -37,6 +37,7 @@ mod worker;
 async fn main() -> Result<()> {
     let p = pool().await?;
     checkpoint::init(&p).await?;
+    privacy::flush(&p).await?;
     vault::start(&p, false).await?;
     tokio::spawn(worker::run(p.clone()));
     if sandbox() {
@@ -408,6 +409,11 @@ async fn route(
                     action,
                     target
                 );
+                if disabled {
+                    privacy::restrict(&p, tx, "disable", w).await?;
+                    return Ok(reply(out));
+                }
+                privacy::flush(&p).await?;
                 privacy::record(action, w).await?;
             }
             ("POST", ["admin", "invitations"]) => {
@@ -528,6 +534,15 @@ async fn route(
                     bail!("403")
                 }
                 let removed = exec!("delete from ai_grants where ws=$1", w);
+                if verb == "DELETE" {
+                    if removed > 0 {
+                        privacy::restrict(&p, tx, "ai_revoke", w).await?;
+                    } else {
+                        tx.commit().await?;
+                        privacy::flush(&p).await?;
+                    }
+                    return Ok(reply(out));
+                }
                 if removed > 0 {
                     privacy::record("ai_revoke", w).await?;
                 }
@@ -724,7 +739,14 @@ async fn route(
                     exec!("delete from challenges");
                     exec!("delete from ai_grants where ws=$1", w);
                 }
-                privacy::record(
+                exec!("update bindings set revoked=now(),link=null where revoked is null");
+                exec!(
+                    "update jobs set state=case when state='running' then 'unknown' else 'blocked' end,fence=null where ws=$1 and kind='send' and state in ('pending','running')",
+                    w
+                );
+                privacy::restrict(
+                    &p,
+                    tx,
                     if verb == "POST" {
                         "disconnect"
                     } else {
@@ -733,11 +755,7 @@ async fn route(
                     w,
                 )
                 .await?;
-                exec!("update bindings set revoked=now(),link=null where revoked is null");
-                exec!(
-                    "update jobs set state='blocked',fence=null where ws=$1 and kind='send' and state in ('pending','running')",
-                    w
-                );
+                return Ok(reply(out));
             }
             _ => bail!("404"),
         }
