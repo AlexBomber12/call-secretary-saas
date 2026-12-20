@@ -16,7 +16,7 @@ A pending request lasts ten minutes. The form proof depends on the browser login
 
 In the synthetic website sign in as an enrolled member, open Settings and find My AI · MCP. Read the scope, opt in and press Create key. Copy the key once to a local test client. Do not paste it into chat, web forms, shell history, screenshots, tracked files or a remote client. The website does not persist the clear value. Losing it requires revocation and a fresh grant. Access ends after 24 hours or earlier on revocation, suspension or line disconnect. Signing out of the web session is separate from disconnecting an authorized client. A copy already retrieved by a client cannot be recalled.
 
-Use the same panel to review the 30 newest outbound tasks and cancel a draft. The authorized client can paginate through the entire retained history. Tasks are private textual drafts with a version and cancellation state. No dialer, queue for telephone dispatch, scheduler or number resolution is connected. Retention for these new drafts and final erasure policy must be defined before a pilot.
+Open Tasks from the main navigation to review the 30 newest outbound tasks. Filter that list by draft or cancelled status. Cancelling a draft requires confirmation and is final. Choose AI settings to return to the connection controls. The authorized client can paginate through the entire retained history. Tasks are private textual drafts with a version and cancellation state. No dialer, queue for telephone dispatch, scheduler or number resolution is connected. Retention for these new drafts and final erasure policy must be defined before a pilot.
 
 ## Local wire contract
 
