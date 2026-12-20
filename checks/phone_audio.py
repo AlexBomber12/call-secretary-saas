@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,27 @@ HASHES = {
     "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
     "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
 }
+
+
+def synthesis_command(platform, env):
+    command = ["python3", "run.py", "seeded"]
+    if platform != "win32":
+        return command
+    distro = env.get("VQ_WSL", "")
+    sock = env.get("VQ_DOCKER_SOCKET", "")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", distro) or not re.fullmatch(
+        r"/(?:[a-zA-Z0-9_-]+/)+[a-zA-Z0-9_-]+[.]sock", sock
+    ):
+        raise ValueError("specify an isolated WSL lab and Unix socket")
+    return [
+        "wsl",
+        "-d",
+        distro,
+        "--exec",
+        "env",
+        "DOCKER_HOST=unix://" + sock,
+        *command,
+    ]
 
 
 def local():
@@ -40,17 +62,7 @@ def local():
     )
     if not model.model.is_multilingual:
         raise ValueError("multilingual recognition required")
-    command = ["python3", "run.py", "seeded"]
-    if sys.platform == "win32":
-        command = [
-            "wsl",
-            "-d",
-            "CSFamilyLab",
-            "--exec",
-            "env",
-            "DOCKER_HOST=unix:///tmp/spark-test-daemon/docker.sock",
-            *command,
-        ]
+    command = synthesis_command(sys.platform, os.environ)
 
     def voice(lang, line):
         if line not in LINES[lang].values():

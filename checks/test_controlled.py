@@ -65,6 +65,27 @@ class Controlled(unittest.TestCase):
         self.assertIn("fact:labour", issues)
         self.assertNotIn("missed_question", issues)
 
+    def test_wsl_requires_explicit_local_target(self):
+        from phone_audio import synthesis_command
+
+        self.assertEqual(
+            synthesis_command("linux", {}), ["python3", "run.py", "seeded"]
+        )
+        for distro, sock in [
+            ("", ""),
+            ("-bad", "/tmp/docker.sock"),
+            ("lab", "tcp://danger"),
+            ("lab", "/tmp/../other.sock"),
+        ]:
+            with self.assertRaises(ValueError):
+                synthesis_command("win32", {"VQ_WSL": distro, "VQ_DOCKER_SOCKET": sock})
+        self.assertIn(
+            "DOCKER_HOST=unix:///tmp/vq/docker.sock",
+            synthesis_command(
+                "win32", {"VQ_WSL": "lab", "VQ_DOCKER_SOCKET": "/tmp/vq/docker.sock"}
+            ),
+        )
+
     def test_critical_markers_without_credit_for_paraphrases(self):
         for phrase, reason in [
             ("Il ricambio costa 80 euro", "markers_present"),
