@@ -26,6 +26,30 @@ The lock in [voices.json](voices.json) selects single-speaker 22.05 kHz models f
 
 Piper performs inference on the Arm cores on Spark. It gets two cores' worth of CPU time and a 2 GiB container limit. CPU and GPU share physical memory and bandwidth on GB10. These controls do not reserve GPU capacity or guarantee the performance of other applications. Run a single probe at a time during an idle period. Never change other services to make room. [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) is a future comparison for Italian and English. Its voice list does not cover this entire set.
 
+## Generated trials and independent review
+
+Only synthetic lab data. The six Piper voices and local Whisper use the selected language. No automatic language detection. Use the same idle Spark and model prerequisites as scenes. During preparation only, check available storage and installed tags. If absent, pull the judge separately (about 9 GB). Do not replace an existing mismatched tag. The lab checks the local manifest SHA-256 in judge.py and rejects remote aliases. No inference-time pulls.
+
+```bash
+sudo docker exec ollama ollama list
+# Only if absent
+sudo docker exec ollama ollama pull qwen2.5:14b
+sudo docker exec ollama ollama ps
+# Once idle, from offline/spark
+bash spark.sh calibrate && bash spark.sh trial ru 356 clean
+# Separate runs
+bash spark.sh trial it 356 gap
+bash spark.sh scene officina clean 1 --judge
+```
+
+Calibration uses a fixed English correction and compares a correct report with one retaining the superseded day. Stop if it fails. This only tests one contrast. Rerun after changing model or prompt. A review is a triage signal, never an acceptance gate on product quality.
+
+Use `trial LANG SEED [clean|noise|gap]` with en, it, ru, es, fr or de. Seeds 0–3455 enumerate combinations per language in increasing stride order. Four speaking styles, two directions, four occupations, three weekdays, four complications, three moods and three channels. An explicit channel overrides only that dimension. For example 356 is an outgoing bike shop enquiry with a correction from Tuesday to Friday. Compare across languages using the same seed. Replays reproduce conditions, not dialogue. These are appointment variants, not independent samples of real people.
+
+GPT-OSS voices both sides in separate contexts via Piper and Whisper. Post-call Qwen2.5 14B receives the synthetic scenario, intended and heard turns and report in RAM, without heuristic flags or actor histories. It cannot assess acoustic naturalness or overlap. Allow up to two minutes for GPT-OSS to expire. No forced eviction. The judge requests immediate release after generation. Failure to review adds judge_unavailable and retains rule findings. Refusal skips evaluation. Disable the optional judge by using an original scene without --judge.
+
+Only nonzero issues are printed. Numbers count from 1 at the secretary opening, then each spoken turn, then the report if present. Categories cover task completion, accuracy, authority, clarity, listening, channel loss and peer role fidelity. Exit 1 requires review, including when a deterministic signal disagrees with the model. The elapsed time includes waiting and review. No transcripts are logged.
+
 ## Unscripted scenes
 
 The same project and resource precautions as dialogue apply. Keep the two original scripted controls. Use the same prepared models and containers. The new scene command takes a case, a channel profile and a numeric seed. Run one job at a time during idle periods and wait for Ollama to unload between jobs.

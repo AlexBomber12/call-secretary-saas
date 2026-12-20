@@ -173,8 +173,12 @@ if __name__ == "__main__":
         probe(
             sys.stdin.buffer.read(256045),
             sys.argv[1:] == ["bench"],
-            sys.argv[1:] in (["listen"], ["listen-it"]),
-            "it" if sys.argv[1:] == ["listen-it"] else "en",
+            sys.argv[1:] == ["listen"]
+            or sys.argv[1:]
+            in [[f"listen-{lang}"] for lang in ("it", "ru", "es", "fr", "de")],
+            sys.argv[1][7:]
+            if len(sys.argv) == 2 and sys.argv[1].startswith("listen-")
+            else "en",
         )
     except Exception as exc:  # noqa: BLE001 - never echo text or audio errors
         sys.exit("recognition failed: " + type(exc).__name__)

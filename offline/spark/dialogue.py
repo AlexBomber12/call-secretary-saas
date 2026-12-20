@@ -144,7 +144,7 @@ def audio_turn(text, lang="en", channel=None):
     wav = run.invoke("tts", "speak", data=data)
     if channel:
         wav = channel(wav)
-    raw = run.invoke("asr", "listen-it" if lang == "it" else "listen", data=wav)
+    raw = run.invoke("asr", "listen" if lang == "en" else "listen-" + lang, data=wav)
     if len(raw) > 2048:
         raise Failure("oversized recognition")
     return json.loads(raw)["heard"]

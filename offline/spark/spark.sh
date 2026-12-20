@@ -13,11 +13,12 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else "Python 3.
 docker_local=(sudo docker --host unix:///var/run/docker.sock)
 compose=("${docker_local[@]}" compose --env-file /dev/null -p cs-spark-voice-lab -f compose.yaml)
 case "${1:-}" in
+    trial|calibrate) ;;
     roles) exec python3 scenes.py list ;;
-    scene) [[ $# -ge 2 && $# -le 4 ]] || { echo "Usage: scene ROLE [clean|noise|gap] [SEED]" >&2; exit 2; } ;;
+    scene) [[ $# -ge 2 && $# -le 5 ]] || { echo "Usage: scene ROLE [clean|noise|gap] [SEED] [--judge]" >&2; exit 2; } ;;
     prepare|prepare-asr|bench-tts|bench-asr) ;;
     dialogue) [[ $# == 2 && ( $2 == courier || $2 == mechanic ) ]] || { echo 'Choose courier or mechanic.' >&2; exit 2; } ;;
-    *) echo 'Select prepare, prepare-asr, bench-tts, bench-asr, dialogue, roles or scene.' >&2; exit 2 ;;
+    *) echo 'Select prepare, prepare-asr, bench-tts, bench-asr, dialogue, roles, calibrate, trial or scene.' >&2; exit 2 ;;
 esac
 sudo -v
 python3 run.py --sudo-docker check
@@ -36,10 +37,10 @@ case "$1" in
         "${docker_local[@]}" pull "learnedmachine/whisperx-asr-service@${image##*@}"
         python3 assets.py asr
         ;;
-    bench-tts|bench-asr|dialogue|scene)
+    bench-tts|bench-asr|dialogue|scene|trial|calibrate)
         exec 9>.run/benchmark.lock
         flock -n 9 || { echo 'Lab busy.' >&2; exit 1; }
-        if [[ $1 == bench-asr || $1 == dialogue || $1 == scene ]]; then
+        if [[ $1 != bench-tts ]]; then
             [[ -f .run/large-v3/model.bin ]] || { echo 'Run prepare-asr first.' >&2; exit 1; }
             for sample in 1 2 3; do
                 busy=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits)
@@ -52,7 +53,9 @@ case "$1" in
         awk '/^MemAvailable:/ {ok=$2>=33554432} END {exit !ok}' /proc/meminfo ||
             { echo 'Less than 32 GiB available. Defer the probe.' >&2; exit 1; }
         git rev-parse HEAD
-        if [[ $1 == scene ]]; then
+        if [[ $1 == trial || $1 == calibrate ]]; then
+            python3 scenes.py "$@"
+        elif [[ $1 == scene ]]; then
             shift
             python3 scenes.py "$@"
         elif [[ $1 == dialogue ]]; then
