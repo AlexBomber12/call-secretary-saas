@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!requirements.txt
+!lab.py
+!run.py
+!asr.py
+!test_lab.py
+!assets.py
+!voices.json
+!.run
+.run/**
+!.run/wheels
+!.run/wheels/*.whl

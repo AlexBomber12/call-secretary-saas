@@ -1,0 +1,182 @@
+"""Local only. Never accept a target, URL, filename or external caller audio."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+import wave
+from pathlib import Path
+
+from lab import LINES
+
+ROOT = Path(__file__).resolve().parent
+PROJECT = "cs-spark-voice-lab"
+COMPOSE = [
+    "docker",
+    "compose",
+    "--env-file",
+    "/dev/null",
+    "-p",
+    PROJECT,
+    "-f",
+    "compose.yaml",
+]
+MOUNTS = {
+    "tts": {"/voices": ".run/models"},
+    "asr": {"/asr": ".run/large-v3", "/probe.py": "asr.py"},
+}
+
+
+def config():
+    return json.loads(
+        subprocess.check_output(
+            [*COMPOSE, "--profile", "gpu", "config", "--format", "json"],
+            cwd=ROOT,
+            timeout=20,
+        )
+    )
+
+
+def validate(manifest):
+    services = manifest["services"]
+    if (
+        manifest["name"] != PROJECT
+        or services.keys() != MOUNTS.keys()
+        or manifest.get("networks")
+        or manifest.get("volumes")
+    ):
+        raise ValueError("unexpected project resources")
+    for name, s in services.items():
+        env = {"HOME": "/tmp", "OMP_NUM_THREADS": "2"}
+        if name == "tts":
+            env["OPENBLAS_NUM_THREADS"] = "1"
+            if (
+                s.get("deploy")
+                or s["build"]["network"] != "none"
+                or Path(s["build"]["context"]) != ROOT
+            ):
+                raise ValueError("unexpected synthesis resources")
+        else:
+            env.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
+            if (
+                s.get("profiles") != ["gpu"]
+                or s["pull_policy"] != "never"
+                or s["platform"] != "linux/arm64"
+            ):
+                raise ValueError("GPU must be opt-in and offline")
+        limit = (2 if name == "tts" else 16) * 1024**3
+        if (
+            int(s["mem_limit"]) != limit
+            or int(s["memswap_limit"]) != limit
+            or float(s["cpus"]) != (2 if name == "tts" else 4)
+            or s["pids_limit"] != 128
+        ):
+            raise ValueError("unexpected resource budget")
+        forbidden = {
+            "ports",
+            "networks",
+            "devices",
+            "gpus",
+            "cap_add",
+            "privileged",
+            "pid",
+            "ipc",
+            "env_file",
+            "secrets",
+            "configs",
+            "volumes_from",
+            "runtime",
+            "use_api_socket",
+            "extra_hosts",
+        }
+        if (
+            forbidden.intersection(s)
+            or s["environment"] != env
+            or s["network_mode"] != "none"
+            or s["user"] != "65532:65532"
+            or not s["read_only"]
+            or s["cap_drop"] != ["ALL"]
+            or s["security_opt"] != ["no-new-privileges:true"]
+            or s["logging"]["driver"] != "none"
+            or s["restart"] != "no"
+            or len(s["volumes"]) != len(MOUNTS[name])
+            or {m["target"] for m in s["volumes"]} != MOUNTS[name].keys()
+        ):
+            raise ValueError("unsafe isolation")
+        for mount in s["volumes"]:
+            rel = MOUNTS[name].get(mount["target"])
+            if (
+                not rel
+                or mount["type"] != "bind"
+                or not mount["read_only"]
+                or mount["bind"]["create_host_path"]
+                or Path(mount["source"]) != ROOT / rel
+                or (ROOT / rel).resolve() != ROOT / rel
+            ):
+                raise ValueError("unexpected mount")
+
+
+def invoke(service, *args, data=b""):
+    return subprocess.run(
+        [*COMPOSE, "run", "--rm", "-T", "--no-deps", "--pull", "never", service, *args],
+        cwd=ROOT,
+        check=True,
+        input=data,
+        stdout=subprocess.PIPE,
+        timeout=180,
+    ).stdout
+
+
+def check_smoke(report):
+    pending = set(LINES)
+    for line in report.decode("ascii").splitlines():
+        lang, size = line.split()
+        if lang not in pending or not 1644 <= int(size) <= 256044 or int(size) % 2:
+            raise ValueError("unexpected smoke result")
+        pending.remove(lang)
+    if pending:
+        raise ValueError("incomplete voice inventory")
+
+
+def run(mode):
+    if os.getenv("DOCKER_CONTEXT") or not os.getenv(
+        "DOCKER_HOST", "unix:///var/run/docker.sock"
+    ).startswith("unix://"):
+        raise ValueError("use a local Unix Docker socket")
+    if (
+        not os.getenv("DOCKER_HOST")
+        and subprocess.check_output(["docker", "context", "show"], timeout=10).strip()
+        != b"default"
+    ):
+        raise ValueError("use the default local context")
+    validate(config())
+    if mode == "check":
+        return
+    if mode == "smoke":
+        check_smoke(invoke("tts", "smoke"))
+        return
+    if mode == "speak":
+        data = sys.stdin.buffer.read(2049)
+    elif mode == "roundtrip":
+        data = json.dumps({"lang": "en", "text": LINES["en"]}).encode()
+    else:
+        raise ValueError("unknown mode")
+    pcm = invoke("tts", "speak", data=data)
+    with wave.open(io.BytesIO(pcm), "rb") as w:
+        if w.getparams()[:3] != (1, 2, 8000) or not 800 <= w.getnframes() <= 128000:
+            raise ValueError("unexpected audio")
+    if mode == "speak":
+        if sys.stdout.isatty():
+            raise ValueError("pipe binary output to the lab")
+        sys.stdout.buffer.write(pcm)
+    else:
+        if invoke("asr", data=pcm).strip() != b"verified synthetic courier facts":
+            raise ValueError("missing recognition evidence")
+        print("verified synthetic courier facts")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("select check, smoke, speak or roundtrip")
+    run(sys.argv[1])

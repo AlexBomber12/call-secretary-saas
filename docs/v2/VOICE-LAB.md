@@ -4,6 +4,8 @@
 
 Two instruments answer different questions. Neither closes VQ01–VQ05. Use only disposable synthetic inputs. No hosted judge, real carrier, recording, paid call, API key or participant is needed. The scripts do not accept a SIP destination from the user.
 
+See the [isolated Spark voice project](../../offline/spark/README.md) for standalone multilingual synthesis and a separately gated GPU round trip. It does not change the default VM or call providers.
+
 ## Phone path
 
 Prepare the lab cache and build the sandbox binaries as in the local guide. From the repository root run

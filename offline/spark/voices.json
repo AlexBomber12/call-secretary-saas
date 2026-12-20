@@ -1,0 +1,35 @@
+{
+  "revision": "c6f97394e50f7b497d4c739188a49a0f1b532767",
+  "voices": {
+    "it": {
+      "path": "it/it_IT/paola/medium/it_IT-paola-medium.onnx",
+      "sha256": "f9b8658aa8c01f8280aa88488f6e7643a639b6225a81514c40440a01f6364a20",
+      "config": "10e46e8534dd2d4051f1534ba6542f189f854454acea44a6d45ff464a83260fa"
+    },
+    "en": {
+      "path": "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+      "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+      "config": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
+    },
+    "ru": {
+      "path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+      "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+      "config": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb"
+    },
+    "es": {
+      "path": "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+      "sha256": "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07",
+      "config": "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"
+    },
+    "de": {
+      "path": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+      "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+      "config": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+    },
+    "fr": {
+      "path": "fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx",
+      "sha256": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef",
+      "config": "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43"
+    }
+  }
+}

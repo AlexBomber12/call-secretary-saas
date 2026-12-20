@@ -1,0 +1,100 @@
+import io
+import json
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+import asr
+import lab
+
+
+class VoiceTests(unittest.TestCase):
+    def test_report(self):
+        for phrase in (
+            "I can wait five minutes. My van is blue.",
+            "I can wait 5 minutes, my van is blue.",
+        ):
+            asr.check(phrase)
+        for phrase in (
+            "I cannot wait 5 minutes. My van is blue.",
+            "blue",
+            "I can wait fifteen minutes. My van is blue.",
+            "I can wait five minutes. My van is red.",
+        ):
+            with self.assertRaises(ValueError):
+                asr.check(phrase)
+
+    def test_no_truncated_smoke(self):
+        import run
+
+        good = b"en 12480\nit 45344\nru 44000\nde 64000\nfr 35244\nes 45000\n"
+        run.check_smoke(good)
+        for bad in (
+            b"",
+            good[:-10],
+            good + good,
+            good.replace(b"en", b"it"),
+            good.replace(b"12480", b"44"),
+        ):
+            with self.assertRaises(ValueError):
+                run.check_smoke(bad)
+
+    def test_inventory(self):
+        self.assertEqual(set(lab.VOICES), {"it", "en", "ru", "es", "fr", "de"})
+
+    def test_requests(self):
+        self.assertEqual(
+            lab.request(b'{"lang":"en","text":"Five minutes."}'),
+            ("en", "Five minutes."),
+        )
+        for change in (
+            {"lang": "../en"},
+            {"model": "x"},
+            {"text": ""},
+            {"text": "x" * 241},
+            {"text": "[[phonemes]]"},
+            {"text": "two\nlines"},
+            {"text": "https://example.org"},
+            {"text": "123456789"},
+            {"text": 3},
+            {"lang": []},
+            {"text": "  "},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                lab.request(
+                    json.dumps(
+                        dict({"lang": "it", "text": "Buongiorno"}, **change)
+                    ).encode()
+                )
+
+    def test_bad_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(FileNotFoundError):
+                lab.verify(root, "it")
+            (root / "it.onnx").write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                lab.verify(root, "it")
+
+    def test_pcm(self):
+        import math
+        import struct
+
+        samples = b"".join(
+            struct.pack("<h", int(9000 * math.sin(2 * math.pi * 400 * i / 22050)))
+            for i in range(22050)
+        )
+        wav = lab.telephone(samples, 22050)
+        self.assertEqual(len(asr.decode(wav)), 16000)
+        with self.assertRaises(ValueError):
+            asr.decode(wav[:-1])
+        with wave.open(io.BytesIO(wav)) as w:
+            self.assertEqual(w.getparams()[:4], (1, 2, 8000, 8000))
+        for bad in (b"", bytes(32000), samples * 17):
+            with self.assertRaises(ValueError):
+                lab.telephone(bad, 22050)
+
+
+if __name__ == "__main__":
+    unittest.main()

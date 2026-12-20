@@ -1,0 +1,75 @@
+name: cs-spark-voice-lab
+x-offline: &offline
+  network_mode: none
+  read_only: true
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  logging:
+    driver: none
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+
+services:
+  tts:
+    <<: *offline
+    build:
+      context: .
+      network: none
+    user: "65532:65532"
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    environment:
+      HOME: /tmp
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    command: [smoke]
+    volumes:
+      - type: bind
+        source: ./.run/models
+        target: /voices
+        read_only: true
+        bind:
+          create_host_path: false
+
+  asr:
+    <<: *offline
+    profiles: [gpu]
+    image: learnedmachine/whisperx-asr-service:0.4.4-spark@sha256:cc2e70ab903c53ffa36c6c341ce951ba4bc54be989a9b4511ecc91248dbf2606
+    platform: linux/arm64
+    pull_policy: never
+    entrypoint: [python3, -I, -B, /probe.py]
+    command: []
+    user: "65532:65532"
+    healthcheck:
+      disable: true
+    cpus: 4
+    mem_limit: 16g
+    memswap_limit: 16g
+    environment:
+      HOME: /tmp
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - type: bind
+        source: ./.run/large-v3
+        target: /asr
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./asr.py
+        target: /probe.py
+        read_only: true
+        bind:
+          create_host_path: false
