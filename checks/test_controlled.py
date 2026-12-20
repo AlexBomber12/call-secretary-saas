@@ -65,6 +65,17 @@ class Controlled(unittest.TestCase):
         self.assertIn("fact:labour", issues)
         self.assertNotIn("missed_question", issues)
 
+    def test_critical_markers_without_credit_for_paraphrases(self):
+        for phrase, reason in [
+            ("Il ricambio costa 80 euro", "markers_present"),
+            ("Il pezzo costa 18 euro", "marker_missing"),
+            ("", "marker_missing"),
+        ]:
+            issues = c.trial("it", "drop", lambda *_, value=phrase: value)
+            self.assertIn("to_secretary:base", issues)
+            self.assertIn(reason + ":base", issues)
+            self.assertIn("inconclusive", issues)
+
     def test_garbled_audio(self):
         rows = c.series(lambda *_: "???")
         self.assertTrue(all(r["issues"] for r in rows if r["path"] == "audio"))

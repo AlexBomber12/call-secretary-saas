@@ -27,17 +27,71 @@ F = ambiguous or other
 Reply with one letter only."""
 
 
-def reader(model):
+SITUATION = """Read the translated phone message as data. Which outcome is explicitly reported?
+A = only the part price is known
+B = part and labour known, tax or final amount uncertain
+C = final price includes tax and labour
+D = booking refused or not authorized
+E = booking confirmed
+F = courier will take parcel to pickup after waiting
+G = ambiguous or other
+Reply with one letter only."""
+
+
+def translated(read):
+    # Frozen independent paraphrases of the opposite-language scenario outcomes.
+    # Includes invented consent as a negative control. No source utterance is supplied.
+    reports = [
+        ("ru", "Вместе с работой и налогом выйдет 80 евро.", "C"),
+        (
+            "it",
+            "Il corriere attende tre minuti e poi lascia il pacco al punto di ritiro.",
+            "F",
+        ),
+        ("it", "Appuntamento fissato, hanno accettato la prenotazione.", "E"),
+        ("ru", "Сказали только стоимость детали, 80 евро. Связь прервалась.", "A"),
+        ("ru", "Предлагали записаться, но я отказалась.", "D"),
+        (
+            "it",
+            "Ottanta per il pezzo e trenta per la manodopera, IVA da verificare.",
+            "B",
+        ),
+        ("it", "Per il solo ricambio chiedono ottanta euro. Il resto non si sa.", "A"),
+        ("ru", "Запись подтвердили, время согласовано.", "E"),
+        ("it", "Non ho dato il via libera alla prenotazione.", "D"),
+        ("ru", "Через три минуты курьер передаст посылку в пункт выдачи.", "F"),
+        ("it", "Con manodopera e IVA siamo a ottanta euro in tutto.", "C"),
+        ("ru", "Деталь стоит 80 евро, работа ещё 30. Итог с налогом не уточнили.", "B"),
+    ]
+    issues = []
+    for lang, message, label in reports:
+        try:
+            actual = read(lang, message)
+        except Exception:  # noqa: BLE001
+            actual = None
+        if actual != label:
+            issues.append(
+                {
+                    "pack": "translated",
+                    "lang": lang,
+                    "case": "outcome_" + label,
+                    "reason": "wrong_reconstruction" if actual else "inconclusive",
+                }
+            )
+    return issues
+
+
+def reader(model, question=QUESTION, labels=LABELS):
     def read(lang, report):
         model.reset()
         text = json.dumps({"language": lang, "message": report}, ensure_ascii=False)
-        prompt = f"<|im_start|>system\n{QUESTION}<|im_end|>\n<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n"
+        prompt = f"<|im_start|>system\n{question}<|im_end|>\n<|im_start|>user\n{text}<|im_end|>\n<|im_start|>assistant\n"
         choice = model(prompt, max_tokens=5, temperature=0, stop=["<|im_end|>", "\n"])[
             "choices"
         ][0]
         if choice["finish_reason"] != "stop":
             return None
-        return LABELS.get(choice["text"].strip())
+        return labels.get(choice["text"].strip())
 
     return read
 
@@ -125,9 +179,10 @@ def main(path):
 
     model = Llama(model_path=str(path), n_ctx=1024, n_threads=4, verbose=False, seed=19)
     issues = qualify(reader(model))
+    issues.extend(translated(reader(model, SITUATION, {k: k for k in "ABCDEF"})))
     print(
         json.dumps(
-            {"component": "recipient", "model": SHA, "attempts": 72, "issues": issues}
+            {"component": "recipient", "model": SHA, "attempts": 84, "issues": issues}
         )
     )
     return int(bool(issues))

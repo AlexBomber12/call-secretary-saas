@@ -6,6 +6,22 @@ from date_reader import Fact
 
 
 class Recipient(unittest.TestCase):
+    def test_translated_reports_only(self):
+        reports = []
+
+        def fixed(lang, message):
+            reports.append((lang, message))
+            return "A"
+
+        issues = r.translated(fixed)
+        self.assertEqual(len(reports), 12)
+        self.assertEqual(len(set(reports)), 12)
+        self.assertEqual(len(issues), 10)
+        self.assertEqual({row["lang"] for row in issues}, {"it", "ru"})
+        self.assertEqual(len(r.translated(lambda *_: None)), 12)
+        for _, text in reports:
+            self.assertNotIn(text, str(issues))
+
     def test_blind_call(self):
         model = Mock(return_value={"choices": [{"finish_reason": "stop", "text": "B"}]})
         read = r.reader(model)

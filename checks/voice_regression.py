@@ -32,7 +32,7 @@ def validate(name, row):
     if (
         set(row) != keys
         or row["component"] != name
-        or row["attempts"] != {"controlled": 24, "recipient": 72}[name]
+        or row["attempts"] != {"controlled": 24, "recipient": 84}[name]
         or not isinstance(row["issues"], list)
         or len(row["issues"]) > row["attempts"]
     ):

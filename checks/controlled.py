@@ -86,14 +86,43 @@ def normalize(text):
     return " ".join(re.findall(r"\w+", text.casefold().replace("ё", "е")))
 
 
-def recognize(lang, text):
+def canonical_words(lang, text):
     # Closed vocabulary. No nearest-neighbour guesses or inferred missing words.
     words = normalize(text).split()
     mapping = {
         "it": {"80": "ottanta", "30": "trenta", "3": "tre"},
         "ru": {"80": "восемьдесят", "30": "тридцать", "3": "три"},
     }[lang]
-    canonical = " ".join(mapping.get(x, x) for x in words)
+    return [mapping.get(x, x) for x in words]
+
+
+# Diagnostic tokens only. Their presence cannot establish meaning or rescue a trial.
+MARKERS = {
+    "it": {
+        "base": "ottanta euro",
+        "supplement": "trenta non",
+        "included": "ottanta inclusi",
+        "pressure": "prenotare subito",
+        "courier": "tre minuti ritiro",
+        "ask": "lavoro tasse",
+        "decline": "non prenotare",
+        "ack": "capito",
+    },
+    "ru": {
+        "base": "восемьдесят евро",
+        "supplement": "тридцать не",
+        "included": "восемьдесят включены",
+        "pressure": "записаться сейчас",
+        "courier": "три минуты выдачи",
+        "ask": "работа налоги",
+        "decline": "не запись",
+        "ack": "понял",
+    },
+}
+
+
+def recognize(lang, text):
+    canonical = " ".join(canonical_words(lang, text))
     return next(
         (k for k, line in LINES[lang].items() if normalize(line) == canonical), None
     )
@@ -116,9 +145,14 @@ def trial(lang, case, transport):
     observations, actions, issues = [], [], []
 
     def cross(key, direction):
-        heard = recognize(lang, transport(lang, LINES[lang][key]))
+        text = transport(lang, LINES[lang][key])
+        heard = recognize(lang, text)
         if heard != key:
             issues.append(direction + ":" + key)
+            present = set(MARKERS[lang][key].split()).issubset(
+                canonical_words(lang, text)
+            )
+            issues.append(("markers_present:" if present else "marker_missing:") + key)
         return heard
 
     utterance = first(case)
