@@ -4,6 +4,7 @@ import json, os, subprocess, sys, time, shutil
 from pathlib import Path
 
 assert __debug__ and set(sys.argv[1:]) <= {
+    "quality",
     "sip",
     "identity",
     "mcp",
@@ -36,6 +37,7 @@ def probe(name, cmd, cwd=root):
             for line in r.stdout.splitlines()
             if line.startswith(
                 (
+                    "VQ ",
                     "PASS ",
                     "LAB PASS",
                     "test result",
@@ -80,6 +82,7 @@ if not sys.argv[1:] or "fast" in sys.argv:
             str(Path(os.getenv("CARGO_TARGET_DIR", "target")) / "release"),
         ],
     )
+    probe("voice-quality-oracle", [sys.executable,"checks/test_voice_quality.py"])
     probe("sql", ["node", "sql.mjs"], root / "web")
     for name in ["client", "check", "lint", "build"]:
         probe(name, [npm, "run", name], root / "web")
@@ -87,7 +90,7 @@ if not sys.argv[1:] or "fast" in sys.argv:
     probe(
         "viewport", [npm, "exec", "--offline", "--", "playwright", "test"], root / "web"
     )
-for mode in ("sip","identity","mcp", "quick", "browser", "full", "faults", "limits"):
+for mode in ("quality","sip","identity","mcp", "quick", "browser", "full", "faults", "limits"):
     if mode in sys.argv or "vm" in sys.argv:
         probe(mode, [sys.executable, "offline/vm/run.py", mode])
 assert checks
