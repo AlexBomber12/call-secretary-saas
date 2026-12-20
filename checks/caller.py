@@ -158,5 +158,5 @@ def call(line, code=None, n=None, gate=None, port=None):
         # Complete the period. Adjacent markers must never share a decision boundary.
         freq += int(block[-1] < 128 <= block[0])
         if freq != 40 + 2 * n:
-            raise WrongAudio("return frequency", freq, n)
+            raise WrongAudio("return frequency", freq, n, "PCMU samples", len(media), "first packet", first)
         return first

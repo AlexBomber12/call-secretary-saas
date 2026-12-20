@@ -37,3 +37,7 @@ Follow [lab preparation](LAB.md). Run `python3 offline/vm/run.py quick` with the
 | O05 | Restricted roles see only the approved question. A late summary after partial advances the version |
 
 A fresh-context review identified the admission timeout race, stale authorization after suspension and delayed summary publication. The observer now shares the admission lock only for pending work, suspension invalidates unanswered approvals, and a database trigger publishes late results. The lab tests use synthetic identities and content only.
+
+## Load-test incident
+
+The first Compose run on f646307 failed on positive inbound marker 75 before O01. The independent caller measured 52 crossings instead of 190. A deliberately denied leg with the same fixture in the isolated VM reproduced 52 crossings from gateway fallback. The original trace lacked admission counters, so the exact reason for the initial rejection remains unproven. The harness previously began the next triple immediately after transmitting BYE without checking for released reservations. It now requires zero active and blocked slots within 500 ms between batches and rejects gateway failures. It still checks the exact same PCM marker, all 100 positives, simultaneous triples and swapped-stream controls, with no excluded or retried failures. A separate denied-leg fixture rejects fallback speech. Future mismatches include timing and sample counts without audio or private content.

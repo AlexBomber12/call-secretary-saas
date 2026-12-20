@@ -124,3 +124,15 @@ if os.getenv("VM_ONLY") == "ramfs":
     assert sql(f"select state from outbound_tasks where id='{locked}'") == "unknown"
     assert sql("select count(*) from slots") == count
     print("PASS O04 unacknowledged and suspended attempts cannot restart")
+    # Rehearse a rejected inbound leg with the marker from the Compose incident.
+    # The independent PCM check must reject fallback speech even on an answered SIP leg.
+    from caller import call, WrongAudio
+    assert post(op,access,disabled=True,version=2).ok
+    try:
+        call(1,n=75)
+    except WrongAudio as e:
+        assert e.args[2] == 75
+        print("PASS denied marker 75 rejected, fallback crossings",e.args[1])
+    else:
+        raise AssertionError("gateway fallback passed the media oracle")
+    assert sql("select count(*) from slots") == count
