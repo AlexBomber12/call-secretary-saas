@@ -1100,6 +1100,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp/delegation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Delegation"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DelegationEdit"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Delegation"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -2975,6 +3053,24 @@ export interface components {
             active: boolean;
             subscribed: boolean;
             expires: string | null;
+        };
+        Delegation: {
+            /** Format: uuid */
+            revision: string;
+            enabled: boolean;
+            countries: ("IT" | "CH" | "FR" | "DE" | "CA")[];
+            daily_calls: number;
+            daily_micro_eur: number;
+            used_calls: number;
+            used_micro_eur: number;
+        };
+        DelegationEdit: {
+            /** Format: uuid */
+            revision: string;
+            enabled: boolean;
+            countries: ("IT" | "CH" | "FR" | "DE" | "CA")[];
+            daily_calls: number;
+            daily_micro_eur: number;
         };
         Authorize: {
             consent: boolean;
