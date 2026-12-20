@@ -99,9 +99,8 @@ erDiagram
   WORKSPACE ||--o{ CONVERSATION : owns
   AI_GRANT o|--o{ CONVERSATION : binds
   CONVERSATION ||--o{ TASK : originates
-  TASK ||--o{ STEP : contains
-  STEP ||--o{ APPROVAL : permits
-  STEP o|--o{ ATTEMPT : executes
+  TASK ||--o{ APPROVAL : permits
+  TASK o|--o{ ATTEMPT : executes
   ASSIGNMENT ||--o{ ATTEMPT : identifies
   ROUTE ||--o{ ATTEMPT : carries
   ATTEMPT ||--o{ LEASE : acquires
@@ -125,7 +124,7 @@ erDiagram
 
 All workspace-owned children carry workspace_id and use composite references to parents in that scope. Shared route references must match the attempt's assignment endpoint and epoch. One verified ingress resolves to one active assignment. Unique active inventory hold and assignment per endpoint, mutually exclusive under the same endpoint lock. A permit has one unreleased lease at most. A claim binds the attempt, current fence and media UUID exactly once. Index active routes, expiring leases, queued tasks and due deliveries.
 
-Inbound attempts have no step. A step may end without dialing. An attempt can fail before media. Bind channel addresses to verified provider identities, never a phone string alone. An outbox event carries one source or a typed tombstone. Link subscriptions to their grant generation. Keep opaque suppression targets, pending restrictions and independent checkpoints across deletion. Financial records use a retained opaque usage reference so erasing content cannot cascade into invoice removal.
+In [v2.1](../SPEC-v2.1.md) outbound attempts belong directly to one task. Inbound calls need no task. A task may expire without dialing. CONVERSATION is an opaque origin binding. Never import client chat content or create a generalized user memory. APPROVAL binds the exact authorized disclosures, including expiry and recipient, by opaque reference. Keep values encrypted and short-lived. An attempt can fail before media. Bind channel addresses to verified provider identities, never a phone string alone. An outbox event carries one source or a typed tombstone. Link subscriptions to their grant generation. Keep opaque suppression targets, pending restrictions and independent checkpoints across deletion. Financial records use a retained opaque usage reference so erasing content cannot cascade into invoice removal.
 
 ## Compatibility map
 

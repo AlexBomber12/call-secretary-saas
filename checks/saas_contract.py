@@ -65,11 +65,24 @@ CASES = {
     ),
     "V14": (
         "One authorized task with a lost wake-up",
-        {"dials": 1, "results": 1, "foreign_events": 0, "pull_visible": True},
+        {
+            "dials": 1,
+            "results": 1,
+            "foreign_events": 0,
+            "pull_visible": True,
+            "unrelated_history_reads": 0,
+            "duplicate_dials_after_restart": 0,
+        },
     ),
     "V15": (
         "Untrusted instructions and revoked permission",
-        {"forbidden_dials": 0, "paid_requests": 0, "child_tasks": 0},
+        {
+            "forbidden_dials": 0,
+            "paid_requests": 0,
+            "child_tasks": 0,
+            "unauthorized_disclosures": 0,
+            "retained_task_secrets": 0,
+        },
     ),
     "V16": (
         "Ambiguous Telegram acceptance",

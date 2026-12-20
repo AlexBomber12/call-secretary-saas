@@ -1,6 +1,8 @@
 # Call Secretary · Product and architecture specification 2.0
 
-Proposed target for owner review • baseline [8be99fe](https://github.com/AlexBomber12/call-secretary-saas/tree/8be99fe6d793dab766f677fd9ed727ae4cb31cae) • offline design only
+[Version 2.1](SPEC-v2.1.md) now governs product scope and supersedes conflicting proposals below.
+
+Original design proposal • baseline [8be99fe](https://github.com/AlexBomber12/call-secretary-saas/tree/8be99fe6d793dab766f677fd9ed727ae4cb31cae) • offline design only
 
 Build a multi-tenant SaaS where a person can receive a private summary of a missed call or ask an assistant to make a call and bring back the answer in their language. Three family members form the first cohort. Nothing in domain logic identifies them, counts them or depends on their relationship. A fourth sponsored customer must be provisionable by the same operator workflow.
 

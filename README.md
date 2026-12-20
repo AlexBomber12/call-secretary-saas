@@ -1,6 +1,6 @@
 # Call Secretary
 
-Multi-tenant AI call assistant. The first pilot has three invited users. See the [proposed SaaS specification v2.0](docs/SPEC-v2.md) for the target product and [v1.1](docs/SPEC.md) for the existing lab contract. The owner changed the repository to public after the initial design. Registration and all application data remain private. This branch runs a synthetic lab only. Live startup is interlocked.
+Multi-tenant AI call assistant. The first pilot has three invited users. See [SaaS specification v2.1](docs/SPEC-v2.1.md) for the target product and [v1.1](docs/SPEC.md) for the existing lab contract. The owner changed the repository to public after the initial design. Registration and all application data remain private. This branch runs a synthetic lab only. Live startup is interlocked.
 
 Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
 

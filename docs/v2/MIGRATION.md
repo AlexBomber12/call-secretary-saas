@@ -2,6 +2,8 @@
 
 [Target](../SPEC-v2.md) · [Gate definitions](ACCEPTANCE.md) · [Existing recovery contract](../SPEC.md)
 
+[Product contract 2.1](../SPEC-v2.1.md) governs scope. Bring task-only authorization and retrieval from S4 into the first shared web and plugin slice. Later stages qualify extensions. No additional host package or real checkout is required to exercise the internal offer.
+
 ## Delivery sequence
 
 | Stage | Outcome | Evidence required before expanding |

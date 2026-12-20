@@ -46,6 +46,17 @@ class Contract(unittest.TestCase):
             wrong = {**CASES["V20"][1], field: 1}
             self.assertEqual(compare({"V20": wrong})["V20"], "FAIL")
 
+    def test_phone_only_boundary(self):
+        for case, field in [
+            ("V14", "unrelated_history_reads"),
+            ("V14", "duplicate_dials_after_restart"),
+            ("V15", "unauthorized_disclosures"),
+            ("V15", "retained_task_secrets"),
+        ]:
+            self.assertEqual(CASES[case][1][field], 0)
+            changed = {**CASES[case][1], field: 1}
+            self.assertEqual(compare({case: changed})[case], "FAIL")
+
     def test_inventory(self):
         validate()
         self.assertEqual(list(CASES), [f"V{i:02}" for i in range(1, 21)])
