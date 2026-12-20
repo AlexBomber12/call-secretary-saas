@@ -26,6 +26,7 @@ struct Call {
     f: Option<Uuid>,
     at: Instant,
     settings: V,
+    approved: Option<String>,
     assignment: Uuid,
 }
 type Pending = Arc<Mutex<HashMap<Uuid, Call>>>;
@@ -133,9 +134,10 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         f: None,
         at,
         settings: V::Null,
+        approved: None,
         assignment,
     };
-    let approved = if v["outbound"] == true {
+    c.approved = if v["outbound"] == true {
         ensure!(sandbox() && row.get::<&str, _>("state") == "active");
         Some(sqlx::query_scalar::<_,String>("select title from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
             .bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).fetch_one(&mut *t).await?)
@@ -166,8 +168,10 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             .abs_diff(v["time"].as_u64().unwrap_or_default() as u128)
             < 650
     );
-    if let Some(title) = approved {
-        c.settings["outbound"] = V::String(title);
+    // Keep only the resolved language in the ephemeral voice session.
+    // The stored language remains the member's fallback and summary is independent.
+    if let Some(lang) = v["language_prefix"].as_str().and_then(language::opening) {
+        c.settings["language"] = V::from(lang);
     }
     t.commit().await?;
     map.lock().unwrap().insert(id, c);
@@ -241,8 +245,10 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
 }
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
     let mut ws = timeout(sec(3), realtime(p)).await??;
-    ws.send(Message::text(session(&c.settings).to_string()))
-        .await?;
+    ws.send(Message::text(
+        session(&c.settings, c.approved.as_deref()).to_string(),
+    ))
+    .await?;
     ws.send(Message::text(r#"{"type":"response.create"}"#))
         .await?;
     let (mut r, mut w) = s.into_split();

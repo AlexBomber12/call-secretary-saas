@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use uuid::Uuid;
 
 pub mod costs;
+pub mod language;
 pub mod profiles;
 pub mod providers;
 pub mod vault;

@@ -82,6 +82,8 @@ Audit id:u action created""".splitlines():
     schemas[n] = dict(type="object", properties=p, required=required)
 
 
+schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
+schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
 schemas["ApproveTask"]["properties"]["destination"]["const"] = "700"
 schemas["ApproveTask"]["additionalProperties"] = False
 schemas["Task"]["properties"]["state"]["enum"] = ["draft","cancelled","calling","completed","partial","unknown","removed"]
@@ -224,7 +226,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.7.0"),
+            info=dict(title="Family Secretary", version="1.8.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

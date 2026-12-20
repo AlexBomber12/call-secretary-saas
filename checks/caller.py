@@ -29,7 +29,7 @@ class WrongAudio(AssertionError):
     pass
 
 
-def call(line, code=None, n=None, gate=None, port=None):
+def call(line, code=None, n=None, gate=None, port=None, identity='anonymous'):
     ip = "127.0.0.1"
     target = (ip, 5060)
     dest = f"sip:+39060000{line}@{ip}"
@@ -49,7 +49,7 @@ def call(line, code=None, n=None, gate=None, port=None):
                 f"{method} {uri} SIP/2.0",
                 f"Via: SIP/2.0/UDP {ip}:{port};branch=z9hG4bK{secrets.token_hex(10)}",
                 "Max-Forwards: 70",
-                f"From: Anonymous <sip:anonymous@anonymous.invalid>;tag={tag}",
+                f"From: Anonymous <sip:{identity}@anonymous.invalid>;tag={tag}",
                 f"To: {to}",
                 f"Call-ID: {cid}",
                 f"CSeq: {2 if method == 'BYE' else 1} {method}",

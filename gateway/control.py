@@ -16,6 +16,16 @@ def send(v):
             raise ValueError()
 
 
+def language_prefix(number, presentation):
+    # Asterisk presentation bits 0..3 mean allowed. Unknown or restricted
+    # identities must not influence the greeting, even if digits are present.
+    import re
+    if presentation not in ("0", "1", "2", "3"):
+        return None
+    match = re.fullmatch(r"(?:[+]|00)([1-9][0-9]{3})[0-9]{3,11}", number)
+    return match[1] if match else None
+
+
 def var(key):
     print("GET VARIABLE " + key, flush=True)
     return input().partition("(")[2].rstrip(")")
@@ -33,15 +43,19 @@ if __name__ == "__main__" and sys.argv[1] == "replay":
             break
 elif __name__ == "__main__":
     signal.setitimer(signal.ITIMER_REAL, 1.1)
-    while input().strip():
-        pass
+    env = {}
+    while line := input().strip():
+        key, _, value = line.partition(": ")
+        if key in ("agi_callerid", "agi_callingpres"):
+            env[key] = value
     if sys.argv[1] == "outbound":
         token = sys.argv[2]
         if len(token) != 33 or token[0] not in "123":
             sys.exit(1)
         cid = str(uuid.UUID(token[1:]))
+        # Test extension 700 represents Geneva. Only a destination hint goes to voice.
         send(dict(id=cid, time=int(time.time()*1000), ingress="line"+token[0],
-                  did="+39060000"+token[0], outbound=True))
+                  did="+39060000"+token[0], outbound=True, language_prefix="4122"))
         print("SET VARIABLE CALL_UUID " + cid, flush=True)
         input()
         sys.exit(0)
@@ -59,7 +73,9 @@ elif __name__ == "__main__":
         pair = [var(k) for k in ("DEST", "TO")]
         if not all(re.match(r"^<?sip:" + re.escape(did) + "@", x) for x in pair):
             sys.exit(1)
-        send(dict(id=cid, time=int(time.time() * 1000), ingress=route, did=did))
+        send(dict(id=cid, time=int(time.time() * 1000), ingress=route, did=did,
+                  language_prefix=language_prefix(env.get("agi_callerid", ""),
+                                                  env.get("agi_callingpres"))))
         path.unlink(missing_ok=True)
         print("SET VARIABLE CALL_UUID " + cid, flush=True)
         input()
