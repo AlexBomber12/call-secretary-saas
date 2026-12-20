@@ -118,6 +118,65 @@ async function fits(page: Page) {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
+test("grant delegation requires a separate explicit opt-in", async ({
+  page,
+}) => {
+  const writes = await fixture(page, false);
+  const policy = {
+    revision: "r1",
+    enabled: false,
+    countries: [],
+    daily_calls: 3,
+    daily_micro_eur: 10000,
+    used_calls: 0,
+    used_micro_eur: 0,
+  };
+  await page.route("**/api/v1/mcp", (r) =>
+    r.fulfill({ json: { active: true, expires: time, subscribed: false } }),
+  );
+  await page.route("**/api/v1/mcp/delegation", async (r) => {
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      writes.push(body);
+      Object.assign(policy, body, { revision: "r2" });
+    }
+    await r.fulfill({ json: policy });
+  });
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.reload();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const toggle = page.getByTestId("delegate");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  const save = page.getByTestId("save-delegation");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Италия", { exact: false }).check();
+  await page.getByTestId("daily-calls").fill("2");
+  await page.getByTestId("daily-eur").fill("0.025");
+  await fits(page);
+  expect(writes).toEqual([]);
+  await save.click();
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      {
+        revision: "r1",
+        enabled: true,
+        countries: ["IT"],
+        daily_calls: 2,
+        daily_micro_eur: 25000,
+      },
+    ]);
+  await expect(page.getByTestId("delegation-status")).toContainText("Включено");
+  await toggle.uncheck();
+  await save.click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1]).toMatchObject({
+    revision: "r2",
+    enabled: false,
+    countries: [],
+  });
+});
 test("chat subscription enables owner review without a reload", async ({
   page,
 }) => {

@@ -59,7 +59,7 @@ assert (
     )["result"]["capabilities"]
 )
 assert {t["name"] for t in rpc(ta, "tools/list")["result"]["tools"]} == {
-    "list_messages","get_message","list_tasks","get_task","create_task","update_task"
+    "list_messages","get_message","list_tasks","get_task","create_task","update_task","start_task"
 }
 msg = tool(ta, "list_messages")["items"][0]
 assert tool(ta, "get_message", id=msg["id"])["transcript"] == ["marker-8 / desk1"]
