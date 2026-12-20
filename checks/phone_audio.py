@@ -40,7 +40,7 @@ def local():
     )
     if not model.model.is_multilingual:
         raise ValueError("multilingual recognition required")
-    command = ["python3", "run.py", "speak"]
+    command = ["python3", "run.py", "seeded"]
     if sys.platform == "win32":
         command = [
             "wsl",

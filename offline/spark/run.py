@@ -184,19 +184,19 @@ def run(mode):
     if mode == "smoke":
         check_smoke(invoke("tts", "smoke"))
         return
-    if mode == "speak":
+    if mode in ("speak", "seeded"):
         data = sys.stdin.buffer.read(2049)
     elif mode in ("roundtrip", "bench-asr"):
         data = json.dumps({"lang": "en", "text": LINES["en"]}).encode()
     else:
         raise ValueError("unknown mode")
-    pcm = invoke("tts", "speak", data=data)
+    pcm = invoke("tts", "seeded" if mode == "seeded" else "speak", data=data)
     with wave.open(io.BytesIO(pcm), "rb") as w:
         if w.getparams()[:3] != (1, 2, 8000) or not 800 <= w.getnframes() <= 128000:
             raise ValueError("unexpected audio")
     if mode == "bench-asr":
         benchmark("asr", pcm)
-    elif mode == "speak":
+    elif mode in ("speak", "seeded"):
         if sys.stdout.isatty():
             raise ValueError("pipe binary output to the lab")
         sys.stdout.buffer.write(pcm)
@@ -211,5 +211,7 @@ if __name__ == "__main__":
         COMPOSE[:1] = ["sudo", "-n", "docker", "--host", "unix:///var/run/docker.sock"]
         sys.argv.pop(1)
     if len(sys.argv) != 2:
-        sys.exit("select check, smoke, speak, roundtrip, bench-tts or bench-asr")
+        sys.exit(
+            "select check, smoke, speak, seeded, roundtrip, bench-tts or bench-asr"
+        )
     run(sys.argv[1])

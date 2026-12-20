@@ -130,7 +130,11 @@ if __name__ == "__main__":
             for lang, text in LINES.items():
                 audio = render(lang, text)
                 print(lang, len(audio), flush=True)
-        elif sys.argv[1:] == ["speak"]:
+        elif sys.argv[1:] in (["speak"], ["seeded"]):
+            if sys.argv[1:] == ["seeded"]:
+                import onnxruntime
+
+                onnxruntime.set_seed(19)
             sys.stdout.buffer.write(render(*request(sys.stdin.buffer.read(2049))))
         else:
             raise ValueError("invalid mode")
