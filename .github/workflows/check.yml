@@ -32,6 +32,11 @@ jobs:
           python3 checks/test_voice_quality.py
           python3 checks/test_date_controls.py
           python3 checks/date_controls.py
+          python3 checks/test_controlled.py
+          python3 checks/test_brief.py
+          python3 checks/test_voice_regression.py
+          python3 checks/test_recipient.py
+          python3 checks/test_audio_match.py
           python3 offline/spark/test_isolation.py
           python3 offline/spark/test_dialogue.py
           python3 offline/spark/test_scenes.py
