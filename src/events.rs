@@ -8,6 +8,7 @@ use serde_json::{Value as V, json};
 use sha2::Sha256;
 use sqlx::{PgPool, Row};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 const NAME: &str = "secretary.updated";
@@ -212,6 +213,25 @@ pub async fn subscribe(pool: &PgPool, w: Uuid, g: Uuid, p: &V, add: bool) -> Res
         proof.update(challenge.as_bytes());
         mac.verify_slice(&proof.finalize().into_bytes())?;
     }
+    // A refresh can reuse only the same verified grant, task, URL and key.
+    // Compare the encrypted snapshot again on update to fence concurrent rotation.
+    if task.is_some()
+        && let Some(data) = sqlx::query_scalar::<_, Vec<u8>>(
+            "select callback from ai_subscriptions where ws=$1 and generation=$2 and sid=$3
+             and verified_at>clock_timestamp()-interval '60 seconds' and expires>clock_timestamp()")
+             .bind(w).bind(g).bind(&sid).fetch_optional(pool).await?
+        && bool::from(vault::open_callback(&sid, data.clone()).await?.as_bytes()
+            .ct_eq(json!([url,secret]).to_string().as_bytes()))
+        && let Some(expiry) = sqlx::query_scalar::<_,V>(
+            "update ai_subscriptions s set expires=least(g.expires,clock_timestamp()+$5::bigint*interval '1 millisecond')
+             from ai_grants g where s.ws=$1 and s.generation=$2 and s.sid=$3 and s.callback=$4
+             and s.verified_at>clock_timestamp()-interval '60 seconds' and s.expires>clock_timestamp()
+             and g.ws=s.ws and g.generation=s.generation and g.expires>clock_timestamp()
+             and (g.access_until is null or g.access_until>clock_timestamp()) returning to_jsonb(s.expires)")
+             .bind(w).bind(g).bind(&sid).bind(data).bind(ttl).fetch_optional(pool).await?
+    {
+        return Ok(json!({"id":sid,"refreshBefore":expiry,"cursor":null,"truncated":false}));
+    }
     let receiver = Receiver {
         url: url.into(),
         key: supplied,
@@ -231,7 +251,14 @@ pub async fn subscribe(pool: &PgPool, w: Uuid, g: Uuid, p: &V, add: bool) -> Res
         ensure!(body.len() + bytes.len() <= 4096);
         body.extend_from_slice(&bytes);
     }
-    ensure!(serde_json::from_slice::<V>(&body)?["challenge"] == nonce);
+    let echoed = serde_json::from_slice::<V>(&body)?;
+    ensure!(bool::from(
+        echoed["challenge"]
+            .as_str()
+            .ok_or(anyhow!("challenge"))?
+            .as_bytes()
+            .ct_eq(nonce.as_bytes())
+    ));
     let mut tx = pool.begin().await?;
     scope(&mut tx, w).await?;
     sqlx::query("select ws from ai_grants where ws=$1 and generation=$2 and expires>clock_timestamp() and (access_until is null or access_until>clock_timestamp()) for update")
@@ -252,7 +279,12 @@ pub async fn subscribe(pool: &PgPool, w: Uuid, g: Uuid, p: &V, add: bool) -> Res
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(data) = existing
-            && vault::open_callback(&sid, data.clone()).await? == clear
+            && bool::from(
+                vault::open_callback(&sid, data.clone())
+                    .await?
+                    .as_bytes()
+                    .ct_eq(clear.as_bytes()),
+            )
         {
             Some(data)
         } else {
@@ -261,9 +293,9 @@ pub async fn subscribe(pool: &PgPool, w: Uuid, g: Uuid, p: &V, add: bool) -> Res
     } else {
         None
     };
-    let expiry=sqlx::query_scalar::<_,V>("insert into ai_subscriptions as s(ws,generation,sid,expires,task,callback)
-       select ws,generation,$3,least(expires,clock_timestamp()+$4::bigint*interval '1 millisecond'),$5,$6
-       from ai_grants where ws=$1 and generation=$2 on conflict(sid) do update set expires=excluded.expires,
+    let expiry=sqlx::query_scalar::<_,V>("insert into ai_subscriptions as s(ws,generation,sid,expires,task,callback,verified_at)
+       select ws,generation,$3,least(expires,clock_timestamp()+$4::bigint*interval '1 millisecond'),$5,$6,clock_timestamp()
+       from ai_grants where ws=$1 and generation=$2 on conflict(sid) do update set expires=excluded.expires,verified_at=excluded.verified_at,
        previous=case when s.callback is distinct from excluded.callback then s.callback else s.previous end,
        rotate_until=case when s.callback is distinct from excluded.callback then now()+interval '60 seconds' else s.rotate_until end,
        callback=excluded.callback returning to_jsonb(expires)")

@@ -86,6 +86,9 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     rotated = "whsec_" + base64.b64encode(b"z" * 32).decode()
     for _ in range(2):
         assert subscribe(0, "a", secret=rotated)["result"]["id"] == subscriptions[0]
+    # New, expired or unsubscribed, and rotated keys need verification.
+    # An immediate identical refresh must not cause another callback.
+    assert requests.get(peer + "challenge-counts").json() == {"a": 3, "b": 2}
     assert captured() == []
     print(
         "PASS Q01 numbered drafts, private references, independent subscriptions, no redirection"

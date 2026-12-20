@@ -298,6 +298,12 @@ async def audio(r):
 
 
 chat_capture = []
+challenge_counts = {"a":0,"b":0}
+
+
+@routes.get("/challenge-counts")
+async def counts(r):
+    return web.json_response(challenge_counts)
 
 
 @routes.get("/chat-capture")
@@ -325,6 +331,7 @@ async def chat_delivery(r):
     if chat=="a" and event.get("type")!="verification" and signatures != valid:
         raise web.HTTPForbidden()
     if event.get("type") == "verification":
+        challenge_counts[chat]+=1
         return web.json_response({"challenge":event["challenge"]})
     if event["name"] != "task.result" or event["eventId"] != event_id:
         raise web.HTTPBadRequest()

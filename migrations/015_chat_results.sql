@@ -5,12 +5,12 @@ alter table outbound_tasks add column destination text not null default '700'
  add column origin_generation uuid;
 alter table ai_subscriptions drop constraint ai_subscriptions_pkey,
  add primary key(sid), add column task uuid,
- add column callback bytea, add column previous bytea, add column rotate_until timestamptz,
+ add column verified_at timestamptz, add column callback bytea, add column previous bytea, add column rotate_until timestamptz,
  add foreign key(ws,task) references outbound_tasks(ws,id) on delete cascade,
  add check((task is null)=(callback is null));
 create unique index ai_workspace_feed on ai_subscriptions(ws) where task is null;
 create unique index ai_task_feed on ai_subscriptions(ws,task) where task is not null;
-grant update(callback,previous,rotate_until) on ai_subscriptions to cs_api;
+grant update(verified_at,callback,previous,rotate_until) on ai_subscriptions to cs_api;
 
 create or replace view task_feedback with (security_invoker=true) as
  select t.id,t.created,t.title,t.version,t.state,c.id as call_id,c.summary as result,
