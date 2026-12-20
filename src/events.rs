@@ -15,17 +15,24 @@ const NAME: &str = "secretary.updated";
 const RESULT: &str = "task.result";
 const DEST: &str = "https://receiver.example.invalid/mcp";
 
-pub fn catalog() -> V {
+pub fn catalog(history: bool) -> V {
     let id = json!({"type":"string","format":"uuid"});
     let payload = json!({"type":"object","properties":{"kind":{"enum":["message","task"]},"id":id,"version":{"type":"integer"}},"required":["kind","id","version"],"additionalProperties":false});
     let mut task = payload.clone();
     task["properties"]["kind"] = json!({"enum":["task"]});
-    json!({"events":[
+    let mut result = json!({"events":[
       {"name":NAME,"description":"General updates, excluding tasks routed to individual chats.","delivery":["webhook"],
        "inputSchema":{"type":"object","properties":{},"additionalProperties":false},"payloadSchema":payload},
       {"name":RESULT,"description":"Monitor this numbered task in its originating chat. Use the creation idempotency_key as reference. On delivery call get_task with data.id and report the latest reply or uncertainty here. Never redial.","delivery":["webhook"],
        "inputSchema":{"type":"object","properties":{"task_id":id,"reference":id},"required":["task_id","reference"],"additionalProperties":false},"payloadSchema":task}
-    ]})
+    ]});
+    if !history {
+        result["events"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|e| e["name"] == RESULT);
+    }
+    result
 }
 
 fn fixture() -> Result<Vec<u8>> {

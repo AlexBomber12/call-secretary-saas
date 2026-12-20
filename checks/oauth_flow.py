@@ -68,7 +68,7 @@ for bad in [
     assert start(a, **bad).status_code == 400
 
 
-def consent(s, allow=True):
+def consent(s, allow=True, **options):
     assert start(s).status_code == 303
     for c in s.cookies:
         c.secure = False
@@ -80,7 +80,7 @@ def consent(s, allow=True):
         ).status_code
         == 403
     )
-    r = post(s, "oauth/consent", ticket=q["ticket"], allow=allow)
+    r = post(s, "oauth/consent", ticket=q["ticket"], allow=allow, **options)
     assert r.ok, r.status_code
     assert post(s, "oauth/consent", ticket=q["ticket"], allow=allow).status_code == 403
     url = r.json()["url"]
@@ -97,8 +97,8 @@ def exchange(**kw):
     return requests.post(BASE + "oauth/token", data=base | kw)
 
 
-def grant(s):
-    v = consent(s)
+def grant(s, **options):
+    v = consent(s, **options)
     f = dict(
         grant_type="authorization_code",
         code=v["code"][0],
@@ -113,9 +113,13 @@ def grant(s):
     return t.json()
 
 
-t = grant(a)
+narrow = grant(a)
+assert "error" in messages(narrow["access_token"]).json()
+assert a.get(BASE + "mcp").json()["history"] is False
+t = grant(a, history=True)
+assert a.get(BASE + "mcp").json()["history"] is True
 assert "marker-8" in messages(t["access_token"]).text
-other = grant(b)
+other = grant(b, history=True)
 assert "marker-8" not in messages(other["access_token"]).text
 print(
     "PASS OAuth discovery, state, consent, PKCE, client and audience binding, code replay and isolation"

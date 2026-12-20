@@ -3026,6 +3026,7 @@ export interface components {
         Decision: {
             ticket: string;
             allow: boolean;
+            history?: boolean;
         };
         EmailStart: {
             email: string;
@@ -3053,6 +3054,7 @@ export interface components {
             active: boolean;
             subscribed: boolean;
             expires: string | null;
+            history: boolean;
         };
         Permission: {
             number: string;
@@ -3084,6 +3086,7 @@ export interface components {
         };
         Authorize: {
             consent: boolean;
+            history?: boolean;
         };
         Task: {
             /** Format: uuid */

@@ -88,6 +88,13 @@ pub async fn authorize(p: &PgPool, raw: &[u8]) -> Result<Response> {
     );
     Ok(r)
 }
+pub fn history(v: &V) -> Result<bool> {
+    match v.get("history") {
+        None => Ok(false),
+        Some(value) => value.as_bool().ok_or(anyhow!("422")),
+    }
+}
+
 pub async fn consent(
     t: &mut Tx,
     w: Uuid,
@@ -137,7 +144,7 @@ pub async fn consent(
             privacy::record("ai_revoke", w).await?;
         }
         let code = token();
-        let generation:Uuid=sqlx::query_scalar("insert into ai_grants(ws,digest,expires,access_until) values($1,$2,now()+interval '90 seconds',now()) returning generation").bind(w).bind(hash(&token())).fetch_one(&mut **t).await?;
+        let generation:Uuid=sqlx::query_scalar("insert into ai_grants(ws,digest,expires,access_until,history) values($1,$2,now()+interval '90 seconds',now(),$3) returning generation").bind(w).bind(hash(&token())).bind(history(v)?).fetch_one(&mut **t).await?;
         sqlx::query(
             "insert into oauth_secrets values($1,$2,$3,'code',$4,now()+interval '90 seconds')",
         )

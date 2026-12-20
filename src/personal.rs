@@ -13,7 +13,7 @@ use uuid::Uuid;
 mod events;
 pub use events::deliver;
 
-fn tools() -> V {
+fn tools(history: bool) -> V {
     let paging = json!({"cursor":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":30}});
     let id = json!({"type":"string","format":"uuid"});
     let title = json!({"type":"string","minLength":1,"maxLength":500});
@@ -61,16 +61,22 @@ fn tools() -> V {
             json!(["id", "title", "version", "state"]),
         ),
     ];
-    json!({"tools":specs.iter().map(|(name,description,props,required)|json!({
+    json!({"tools":specs.iter().filter(|(name,..)|history || !matches!(*name,"list_messages"|"get_message")).map(|(name,description,props,required)|json!({
         "name":name,"description":description,"securitySchemes":[{"type":"oauth2","scopes":["secretary"]}],"annotations":{"readOnlyHint":name.starts_with("list_")||name.starts_with("get_"),"openWorldHint":*name=="start_task","destructiveHint":matches!(*name,"update_task"|"start_task")},
         "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}
     })).collect::<Vec<_>>()})
 }
 
-async fn execute(tx: &mut Tx, w: Uuid, generation: Uuid, p: &V) -> Result<V> {
+async fn execute(tx: &mut Tx, w: Uuid, generation: Uuid, p: &V, history: bool) -> Result<V> {
     let name = field(p, "name")?;
     let a = &p["arguments"];
-    let catalog = tools();
+    if !history {
+        sqlx::query("select set_config('app.task_grant',$1,true)")
+            .bind(generation.to_string())
+            .execute(&mut **tx)
+            .await?;
+    }
+    let catalog = tools(history);
     let schema = &catalog["tools"]
         .as_array()
         .unwrap()
@@ -128,9 +134,10 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
     };
     let auth = hash(key);
     let mut tx = pool.begin().await?;
-    let grant=sqlx::query("select g.ws,g.generation from ai_grants g join accounts u using(ws) where g.digest=$1 and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp()) and not u.disabled for share of g")
+    let grant=sqlx::query("select g.ws,g.generation,g.history from ai_grants g join accounts u using(ws) where g.digest=$1 and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp()) and not u.disabled for share of g")
         .bind(&auth).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("401"))?;
     let w = grant.get("ws");
+    let history: bool = grant.get("history");
     let generation = grant.get("generation");
     scope(&mut tx, w).await?;
     let id = &request["id"];
@@ -153,7 +160,7 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
             json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{},"events":{}},"serverInfo":{"name":"family-secretary","version":"0.3.0"}})
         }
         "ping" => json!({}),
-        "tools/list" => tools(),
+        "tools/list" => tools(history),
         "tools/call" if params["name"] == "start_task" => {
             let args = &params["arguments"];
             let Ok(command) = super::delegation::start(&mut tx, w, generation, args).await else {
@@ -169,7 +176,7 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
                 json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":started.to_string()}]}}),
             ));
         }
-        "tools/call" => match execute(&mut tx, w, generation, params).await {
+        "tools/call" => match execute(&mut tx, w, generation, params, history).await {
             Ok(data) => data,
             Err(_) => {
                 return Ok(error(
@@ -178,8 +185,11 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
                 ));
             }
         },
-        "events/list" => events::catalog(),
+        "events/list" => events::catalog(history),
         "events/subscribe" | "events/unsubscribe" => {
+            if !history && params["name"] != "task.result" {
+                return Ok(error(-32602, "Unavailable event"));
+            }
             tx.commit().await?;
             let item =
                 events::subscribe(pool, w, generation, params, method == "events/subscribe").await;
@@ -225,9 +235,9 @@ pub async fn create(tx: &mut Tx, w: Uuid, a: &V, generation: Option<Uuid>) -> Re
     } else {
         hash(&format!("{number}\n{title}"))
     };
-    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title,destination,origin_generation,policy_revision)
-        values($1,$2,$3,$4,$5,$6,(select policy_revision from ai_grants where ws=$1 and generation=$6 and cardinality(countries)>0)) on conflict(ws,dedupe) do nothing")
-            .bind(w).bind(key).bind(&digest).bind(title).bind(number).bind(origin).execute(&mut **tx).await?;
+    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title,destination,origin_generation,author_generation,policy_revision)
+        values($1,$2,$3,$4,$5,$6,$7,(select policy_revision from ai_grants where ws=$1 and generation=$6 and cardinality(countries)>0)) on conflict(ws,dedupe) do nothing")
+            .bind(w).bind(key).bind(&digest).bind(title).bind(number).bind(origin).bind(generation).execute(&mut **tx).await?;
     sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'title',title,'state',state,'version',version,'destination',destination) from outbound_tasks where dedupe=$1 and original=$2 and origin_generation is not distinct from $3")
             .bind(key).bind(digest).bind(origin).fetch_optional(&mut **tx).await?.ok_or(anyhow::anyhow!("409"))
 }

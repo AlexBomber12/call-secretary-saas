@@ -91,19 +91,19 @@
   const oauthText = {
     ru: [
       "Подключение ChatGPT · тестовый клиент",
-      "Разрешить этому приложению читать все ваши сохранённые сообщения и расшифровки, создавать, изменять и отменять черновики исходящих задач? Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Для тестовых звонков нужно отдельное разрешение в настройках.",
+      "Подключение заменит предыдущий доступ на 24 часа. Отозвать его можно в настройках. Для тестовых звонков нужно отдельное разрешение в настройках.",
       "Разрешить",
       "Отказать",
     ],
     en: [
       "Connect ChatGPT · test client",
-      "Allow this client to read all your retained messages and transcripts and manage outbound drafts? This replaces your previous grant for 24 hours. Revoke in Settings. Simulated calls require separate permission in Settings.",
+      "This replaces your previous grant for 24 hours. Revoke in Settings. Simulated calls require separate permission in Settings.",
       "Allow",
       "Deny",
     ],
     it: [
       "Collega ChatGPT · client di prova",
-      "Consenti al client di leggere tutti i tuoi messaggi e le trascrizioni conservati e gestire le bozze in uscita? Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Le chiamate simulate richiedono un’autorizzazione separata nelle impostazioni.",
+      "Il nuovo accesso sostituisce quello precedente per 24 ore. Revocalo nelle impostazioni. Le chiamate simulate richiedono un’autorizzazione separata nelle impostazioni.",
       "Consenti",
       "Nega",
     ],
@@ -116,6 +116,7 @@
           await api("oauth/consent", "POST", {
             ticket: connection?.ticket,
             allow,
+            history: allow && oauthHistory,
           })
         ).url,
       ),
@@ -490,6 +491,8 @@
     });
   }
   let ai = $derived(personal[locale]);
+  let historyAccess = $state(false),
+    oauthHistory = $state(false);
   let consent = $state(false),
     accessKey = $state("");
   let permissions = $state<S["Permission"][]>([]);
@@ -627,6 +630,8 @@
   function navigate(next: number) {
     accessKey = "";
     consent = false;
+    historyAccess = false;
+    oauthHistory = false;
     detail = undefined;
     filter = "all";
     resetChecks();
@@ -972,7 +977,14 @@
       {@render mast(authCopy[0], ed.private)}
       <strong>{connection.client}</strong>
       {#if line}<p>{line.did}</p>{/if}
-      <p>{authCopy[1]}</p>
+      <p>{ai.scope} {authCopy[1]}</p>
+      <label
+        ><input
+          data-oauth="history"
+          type="checkbox"
+          bind:checked={oauthHistory}
+        />{ai.history}</label
+      >
       <div class="setting">
         <button data-oauth="allow" disabled={busy} onclick={() => decide(true)}
           >{authCopy[2]}</button
@@ -1257,8 +1269,18 @@
         <article>
           <h2 id="personal-ai" tabindex="-1">{ai.title}</h2>
           <p>{ai.scope}</p>
+          <label
+            ><input
+              type="checkbox"
+              data-mcp="history"
+              bind:checked={historyAccess}
+            />{ai.history}</label
+          >
           {#if grant?.active && grant.expires}
             <p>{ai.active} {date(grant.expires)}</p>
+            <p data-mcp="scope">
+              {ai.history} · {grant.history ? ai.yes : ai.no}
+            </p>
             <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
             {#if policy}
               <form
@@ -1414,8 +1436,15 @@
               disabled={!consent || busy}
               onclick={() =>
                 run(async () => {
-                  accessKey = (await api("mcp", "POST", { consent })).token;
+                  accessKey = (
+                    await api("mcp", "POST", {
+                      consent,
+                      history: historyAccess,
+                    })
+                  ).token;
                   consent = false;
+                  historyAccess = false;
+                  oauthHistory = false;
                   await refresh();
                 })}>{ai.issue}</button
             >

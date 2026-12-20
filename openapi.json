@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.11.0"
+    "version": "1.12.0"
   },
   "servers": [
     {
@@ -3422,6 +3422,9 @@
           },
           "allow": {
             "type": "boolean"
+          },
+          "history": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3523,12 +3526,16 @@
               "string",
               "null"
             ]
+          },
+          "history": {
+            "type": "boolean"
           }
         },
         "required": [
           "active",
           "subscribed",
-          "expires"
+          "expires",
+          "history"
         ]
       },
       "Permission": {
@@ -3673,6 +3680,9 @@
         "type": "object",
         "properties": {
           "consent": {
+            "type": "boolean"
+          },
+          "history": {
             "type": "boolean"
           }
         },
