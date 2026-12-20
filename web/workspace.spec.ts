@@ -87,6 +87,12 @@ async function fixture(page: Page, admin: boolean) {
       path = new URL(req.url()).pathname.slice(8);
     if (req.method() !== "GET") {
       writes.push([req.method(), path, req.postDataJSON()]);
+      if (path === "tasks/t0/confirm")
+        Object.assign(tasks[0], {
+          state: "completed",
+          version: 6,
+          result: "Venerdì alle dieci.",
+        });
       if (path === "tasks/t0/cancel") tasks[0].state = "cancelled";
       return r.fulfill({ json: {} });
     }
@@ -127,14 +133,37 @@ for (const width of [360, 1280]) {
     await page.locator('[data-filter="draft"]').click();
     await expect(page.locator("[data-task]")).toHaveCount(1);
     page.once("dialog", (d) => d.dismiss());
-    await page.locator("[data-task] button").click();
+    await page.locator("[data-task] button.light").click();
     expect(writes).toEqual([]);
     page.once("dialog", (d) => d.accept());
-    await page.locator("[data-task] button").click();
+    await page.locator("[data-task] button.light").click();
     await expect(page.locator("[data-task]")).toHaveCount(0);
     expect(writes).toEqual([["POST", "tasks/t0/cancel", { version: 4 }]]);
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
     await expect(page.locator("[data-mcp=consent]")).toBeVisible();
+    await fits(page);
+  });
+  test("outbound approval " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const writes = await fixture(page, false);
+    await page.getByRole("button", { name: "Поручения", exact: true }).click();
+    const approve = page.getByRole("button", { name: "Позвонить на 700" });
+    page.once("dialog", (d) => d.dismiss());
+    await approve.click({ timeout: 3000 });
+    expect(writes).toEqual([]);
+    page.once("dialog", async (d) => {
+      expect(d.message()).toContain("Перенести визит мастера на пятницу");
+      expect(d.message()).toContain("700");
+      await d.accept();
+    });
+    await approve.click();
+    await expect(page.locator("[data-task=completed]")).toContainText(
+      "Venerdì alle dieci.",
+    );
+    await expect(approve).toHaveCount(0);
+    expect(writes).toEqual([
+      ["POST", "tasks/t0/confirm", { version: 4, destination: "700" }],
+    ]);
     await fits(page);
   });
   test("operator workspace " + width, async ({ page }) => {
