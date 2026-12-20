@@ -22,11 +22,11 @@ For an AI client, correlate the ID returned by create_task with the chat in the 
 
 ## Optional delegated questions
 
-In Settings → My AI select the separate permission, choose test destinations, set daily limits and save. This authorizes the connected client, including anyone with its bearer, until revoked or the grant expires. The service cannot prove which human prompted the client. Keep its credentials private. Uncheck and save to stop new delegated starts. Reconnecting requires fresh permission. A call already handed to the PBX may finish.
+In Settings → My AI select the separate permission, choose test countries and enter 1–12 exact fictional number and question pairs, set daily limits and save. This authorizes the connected client, including anyone with its bearer, until revoked or the grant expires. The service cannot prove which human prompted the client. Keep its credentials private. Uncheck and save to stop new delegated starts. Reconnecting requires fresh permission. A call already handed to the PBX may finish.
 
 For a new explicit question, create_task once, subscribe this conversation to task.result and call start_task with id, version 1, title, destination and reference (the original idempotency_key). The three steps are independent. Creating a draft or verifying a callback never dials. Only fresh unmodified drafts created under the current permission in the last ten minutes qualify. Manual approval remains available separately. Use get_task after an error and never automatically redial or substitute a new task. A connected client may impose its own tool interaction requirements.
 
-Website GET and POST /api/v1/mcp/delegation use the current session. POST requires a matching revision and the full enabled flag, countries list, daily_calls and daily_micro_eur. Stale writes fail. There is no MCP tool for changing permissions. See [limits and test evidence](OUTBOUND.md).
+Website GET and POST /api/v1/mcp/delegation use the current session. POST requires a matching revision and the full enabled flag, countries list, permissions, daily_calls and daily_micro_eur. Disabling with the current generation can override a stale revision within that grant. Reconnecting invalidates the previous generation. There is no MCP tool for changing permissions. See [limits and test evidence](OUTBOUND.md).
 
 ## Local wire contract
 
