@@ -62,6 +62,27 @@ class VoiceTests(unittest.TestCase):
         model.transcribe.return_value = (iter([Mock(text="Blue.")]), None)
         self.assertFalse(asr.recognize(model, None))
 
+    def test_loader_diagnostics_do_not_echo_arbitrary_data(self):
+        exc = ImportError(
+            "/sensitive/place/libcublas.so.13: cannot open shared object file: secret"
+        )
+        self.assertEqual(asr.loader_hint(exc), "libcublas.so.13")
+        self.assertEqual(
+            asr.loader_hint(ModuleNotFoundError("untrusted", name="av")), "av"
+        )
+        self.assertEqual(asr.loader_hint(ImportError("private message")), "unknown")
+
+    def test_native_runtime_import_order(self):
+        from unittest.mock import patch
+
+        with patch("asr.import_module") as loader:
+            model = asr.backend()
+            self.assertIs(model, loader.return_value.WhisperModel)
+            self.assertEqual(
+                [c.args[0] for c in loader.call_args_list],
+                ["torch", "ctranslate2", "faster_whisper"],
+            )
+
     def test_inventory(self):
         self.assertEqual(set(lab.VOICES), {"it", "en", "ru", "es", "fr", "de"})
 

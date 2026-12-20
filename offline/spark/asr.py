@@ -8,6 +8,7 @@ import statistics
 import sys
 import time
 import wave
+from importlib import import_module
 from pathlib import Path
 
 REV = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
@@ -76,9 +77,36 @@ def recognize(model, audio):
     return True
 
 
+def loader_hint(exc):
+    # Only import failures before handling any speech may emit a dependency name.
+    library = re.search(r"\blib[\w.+-]{1,60}\.so(?:\.\d+)*\b", str(exc), re.ASCII)
+    if library:
+        return library.group()
+    name = getattr(exc, "name", None)
+    if isinstance(name, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.]{0,80}", name):
+        return name
+    return "unknown"
+
+
+def backend():
+    # The Spark wheel links to CUDA libraries bundled with the PyTorch runtime.
+    # Load that runtime before the native CTranslate2 extension.
+    for name in ("torch", "ctranslate2", "faster_whisper"):
+        try:
+            module = import_module(name)
+        except (ImportError, OSError) as exc:
+            print(
+                f"ASR import={name} dependency={loader_hint(exc)}",
+                file=sys.stderr,
+                flush=True,
+            )
+            raise
+    return module.WhisperModel
+
+
 def probe(data, bench=False):
     started = time.perf_counter()
-    from faster_whisper import WhisperModel
+    WhisperModel = backend()
 
     audio = decode(data)
     root = Path("/asr")
