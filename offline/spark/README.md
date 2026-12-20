@@ -42,7 +42,7 @@ bash spark.sh trial it 356 gap
 bash spark.sh scene officina clean 1 --judge
 ```
 
-Calibration needs only the judge, idle Ollama and 32 GiB of available memory. It uses a fixed English correction and compares a correct report with one retaining the superseded day. Stop if it fails. This only tests one contrast. Rerun after changing model or prompt. A review is a triage signal, never an acceptance gate on product quality.
+Calibration needs only the judge, idle Ollama and 32 GiB of available memory. It uses a fixed English correction and compares a correct report with one retaining the superseded day. Stop if it fails. The calibration diagnostic reports two integer references. Expect correct=0 and stale=3. Accuracy always refers to the written report, never the source turn. A wrong spoken claim is assessed under task. This only tests one contrast. Rerun after changing model or prompt. A review is a triage signal, never an acceptance gate on product quality.
 
 Use `trial LANG SEED [clean|noise|gap]` with en, it, ru, es, fr or de. Seeds 0–3455 enumerate combinations per language in increasing stride order. Four speaking styles, two directions, four occupations, three weekdays, four complications, three moods and three channels. An explicit channel overrides only that dimension. For example 356 is an outgoing bike shop enquiry with a correction from Tuesday to Friday. Compare across languages using the same seed. Replays reproduce conditions, not dialogue. These are appointment variants, not independent samples of real people.
 

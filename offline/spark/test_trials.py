@@ -46,6 +46,14 @@ class Trials(unittest.TestCase):
         with patch.object(j, "review", side_effect=[clean, bad]):
             j.calibrate()
 
+    def test_calibration_identifies_wrong_reference(self):
+        clean = dict.fromkeys(j.AXES, 0)
+        with (
+            patch.object(j, "review", side_effect=[clean, dict(clean, accuracy=2)]),
+            self.assertRaisesRegex(d.Failure, "correct=0 stale=2 expected=0,3"),
+        ):
+            j.calibrate()
+
     def test_failure_retains_signals(self):
         result = s.play(
             "garage",
@@ -177,6 +185,25 @@ class Trials(unittest.TestCase):
                 j.parse(json.dumps(bad), 3)
         self.assertEqual(j.parse(json.dumps(dict(good, task=3)), 3)["task"], 3)
 
+    def test_invalid_report_reference_rejected(self):
+        tags = {"models": [{"name": j.MODEL, "digest": j.DIGEST}]}
+        reply = {
+            "done": True,
+            "done_reason": "stop",
+            "model": j.MODEL,
+            "message": {
+                "role": "assistant",
+                "content": json.dumps({**dict.fromkeys(j.AXES, 0), "accuracy": 1}),
+            },
+        }
+        for report in ["summary", ""]:
+            with (
+                patch.object(d, "memory"),
+                patch.object(d, "api", side_effect=[{"models": []}, tags, reply]),
+                self.assertRaisesRegex(d.Failure, "invalid accuracy reference"),
+            ):
+                j.review(t.build("en", 0)[0], [["peer", "hello", "hello"]], report)
+
     def test_local_only(self):
         model = {"name": j.MODEL, "digest": j.DIGEST}
         for extra in [
@@ -212,6 +239,12 @@ class Trials(unittest.TestCase):
             self.assertEqual(payload["model"], j.MODEL)
             self.assertEqual(payload["keep_alive"], 0)
             self.assertNotIn("flags", str(payload["messages"]))
+            evidence = json.loads(payload["messages"][1]["content"])
+            self.assertEqual(evidence["report"], {"id": 2, "text": "summary"})
+            self.assertEqual(evidence["turns"][0]["heard_by_listener"], "hi")
+            self.assertEqual(
+                payload["format"]["properties"]["accuracy"]["enum"], [0, 2]
+            )
 
 
 if __name__ == "__main__":
