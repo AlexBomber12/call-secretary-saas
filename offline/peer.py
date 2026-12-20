@@ -177,11 +177,32 @@ async def scenario(r):
     return web.json_response({})
 
 
+async def probe_speech(ws, text, pace=False):
+    # Isolated VM only. Raw synthetic audio stays in process memory.
+    proc = await asyncio.create_subprocess_exec(
+        "espeak-ng", "--stdout", "-v", "it", "-s", "240", text,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    wave, _ = await proc.communicate()
+    assert proc.returncode == 0
+    pcm = wave[44:]
+    data = b"".join(pcm[2*j:2*j+2]*3 for j in
+                    (i*22050//8000 for i in range(len(pcm)*4000//22050)))
+    for i in range(0,len(data),9600):
+        if pace and i >= 38400:
+            await asyncio.sleep(.2)
+        await ws.send_json({"type":"response.output_audio.delta",
+                            "delta":base64.b64encode(data[i:i+9600]).decode()})
+
+
 @routes.get("/realtime")
 async def audio(r):
     record_slot(r.headers.get("x-lab-slot", "missing"))
     ws = web.WebSocketResponse(max_msg_size=65536)
     mode = scenarios.pop(0) if scenarios else ""
+    probe = mode in ("voice-probe", "voice-uninterrupted","voice-long") and os.getenv("VOICE_PROBE") == "1"
+    voice_frames = 0
+    opening = None
     if mode == "timeout":
         await asyncio.sleep(4)
     await ws.prepare(r)
@@ -249,6 +270,11 @@ async def audio(r):
                 else:
                     for _ in range(5):
                         await ws.send_json(chunk)
+        if probe and event["type"] == "response.create":
+            greeting = "Assistente IA, trascrivo."
+            if mode=="voice-long":
+                greeting = "Assistente virtuale. Trascrivo la chiamata. Può lasciare un messaggio."
+            opening = asyncio.create_task(probe_speech(ws, greeting, pace=True))
         if event["type"] != "input_audio_buffer.append" or done:
             continue
         data.extend(base64.b64decode(event["audio"]))
@@ -256,6 +282,16 @@ async def audio(r):
             block = data[:4800]
             del data[:4800]
             samples = struct.unpack("<2400h", block)[::3]
+            if probe and max(samples) > 1600 and samples[:600] != samples[200:]:
+                voice_frames += 1
+                if voice_frames == 1 and mode != "voice-uninterrupted":
+                    if opening and not opening.done():
+                        opening.cancel()
+                    await ws.send_json({"type":"input_audio_buffer.speech_started"})
+            # Speech can also have an even zero-crossing count. The probe's
+            # 25 ms watermark periods must repeat across the full window.
+            if probe and (voice_frames < 3 or samples[:600] != samples[200:]):
+                continue
             # 100 ms tone, one of 120 bins. Measure zero crossings on the media itself.
             crossings = sum(a < 0 <= b for a, b in zip(samples, samples[1:]))
             if (
@@ -285,6 +321,8 @@ async def audio(r):
                     "transcript": f"marker-{n} / {name}",
                 }
             )
+            if probe:
+                await probe_speech(ws, "Grazie.")
             for _ in range(4):
                 await ws.send_json(
                     {
@@ -295,6 +333,10 @@ async def audio(r):
             receipt = {"id": secrets.token_urlsafe(), "usage": {"input_tokens": 20, "output_tokens": 7}}
             for _ in range(2):
                 await ws.send_json({"type": "response.done", "response": receipt})
+    if opening:
+        if not opening.done():
+            opening.cancel()
+        await asyncio.gather(opening,return_exceptions=True)
     connections.discard(ws)
     return ws
 

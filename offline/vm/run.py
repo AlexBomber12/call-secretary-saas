@@ -1,7 +1,7 @@
 import os, subprocess, sys, shutil
 from pathlib import Path
 
-assert sys.argv[1:] in [["sip"],["identity"], ["full"], ["faults"], ["quick"], ["browser"], ["limits"], ["mcp"]]
+assert sys.argv[1:] in [["quality"],["sip"],["identity"], ["full"], ["faults"], ["quick"], ["browser"], ["limits"], ["mcp"]]
 D = Path(os.environ["LAB_CACHE"]).resolve()
 for name in ["api", "voice"]:
     p = (
@@ -43,6 +43,7 @@ log = r.stdout.decode(errors="replace")
 for line in log.splitlines():
     if line.startswith(
         (
+            "VQ ",
             "PASS ",
             "FAIL ",
             "triples ",

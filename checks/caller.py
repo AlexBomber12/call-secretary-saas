@@ -29,7 +29,9 @@ class WrongAudio(AssertionError):
     pass
 
 
-def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None):
+def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None):
+    if probe is not None and (code is not None or n is not None):
+        raise ValueError("choose a single media source")
     ip = "127.0.0.1"
     target = (ip, 5060)
     dest = f"sip:+39060000{line}@{ip}"
@@ -119,34 +121,37 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
             except BlockingIOError:
                 pass
 
-        for i in range(17):
-            frame(0, b"\xff" * 160, ts)
-            ts += 160
-        if code:
-            for digit in code:
-                for j in range(8):
-                    frame(
-                        229 if j == 0 else 101,
-                        struct.pack(
-                            "!BBH",
-                            int(digit),
-                            138 if j >= 5 else 10,
-                            min(j + 1, 6) * 160,
-                        ),
-                        ts,
-                    )
-                ts += 1280
-                for _ in range(4):
-                    frame(0, b"\xff" * 160, ts)
-                    ts += 160
-            time.sleep(0.15)
+        if probe is not None:
+            probe(rtp, addr, start)
         else:
-            data = (
-                (tone(n) * 5 + sound + b"\xff" * 3200) if n != None else b"\xff" * 24000
-            )
-            for pos in range(0, len(data) - 159, 160):
-                frame(0, data[pos : pos + 160], ts)
+            for i in range(17):
+                frame(0, b"\xff" * 160, ts)
                 ts += 160
+            if code:
+                for digit in code:
+                    for j in range(8):
+                        frame(
+                            229 if j == 0 else 101,
+                            struct.pack(
+                                "!BBH",
+                                int(digit),
+                                138 if j >= 5 else 10,
+                                min(j + 1, 6) * 160,
+                            ),
+                            ts,
+                        )
+                    ts += 1280
+                    for _ in range(4):
+                        frame(0, b"\xff" * 160, ts)
+                        ts += 160
+                time.sleep(0.15)
+            else:
+                data = (
+                    (tone(n) * 5 + sound + b"\xff" * 3200) if n != None else b"\xff" * 24000
+                )
+                for pos in range(0, len(data) - 159, 160):
+                    frame(0, data[pos : pos + 160], ts)
+                    ts += 160
         sent = time.monotonic()
         send("BYE", to, uri=uri)
         if teardown is not None:
