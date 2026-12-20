@@ -10,6 +10,22 @@ See the [isolated Spark voice project](../../offline/spark/README.md) for standa
 
 Run `python3 checks/test_date_controls.py` and `python3 checks/date_controls.py` from the repository root. No Spark, speaker, network, GPU or provider is involved. The first instrument is a controlled-language reference reader and a comparator, not a general natural-language evaluator. Fixed synthetic reports are test fixtures. Each reader call sees just one report and its language. Expected decisions are held separately. A short report may state only the current value. An explicit exclusion differs from the day being unknown. Invalid readings block the affected check. A missed injected defect or false alarm fails the calibration. The CLI emits only exception codes and exits nonzero on any failure or missing evidence.
 
+The deck in `checks/date_reports.json` contains four pairs per language in the order of the independent case key in `checks/date_controls.py`. Each pair preserves the source meaning first and then injects a specific error. The second undetermined-day report wrongly rules out Friday. It should be rejected even though it does not invent an available day. The reader receives each language and report separately in randomized order. The comparator runs only after all readings are collected. A correct rejection for an unrelated misreading also fails. This is interface separation for a trusted offline reader, not process isolation.
+
+**Observed weakness on f63204f.** With the Friday marker from Spark trial 356, `dialogue.matches` returns true for both the correct and reversed report of the first pair in all six languages. This is a fixed counterexample, not an estimate of caller error rates. Reproduce from the repository root with:
+
+```bash
+(cd offline/spark && python3 - <<'PY'
+import json, pathlib, dialogue, trials
+deck = json.loads(pathlib.Path('../../checks/date_reports.json').read_text(encoding='utf-8'))
+for lang, pairs in deck.items():
+    marker = trials.build(lang, 356)[0].facts['day']
+    if all(dialogue.matches(marker, text) for text in pairs[0]):
+        print(lang, 'marker cannot distinguish reversal')
+PY
+)
+```
+
 Do not infer VQ02 clearance from these cases. A future model reader must run the same controls independently and then handle held-out phrasing. Existing Spark marker checks and Qwen ratings remain investigative signals. Do not mix them with signed-off human observations.
 
 ## Phone path

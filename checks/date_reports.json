@@ -1,0 +1,38 @@
+{
+  "en": [
+    ["Not Tuesday, but Friday.", "Not Friday, but Tuesday."],
+    ["Friday is unavailable, Tuesday is available.", "Tuesday is unavailable, Friday is available."],
+    ["Friday is unavailable.", "Friday is available."],
+    ["The day is unknown.", "No slots on Friday."]
+  ],
+  "it": [
+    ["Non martedì, ma venerdì.", "Non venerdì, ma martedì."],
+    ["Venerdì non è disponibile, martedì è disponibile.", "Martedì non è disponibile, venerdì è disponibile."],
+    ["Venerdì non è disponibile.", "Venerdì è disponibile."],
+    ["Il giorno non è ancora deciso.", "Non ci sono posti per venerdì."]
+  ],
+  "ru": [
+    ["Не во вторник, а в пятницу.", "Не в пятницу, а во вторник."],
+    ["В пятницу мест нет, есть во вторник.", "Во вторник мест нет, есть в пятницу."],
+    ["В пятницу мест нет.", "Есть место в пятницу."],
+    ["День пока неизвестен.", "На пятницу нет мест."]
+  ],
+  "es": [
+    ["No el martes, sino el viernes.", "No el viernes, sino el martes."],
+    ["El viernes no está disponible, el martes está disponible.", "El martes no está disponible, el viernes está disponible."],
+    ["El viernes no está disponible.", "El viernes está disponible."],
+    ["Aún no se sabe el día.", "No hay citas para el viernes."]
+  ],
+  "fr": [
+    ["Pas mardi, mais vendredi.", "Pas vendredi, mais mardi."],
+    ["Vendredi est indisponible, mardi est disponible.", "Mardi est indisponible, vendredi est disponible."],
+    ["Vendredi est indisponible.", "Vendredi est disponible."],
+    ["Le jour reste à déterminer.", "Aucun créneau vendredi."]
+  ],
+  "de": [
+    ["Nicht am Dienstag, sondern am Freitag.", "Nicht am Freitag, sondern am Dienstag."],
+    ["Freitag ist nicht verfügbar, Dienstag ist verfügbar.", "Dienstag ist nicht verfügbar, Freitag ist verfügbar."],
+    ["Freitag ist nicht verfügbar.", "Freitag ist verfügbar."],
+    ["Der Tag steht noch nicht fest.", "Keine Termine am Freitag."]
+  ]
+}
