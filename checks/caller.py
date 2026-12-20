@@ -29,7 +29,7 @@ class WrongAudio(AssertionError):
     pass
 
 
-def call(line, code=None, n=None, gate=None, port=None, identity='anonymous'):
+def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None):
     ip = "127.0.0.1"
     target = (ip, 5060)
     dest = f"sip:+39060000{line}@{ip}"
@@ -147,7 +147,21 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous'):
             for pos in range(0, len(data) - 159, 160):
                 frame(0, data[pos : pos + 160], ts)
                 ts += 160
+        sent = time.monotonic()
         send("BYE", to, uri=uri)
+        if teardown is not None:
+            while True:
+                left = sent + 0.5 - time.monotonic()
+                assert left > 0, "SIP BYE acknowledgement deadline"
+                sip.settimeout(left)
+                try:
+                    reply = sip.recv(8192).decode()
+                except TimeoutError:
+                    raise AssertionError("SIP BYE not acknowledged") from None
+                if cid in reply and "2 BYE" in reply:
+                    assert reply.startswith("SIP/2.0 200"), reply[:14]
+                    teardown[line] = (sent, time.monotonic() - sent)
+                    break
         if code:
             return
         if n == None:

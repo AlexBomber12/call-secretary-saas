@@ -96,6 +96,17 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     let route = v["ingress"].as_str().unwrap_or("");
     ensure!(!route.is_empty() && map.lock().unwrap().len() < 32);
     let mut t = p.begin().await?;
+    if v["outbound"] == true {
+        // Wait for a competing confirmation or the final dispatch fence only
+        // before taking the shared admission lock. Revalidate the route below.
+        sqlx::query(
+            "select pg_advisory_xact_lock(hashtextextended(a.ws::text,0))
+            from assignments a join lines l on l.id=a.line where l.ingress=$1 and a.ended is null",
+        )
+        .bind(route)
+        .fetch_one(&mut *t)
+        .await?;
+    }
     sqlx::query("select pg_advisory_xact_lock(6819)")
         .execute(&mut *t)
         .await?;
@@ -124,10 +135,14 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     );
     let assignment = row.get("id");
     scope(&mut t, w).await?;
-    sqlx::query("insert into seen values($1,now())")
-        .bind(id)
-        .execute(&mut *t)
-        .await?;
+    let reserve_only = v["reserve"] == true;
+    ensure!(!reserve_only || v["outbound"] == true);
+    if !reserve_only {
+        sqlx::query("insert into seen values($1,now())")
+            .bind(id)
+            .execute(&mut *t)
+            .await?;
+    }
     let mut c = Call {
         w,
         id,
@@ -139,26 +154,50 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     };
     c.approved = if v["outbound"] == true {
         ensure!(sandbox() && row.get::<&str, _>("state") == "active");
-        Some(sqlx::query_scalar::<_,String>("select title from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
-            .bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).fetch_one(&mut *t).await?)
+        let (question,number):(String,String)=sqlx::query_as("select title,destination from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
+            .bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).fetch_one(&mut *t).await?;
+        if reserve_only {
+            ensure!(v["destination"] == number);
+        } else {
+            ensure!(v["target_hash"] == hash(&number));
+        }
+        Some(question)
     } else {
         None
     };
     if row.get::<&str, _>("state") == "active" {
         let (hold, rate) = profiles::reservation(&mut t).await?;
-        let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets where started>=date_trunc('month',now(),'UTC') or state in ('active','blocked')").bind(w).bind(hold).fetch_one(&mut *t).await?;
-        ensure!(ok);
-        c.f = Some(
-            sqlx::query_scalar(
-                "insert into slots(id,ws,hold,rate) values($1,$2,$3,$4) returning fence",
-            )
-            .bind(id)
-            .bind(w)
-            .bind(hold)
-            .bind(rate)
-            .fetch_one(&mut *t)
-            .await?,
-        );
+        if c.approved.is_some() && !reserve_only {
+            c.f=Some(sqlx::query_scalar("update slots set waiting_answer=false,lease=clock_timestamp()+interval '15 seconds'
+                 where id=$1 and waiting_answer and ws=$2 and rate=$3 and hold=$4 and state='active' and lease>clock_timestamp() returning fence")
+                 .bind(id).bind(w).bind(&rate).bind(hold).fetch_one(&mut *t).await?);
+        } else {
+            let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets where started>=date_trunc('month',now(),'UTC') or state in ('active','blocked')").bind(w).bind(hold).fetch_one(&mut *t).await?;
+            ensure!(ok);
+            c.f = Some(
+                sqlx::query_scalar(
+                    "insert into slots(id,ws,hold,rate,waiting_answer) values($1,$2,$3,$4,$5) returning fence",
+                )
+                .bind(id)
+                .bind(w)
+                .bind(hold)
+                .bind(rate)
+                .bind(reserve_only)
+                .fetch_one(&mut *t)
+                .await?,
+            );
+        }
+        if reserve_only {
+            ensure!(
+                sqlx::query_scalar::<_, bool>("select settings->>'enabled'='true' from assistants")
+                    .fetch_one(&mut *t)
+                    .await?
+            );
+            t.commit().await?;
+            s.write_all(digest(&format!("reserved/{data}")).as_bytes())
+                .await?;
+            return Ok(());
+        }
         c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(v["caller"].as_str()).fetch_one(&mut *t).await?;
     }
     ensure!(
@@ -311,18 +350,28 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
 async fn finish(p: &PgPool, c: &Call, outcome: &str) -> Result<()> {
     let mut t = p.begin().await?;
     scope(&mut t, c.w).await?;
-    ensure!(sqlx::query("update slots set state='closed' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp()").bind(c.id).bind(c.f).execute(&mut *t).await?.rows_affected()==1);
-    sqlx::query("update calls set ended=now(),outcome=$2 where id=$1 and ended is null")
-        .bind(c.id)
-        .bind(outcome)
-        .execute(&mut *t)
-        .await?;
-    sqlx::query("insert into usage_events select id,rate,hold from slots where id=$1 on conflict do nothing").bind(c.id).execute(&mut *t).await?;
-    sqlx::query("insert into jobs(ws,id) values($1,$2)")
-        .bind(c.w)
-        .bind(c.id)
-        .execute(&mut *t)
-        .await?;
+    // One database round trip after scoping. No job or usage can escape a
+    // lost fence, and a missing live call rolls back the slot update.
+    let queued = sqlx::query(
+        "with released as (
+            update slots set state='closed'
+            where id=$1 and fence=$2 and ws=$3 and state='active' and lease>clock_timestamp()
+            returning ws,id,rate,hold
+         ), ended as (
+            update calls c set ended=now(),outcome=$4 from released r
+            where c.ws=r.ws and c.id=r.id and c.ended is null returning c.ws,c.id
+         ), charged as (
+            insert into usage_events select id,rate,hold from released on conflict do nothing
+         )
+         insert into jobs(ws,id) select ws,id from ended",
+    )
+    .bind(c.id)
+    .bind(c.f)
+    .bind(c.w)
+    .bind(outcome)
+    .execute(&mut *t)
+    .await?;
+    ensure!(queued.rows_affected() == 1);
     t.commit().await?;
     Ok(())
 }
@@ -332,12 +381,19 @@ async fn recover(p: &PgPool) -> Result<()> {
     if let Some(r) = r {
         let w = r.get("ws");
         scope(&mut t, w).await?;
-        sqlx::query(
+        let changed = sqlx::query(
             "update calls set ended=now(),outcome='interrupted' where id=$1 and ended is null",
         )
         .bind(r.get::<Uuid, _>("id"))
         .execute(&mut *t)
         .await?;
+        if changed.rows_affected() == 0 {
+            // Expired pre-dial reservation. No accepted media or summary to recover.
+            // Retain the hold for reconciliation and never re-submit the command.
+            sqlx::query("update slots set state='closed' where id=$1 and state='blocked' and waiting_answer and not exists(select from seen where id=$1)")
+                .bind(r.get::<Uuid,_>("id")).execute(&mut *t).await?;
+            return Ok(t.commit().await?);
+        }
         sqlx::query("insert into jobs(ws,id) values($1,$2) on conflict do nothing")
             .bind(w)
             .bind(r.get::<Uuid, _>("id"))

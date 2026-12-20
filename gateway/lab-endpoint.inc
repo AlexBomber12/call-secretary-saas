@@ -1,9 +1,22 @@
 
 [lab700](family)
 context=lab-answer
+aors=lab700
 allow_transfer=no
 redirect_method=user
+[lab-line1](family)
+aors=lab700
+allow_transfer=no
+[lab-line2](family)
+aors=lab700
+allow_transfer=no
+[lab-line3](family)
+aors=lab700
+allow_transfer=no
 [lab700-match]
 type=identify
 endpoint=lab700
 match=127.0.0.1:5060
+[lab700]
+type=aor
+contact=sip:127.0.0.1:5060

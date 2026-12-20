@@ -4,7 +4,7 @@ In Settings, choose a fallback spoken language and an independent summary langua
 
 ## Decision order
 
-1. An inbound call uses the presented international caller number when available. For an outbound task use the destination, never the owner's line. The only approved test destination is loopback extension 700, representing Geneva (+41 22). It has no public phone number.
+1. An inbound call uses the presented international caller number when available. For an outbound task use the destination, never the owner's line. Numbered tasks derive their opening hint from the first four digits of the international destination. Legacy extension 700 represents Geneva (+41 22). All dial tests stay on loopback.
 2. Use a regional opening when the prefix has a rule. Examples include French in Geneva and Quebec, Italian in Ticino, French in parts of Belgium and Catalan for Barcelona. Selected shared numbering plans also have overrides. Use a country default otherwise. A hidden, malformed, domestic-only or unsupported number uses the member's fallback.
 3. Start with the disclosure. The Realtime session instructs the model to honor a direct request or switch after meaningful speech, repeat an interrupted disclosure and clarify uncertainty. A name, accent, isolated greeting or quoted word should not cause a switch. Transcription has no fixed language. This is model behavior, not a local speech classifier.
 4. Summarize in the independently saved report language for that call. Allowed report and fallback languages remain Italian, Russian and English. Telegram and MCP read the same summary. Protocol messages and notification labels are separate from translated content.

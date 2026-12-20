@@ -2,13 +2,14 @@ import { test, expect, type Page } from "@playwright/test";
 
 const time = "2026-03-20T09:00:00Z";
 const base = "http://127.0.0.1:4173";
-async function fixture(page: Page, admin: boolean) {
+async function fixture(page: Page, admin: boolean, chat?: { active: boolean }) {
   const writes: unknown[] = [];
   const tasks = ["draft", "cancelled"].map((state, i) => ({
     id: "t" + i,
     created: time,
     state,
     version: 4,
+    destination: "700",
     title: i ? "Уточнить время доставки" : "Перенести визит мастера на пятницу",
   }));
   const call = {
@@ -96,6 +97,12 @@ async function fixture(page: Page, admin: boolean) {
       if (path === "tasks/t0/cancel") tasks[0].state = "cancelled";
       return r.fulfill({ json: {} });
     }
+    if (chat && path === "tasks")
+      Object.assign(tasks[0], {
+        destination: "+15145550123",
+        chat_required: true,
+        subscribed: chat.active,
+      });
     if (admin && ["calls", "tasks", "assistant"].includes(path))
       writes.push(path);
     return r.fulfill({
@@ -111,6 +118,18 @@ async function fits(page: Page) {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
+test("chat subscription enables owner review without a reload", async ({
+  page,
+}) => {
+  const chat = { active: false };
+  const writes = await fixture(page, false, chat);
+  await page.getByRole("button", { name: "Поручения", exact: true }).click();
+  const confirm = page.getByRole("button", { name: "Проверить звонок" });
+  await expect(confirm).toBeDisabled();
+  chat.active = true;
+  await expect(confirm).toBeEnabled();
+  expect(writes).toEqual([]);
+});
 for (const width of [360, 1280]) {
   test("personal workspace " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
@@ -174,6 +193,35 @@ for (const width of [360, 1280]) {
     expect(writes).toEqual([
       ["POST", "tasks/t0/confirm", { version: 4, destination: "700" }],
     ]);
+    await fits(page);
+  });
+  test("numbered draft " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    const writes = await fixture(page, false);
+    await page.getByRole("button", { name: "Поручения", exact: true }).click();
+    const number = page.getByLabel("Номер назначения");
+    const save = page.getByRole("button", { name: "Сохранить черновик" });
+    await number.fill("+15145550123@host");
+    await page
+      .getByLabel("Что спросить у собеседника?")
+      .fill("Когда открытие?");
+    await save.click();
+    expect(writes).toEqual([]);
+    await number.fill("+15145550123");
+    await save.click();
+    await expect
+      .poll(() => writes)
+      .toEqual([
+        [
+          "POST",
+          "tasks",
+          {
+            title: "Когда открытие?",
+            destination: "+15145550123",
+            idempotency_key: expect.any(String),
+          },
+        ],
+      ]);
     await fits(page);
   });
   test("operator workspace " + width, async ({ page }) => {

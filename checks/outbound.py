@@ -77,6 +77,11 @@ assert post(a,"tasks/"+tid+"/cancel",version=2).status_code == 409
 print("PASS O01 scoped confirmation, fixed target, one winner, immutable after dispatch")
 wait(lambda: tool(a,"get_task",id=tid)["state"] != "calling")
 result = tool(a,"get_task",id=tid)
+if result["state"] != "completed" and os.getenv("VM_ONLY")=="ramfs":
+    import pathlib, subprocess
+    print("FAIL stage counts for slots, admitted media, receipts",
+          subprocess.check_output(["psql","-XAt","-c","select count(s.id),count(c.id) from outbound_tasks t left join slots s on s.id=t.attempt left join calls c on c.id=t.attempt where t.state='unknown'"]).strip(),
+          len(list(pathlib.Path("/var/lib/cs-sip").glob("*.dial"))))
 assert result["state"] == "completed", result["state"]
 assert result["result"] == "marker-80 / desk1"
 cid = result["call_id"]
@@ -108,6 +113,9 @@ wait(lambda: versions()=={1,2,3,4})
 assert tool(a,"get_message",id=cid) is None
 print("PASS O03 deletion removed task feedback and issued a metadata update")
 
+from chat_results import run
+run(a,b,tool,rpc,post,wait,peer,BASE)
+
 if os.getenv("VM_ONLY") == "ramfs":
     import subprocess
 
@@ -126,7 +134,16 @@ if os.getenv("VM_ONLY") == "ramfs":
              where a.ws=t.ws and a.ended is null and t.id='{draft["id"]}'""")
         return draft["id"]
 
+    from pathlib import Path
+    sql("insert into slots(id,ws,hold,rate,state) select gen_random_uuid(),ws,200000,'fixture','closed' from accounts where email='u1@example.invalid'")
     count = sql("select count(*) from slots")
+    denied = post(a,"tasks",title="Budget denied",destination="+15145550123",idempotency_key=str(uuid.uuid4())).json()
+    assert post(a,"tasks/"+denied["id"]+"/confirm",version=1,destination=denied["destination"]).ok
+    wait(lambda: tool(a,"get_task",id=denied["id"])["state"]=="unknown")
+    attempt=sql(f"select attempt from outbound_tasks where id='{denied['id']}'")
+    assert not (Path("/var/lib/cs-sip")/(uuid.UUID(attempt).hex+".dial")).exists()
+    assert sql("select count(*) from slots")==count
+    print("PASS Q03 budget exhausted before PBX receipt and no extra slot")
     lost = pending()
     sql(f"update outbound_tasks set deadline=now()-interval '1 second' where id='{lost}'")
     wait(lambda: tool(a,"get_task",id=lost)["state"]=="unknown")

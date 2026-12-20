@@ -165,10 +165,13 @@ if __name__ == "__main__":
             assert caps == 3
             times = []
             expected = []
+            release_ms = []
+            ack_ms = []
             for j in range(34):
                 group = [(i, j * 3 + i - 1) for i in range(1, 4 if j < 33 else 2)]
                 gate = threading.Barrier(len(group))
-                jobs = [pool.submit(call, i, None, n, gate) for i, n in group]
+                teardown = {}
+                jobs = [pool.submit(call, i, None, n, gate, teardown=teardown) for i, n in group]
                 try:
                     times.extend(t.result() for t in jobs)
                 except WrongAudio:
@@ -177,17 +180,30 @@ if __name__ == "__main__":
                     raise
                 # SIP BYE transmission alone does not establish that the previous
                 # three voice leases were released. A fourth leg is a separate test.
-                deadline = time.monotonic() + 0.5
+                # Include BYE acknowledgement and the health query in the original limit.
+                assert len(teardown) == len(group)
+                sent = max(t for t, _ in teardown.values())
+                ack_ms.extend(1000 * delay for _, delay in teardown.values())
+                deadline = sent + 0.5
+                polls = 0
                 while True:
+                    queried = time.monotonic()
                     health = op.get(BASE+"admin/health", timeout=0.5).json()
-                    assert time.monotonic() <= deadline, "voice teardown deadline"
+                    now = time.monotonic()
+                    polls += 1
+                    assert now <= deadline, ("voice teardown deadline", j+1, polls,
+                        health["active"], health["blocked"], health["failures"],
+                        round(max(ack_ms)), round(1000*(now-queried)), round(1000*(now-sent)))
                     assert health["blocked"] == 0 and health["failures"] == 0
                     if health["active"] == 0:
                         break
                     time.sleep(0.01)
+                release_ms.append(1000 * (now-sent))
                 expected += group
                 if j % 5 == 0:
                     print("triples", j + 1, flush=True)
+            print("PASS 100 BYE acknowledgements, max ACK and batch teardown ms",
+                  round(max(ack_ms)), round(max(release_ms)), flush=True)
             time.sleep(1)
             print(
                 "PASS first 20 matched SIP fixture windows; return p50/p95 seconds",

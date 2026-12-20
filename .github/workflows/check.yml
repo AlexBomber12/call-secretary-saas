@@ -27,6 +27,8 @@ jobs:
           cargo build --offline --locked --release
           python3 checks/release.py target/release
           python3 checks/language.py
+          python3 checks/dial.py
+          python3 checks/plugin.py
           python3 checks/test_matrix.py
           python3 checks/matrix.py
           python3 checks/openapi.py
