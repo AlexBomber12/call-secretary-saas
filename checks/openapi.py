@@ -4,7 +4,9 @@ schemas = {}
 for row in """Me pending:b workspace:b admin:b
 Assistant name language summary voice greeting enabled:b days:i version:i
 Call id:u started outcome summary:n
-Detail id:u started outcome summary:n transcript:a
+Detail id:u started outcome summary:n transcript:a caller:n
+BlockedSession id:u started proof session_tag:n
+Closure id:u proof closure
 Line did state direct:b verified:b linked:b
 Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
@@ -85,6 +87,7 @@ Audit id:u action created""".splitlines():
     schemas[n] = dict(type="object", properties=p, required=required)
 
 
+schemas["Closure"]["properties"]["closure"]["enum"]=["confirmed"]
 schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
 schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
 for kind in ("TaskDraft","SavedTask","Task","ApproveTask"):
@@ -164,6 +167,8 @@ get admin/lines Number[]
 post admin/lines Status Inventory
 post admin/lines/{id}/transition Status Transition
 get admin/health Health
+get admin/blocked-sessions BlockedSession[]
+post admin/blocked-sessions Status Closure
 get costs Totals
 get admin/charges Charge[]
 post admin/charges/preview InvoicePlan Invoice
@@ -239,7 +244,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.13.0"),
+            info=dict(title="Family Secretary", version="1.14.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

@@ -154,6 +154,27 @@
       reason,
     });
   }
+  const recoveryCopy = {
+    en: [
+      "Blocked sessions",
+      "Confirm remote closure",
+      "I verified that this exact provider session ended. Release its capacity and retain the cost hold?",
+      "Caller ID · unverified",
+    ],
+    it: [
+      "Sessioni bloccate",
+      "Conferma chiusura remota",
+      "Ho verificato che questa sessione del provider è terminata. Liberare la capacità mantenendo la riserva di costo?",
+      "Numero chiamante · non verificato",
+    ],
+    ru: [
+      "Заблокированные сеансы",
+      "Подтвердить завершение у провайдера",
+      "Я проверил, что именно этот сеанс у провайдера завершён. Освободить место и сохранить финансовый резерв?",
+      "Номер звонящего · не проверен",
+    ],
+  };
+  let blockedSessions: S["BlockedSession"][] = $state([]);
   let health: S["Health"] | undefined = $state(),
     usage: S["Usage"] | undefined = $state(),
     audit: S["Audit"][] = $state([]);
@@ -762,6 +783,7 @@
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
       health = await api("admin/health");
+      blockedSessions = await api("admin/blocked-sessions");
       charges = await api("admin/charges");
       if (!charges.some((c) => c.id === chargeId)) {
         clearInvoice();
@@ -1075,6 +1097,12 @@
           >
           <h1 tabindex="-1">{ed.letter}</h1>
           <small>{date(detail.started)} · {outcome(detail.outcome)}</small>
+          {#if detail.caller}
+            <details>
+              <summary>{recoveryCopy[locale][3]}</summary>
+              <p>{detail.caller}</p>
+            </details>
+          {/if}
           <p>{detail.summary || ed.empty}</p>
           <details>
             <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
@@ -1474,6 +1502,29 @@
       <div class="grid">
         <article>
           <h2>{t[36]}</h2>
+          {#if blockedSessions.length}
+            <h3>{recoveryCopy[locale][0]}</h3>
+            {#each blockedSessions as slot (slot.id)}
+              <p>{date(slot.started)} · <code>{slot.id}</code></p>
+              {#if slot.session_tag}
+                <p style="overflow-wrap:anywhere">SHA-256 · <code>{slot.session_tag}</code></p>
+              {/if}
+              <button
+                disabled={busy}
+                onclick={() => {
+                  if (confirm(recoveryCopy[locale][2]))
+                    void run(async () => {
+                      await api("admin/blocked-sessions", "POST", {
+                        id: slot.id,
+                        proof: slot.proof,
+                        closure: "confirmed",
+                      });
+                      await refresh();
+                    });
+                }}>{recoveryCopy[locale][1]}</button
+              >
+            {/each}
+          {/if}
           <div class="metrics">
             {#each Object.entries(health) as [k, v]}<p>
                 {labels.metrics[k as keyof typeof labels.metrics] ?? k}<strong

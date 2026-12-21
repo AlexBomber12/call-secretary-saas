@@ -29,6 +29,7 @@ services:
     volumes: [ledger:/ledger]
     profiles: [probe]
   voice:
+    stop_grace_period: 320s
     <<: *locked
     build: {<<: *build, target: runtime}
     command: [/bin/voice]

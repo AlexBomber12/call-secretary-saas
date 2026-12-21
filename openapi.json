@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.13.0"
+    "version": "1.14.0"
   },
   "servers": [
     {
@@ -2233,6 +2233,88 @@
         }
       }
     },
+    "/admin/blocked-sessions": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BlockedSession"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Closure"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/costs": {
       "get": {
         "parameters": [],
@@ -2749,6 +2831,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "caller": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2756,7 +2844,58 @@
           "started",
           "outcome",
           "summary",
-          "transcript"
+          "transcript",
+          "caller"
+        ]
+      },
+      "BlockedSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "session_tag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "started",
+          "proof",
+          "session_tag"
+        ]
+      },
+      "Closure": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "closure": {
+            "type": "string",
+            "enum": [
+              "confirmed"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "proof",
+          "closure"
         ]
       },
       "Line": {

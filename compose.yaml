@@ -34,6 +34,7 @@ services:
     build: {context: ., target: peer}
     command: ["python3","/offline/peer.py"]
   voice:
+    stop_grace_period: 320s
     build: {context: ., target: runtime}
     command: ["/bin/voice"]
     depends_on:

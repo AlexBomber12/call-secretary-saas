@@ -35,6 +35,7 @@ mod smtp;
 mod worker;
 #[tokio::main]
 async fn main() -> Result<()> {
+    secretary::providers::validate_models()?;
     let p = pool().await?;
     checkpoint::init(&p).await?;
     let queue = p.clone();
@@ -334,6 +335,7 @@ async fn route(
             }
             if path != "admin/config"
                 && path != "admin/vault"
+                && path != "admin/blocked-sessions"
                 && path != "admin/sip"
                 && !matches!(parts.as_slice(), ["admin", "members", _, "access"])
             {
@@ -486,6 +488,31 @@ async fn route(
                 out = val!(
                     "select coalesce(jsonb_agg(to_jsonb(a)),'[]') from (select * from audit order by created desc limit 100)a"
                 )
+            }
+            ("GET", ["admin", "blocked-sessions"]) => {
+                out = val!(
+                    "select coalesce(jsonb_agg(to_jsonb(b)),'[]') from (select id,started,session_tag,encode(sha256(fence::text::bytea),'hex') as proof from slots where state='blocked' and media_started order by started limit 100)b"
+                )
+            }
+            ("POST", ["admin", "blocked-sessions"]) => {
+                if field(&v, "closure")? != "confirmed" {
+                    bail!("422")
+                }
+                let target = uuid(field(&v, "id")?)?;
+                let proof = field(&v, "proof")?;
+                if exec!(
+                    "update slots set state='closed' where id=$1 and state='blocked' and media_started and encode(sha256(fence::text::bytea),'hex')=$2",
+                    target,
+                    proof
+                ) != 1
+                {
+                    bail!("409")
+                }
+                exec!(
+                    "insert into audit(actor,action,target) values($1,'remote_closure_confirmed',$2)",
+                    uid,
+                    target
+                );
             }
             ("GET", ["admin", "health"]) => {
                 out = val!(
@@ -682,7 +709,7 @@ async fn route(
             }
             ("GET", ["calls", id]) => {
                 out = val!(
-                    "select jsonb_build_object('id',id,'started',started,'outcome',outcome,'summary',summary,'transcript',(select jsonb_agg(body order by seq) from utterances where id=$1)) from calls where id=$1",
+                    "select jsonb_build_object('id',id,'started',started,'outcome',outcome,'summary',summary,'caller',caller,'transcript',(select jsonb_agg(body order by seq) from utterances where id=$1)) from calls where id=$1",
                     uuid(id)?
                 )
             }

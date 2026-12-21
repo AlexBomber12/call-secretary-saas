@@ -112,11 +112,13 @@ def validate(spec):
             <= set(
                 "profiles restart command entrypoint networks security_opt volumes build".split()
             )
+            | ({"stop_grace_period"} if service=="voice" else set())
             | (
                 {"environment", "secrets", "healthcheck"}
                 if service in DB
                 else {"read_only", "cap_drop", "tmpfs", "pids_limit"}
             )
+            and (service!="voice" or s.get("stop_grace_period") in ("320s","5m20s"))
             and not s.get("entrypoint")
             and s.get("profiles", [])
             == (["probe"] if service in ("api", "voice") else []),

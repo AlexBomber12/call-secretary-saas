@@ -15,6 +15,8 @@ class Isolation(unittest.TestCase):
         for service, key, value in [
             ("web", "ports", [{"target": 8080, "published": "80"}]),
             ("api", "environment", {"MODE": "synthetic"}),
+            ("voice", "stop_grace_period", "10s"),
+            ("api", "stop_grace_period", "5m20s"),
             ("voice", "networks", {"edge": {}}),
             (
                 "postgres",
