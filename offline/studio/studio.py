@@ -327,6 +327,7 @@ INBOUND = {
 }
 INBOUND.update(case for case, (_, side, _, _) in EVERYDAY.items() if side == "inbound")
 MAX_FRAMES = 4500
+OPENING_FRAMES = 200
 
 
 def frame_limit(case):
@@ -667,6 +668,8 @@ async def bridge(peers, trace, frames=None):
                 idle = 0 if any(active) else idle + 1
                 played = all(heard) and max(until) <= (n + 1) * 40
                 stop = ending(tails if played else [], idle, False)
+                if stop == "silence" and not any(heard) and idle < OPENING_FRAMES:
+                    continue
                 if stop and any(queued_signal(q) for q in queues):
                     trace.end_stats["blocked_frames"] += 1
                     continue

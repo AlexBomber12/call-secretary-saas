@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import itertools
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -22,6 +23,8 @@ from studio import check
 
 BASELINE = "871314449442c2b6ca2c3c9f741e549b244b544a"
 FILE = "studio-profiles-v1.sqlite"
+ORIGINAL = "ea91c32452e5ce0a8442edaca01b0e9738166360"
+SPARE = ("bike_box_rushed_replacement", "en")
 ARCHIVE_LIMIT = 896 * 1024 * 1024
 
 STYLES = {
@@ -117,9 +120,13 @@ JOBS = tuple(
 def catalogue():
     # Only the single-purpose paid runner loads these roles and the larger limit.
     old = studio.CAP
-    check(not set(dict(JOBS)).intersection(studio.ROLES))
+    opening = studio.OPENING_FRAMES
+    check(
+        not set(dict(JOBS)).intersection(studio.ROLES) and SPARE[0] not in studio.ROLES
+    )
     try:
         studio.CAP = ARCHIVE_LIMIT
+        studio.OPENING_FRAMES = 400
         for case, _ in JOBS:
             name, style = case.rsplit("_", 1)
             _, direction, peer, goal = CASES[name]
@@ -131,10 +138,14 @@ def catalogue():
             studio.ROLES[case] = studio.LONG_ROLES[case] = (role, goal)
             if direction == "inbound":
                 studio.INBOUND.add(case)
+        studio.ROLES[SPARE[0]] = studio.LONG_ROLES[SPARE[0]] = studio.ROLES[
+            "bike_box_rushed"
+        ]
         yield
     finally:
         studio.CAP = old
-        for case, _ in JOBS:
+        studio.OPENING_FRAMES = opening
+        for case, _ in (*JOBS, SPARE):
             studio.ROLES.pop(case, None)
             studio.LONG_ROLES.pop(case, None)
             studio.INBOUND.discard(case)
@@ -176,6 +187,11 @@ def reserve(root, revision):
         )
     names = tuple(case for case, _ in JOBS)
     check(len(set(names)) == len(names) == 36)
+    capacity(root, archive, now, names)
+    w.admit(root, FILE, revision, prior + len(rows) * pilot.HOLD, names)
+
+
+def capacity(root, archive, now, names):
     for record in studio.listing(archive, now):
         check(record["source"] != "live_pair" or record["case"] not in names)
     with studio.archive(archive, now) as db:
@@ -188,7 +204,91 @@ def reserve(root, revision):
         and used + needed <= ARCHIVE_LIMIT
         and shutil.disk_usage(root).free >= needed + 256 * 1024 * 1024
     )
-    w.admit(root, FILE, revision, prior + len(rows) * pilot.HOLD, names)
+
+
+async def finish(root, revision, *, extra):
+    """Claim only the untouched suffix after a proven silent seventh capture."""
+    archive = root / "synthetic.sqlite"
+    ledger = root / FILE
+    check(
+        type(extra) is bool
+        and re.fullmatch("[0-9a-f]{40}", revision)
+        and revision != ORIGINAL
+    )
+    for path in (ledger, archive):
+        check(path.is_file() and not path.is_symlink())
+    check(JOBS[6] == ("bike_box_rushed", "en") and len(JOBS) == 36)
+    jobs = JOBS[7:] + ((SPARE,) if extra else ())
+    now = int(time.time())
+    with pilot.ledger(ledger) as db:
+        db.row_factory = sqlite3.Row
+        rows = list(db.execute("select * from series order by rowid"))
+        check([r["scenario"] for r in rows] == [case for case, _ in JOBS])
+        prior = rows[0]["prior"]
+        check(type(prior) is int and pilot.FLOOR + 24 * pilot.HOLD <= prior)
+        if prior + (len(rows) + int(extra)) * pilot.HOLD > pilot.CAP:
+            raise w.BudgetDenied
+        for i, (row, job) in enumerate(zip(rows, JOBS, strict=True)):
+            check(
+                row["revision"] == ORIGINAL
+                and row["prior"] == prior
+                and row["reserved"] == pilot.HOLD
+            )
+            if i >= 7:
+                check(
+                    row["state"] == "reserved"
+                    and row["recording"] is None
+                    and row["estimate"] is None
+                )
+                continue
+            data = studio.get(archive, row["recording"], now)
+            check(
+                data["revision"] == ORIGINAL
+                and data["source"] == "live_pair"
+                and data["models"] == w.MODELS
+                and (data["case"], data["language"]) == job
+            )
+            if i < 6:
+                check(
+                    row["state"] == "received"
+                    and data["termination"] == "farewell"
+                    and len(data["reviews"]) == 1
+                    and data["reviews"][0]["model"] == review.MODEL
+                    and w.estimate(data) == row["estimate"]
+                )
+            else:
+                check(
+                    row["state"] == "captured"
+                    and row["estimate"] is None
+                    and "reviews" not in data
+                )
+                check(
+                    data["termination"] == "silence"
+                    and data["duration_ms"] == 8000
+                    and not data["captions"]
+                    and data["seconds"] == {"0": 7, "1": 7}
+                )
+                metrics = review.metrics(data)
+                check(
+                    not metrics["caller_active_ms"]
+                    and not metrics["secretary_active_ms"]
+                )
+        capacity(root, archive, now, [name for name, _ in (*JOBS[7:], SPARE)])
+        check(
+            db.execute(
+                "update series set revision=? where state='reserved'", (revision,)
+            ).rowcount
+            == 29
+        )
+        if extra:
+            db.execute(
+                "insert into series values(?,?,?,?,'reserved',null,null)",
+                (SPARE[0], revision, prior, pilot.HOLD),
+            )
+    with catalogue():
+        return await w.run_series(
+            root, revision, FILE, jobs, progress=__name__ == "__main__"
+        )
 
 
 async def launch(root, revision):
@@ -201,17 +301,24 @@ async def launch(root, revision):
 
 if __name__ == "__main__":
     try:
-        check(os.getuid() != 0 and sys.argv[1:] == ["approved-profiles"])
-        rows = asyncio.run(
-            launch(Path("/var/lib/cs-studio"), (base / "revision").read_text().strip())
-        )
+        check(os.getuid() != 0 and len(sys.argv) == 2)
+        root = Path("/var/lib/cs-studio")
+        revision = (base / "revision").read_text().strip()
+        mode = sys.argv[1]
+        if mode == "approved-profiles":
+            task = launch(root, revision)
+        else:
+            check(mode in ("approved-rest", "approved-rest-plus-one"))
+            task = finish(root, revision, extra=mode == "approved-rest-plus-one")
+        rows = asyncio.run(task)
         received = sum(row["state"] == "received" for row in rows)
-        print(f"Completed {received}/{len(JOBS)}", flush=True)
-        if received != len(JOBS):
+        expected = 35 if mode == "approved-rest" else 36
+        print(f"Completed {received}/{expected}", flush=True)
+        if received != expected:
             sys.exit("Incomplete batch. Keep holds. No retry.")
     except w.BudgetDenied:
         sys.exit(
-            "Insufficient room for 36 holds under the cumulative $100 cap. No requests sent."
+            "Insufficient room for all holds under the cumulative $100 cap. No requests sent."
         )
     except Exception:  # noqa: BLE001
         sys.exit("Batch stopped. Check archive and ledger. Do not retry.")

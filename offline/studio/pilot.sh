@@ -9,6 +9,9 @@ case "$2" in
         [[ $# == 3 && $3 =~ ^[0-9]{8}$ ]]
         (( 10#$3 >= 33198358 && 10#$3 <= 99000000 ))
         entry=pilot.py; name=pilot; timeout=260 ;;
+    approved-rest|approved-rest-plus-one)
+        [[ $# == 2 ]]
+        entry=profiles.py; name=rest; timeout=11400 ;;
     approved-profiles)
         [[ $# == 2 ]]
         entry=profiles.py; name=profiles; timeout=13680 ;;
@@ -47,7 +50,8 @@ cd "$(dirname "$0")"
 exec 9>/run/cs-screen-install.lock
 flock -n 9
 [[ $(uname -m) == aarch64 && -d /var/lib/cs-studio && -s /etc/credstore.encrypted/cs-lab-openai ]]
-if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service cs-studio-tail.service cs-studio-remaining.service cs-studio-sample.service cs-studio-profiles.service; then exit 1; fi
+if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service cs-studio-tail.service cs-studio-remaining.service cs-studio-sample.service cs-studio-profiles.service cs-studio-rest.service; then exit 1; fi
+if [[ $name == rest ]]; then test -s /var/lib/cs-studio/studio-profiles-v1.sqlite; fi
 if [[ $name == profiles ]]; then test -s /var/lib/cs-studio/studio-sample-v1.sqlite; fi
 if [[ $name == sample || $name == tail || $name == remaining ]]; then test -s /var/lib/cs-studio/studio-field-v1.sqlite; fi
 if [[ $name == field ]]; then test -s /var/lib/cs-studio/studio-workshops-v1.sqlite; fi
@@ -57,6 +61,8 @@ if [[ -e /var/lib/cs-studio/studio-$name-v1.sqlite ]]; then
     exit 1
 fi
 dest=/opt/cs-studio-$name-v1
+# A denied extra hold must not block an owner-only run of the untouched rows.
+if [[ $2 == approved-rest-plus-one ]]; then dest=/opt/cs-studio-rest-plus-one-v1; fi
 stage=$(mktemp -d /opt/.cs-studio-pilot.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 install -m644 "${files[@]}" /opt/cs-screen-v3/ws.whl "$stage/"
@@ -69,10 +75,10 @@ chmod 755 "$stage"
 mv -T "$stage" "$dest"
 trap - EXIT
 stdio=(--pipe)
-if [[ $name == profiles ]]; then
+if [[ $name == profiles || $name == rest ]]; then
     # Long run: avoid coupling service stdout to the lifetime of an SSH client.
     stdio=(-p StandardOutput=journal -p StandardError=journal)
-    echo "Following the service until it exits. Progress: sudo journalctl -fu cs-studio-profiles.service"
+    echo "Following the service until it exits. Progress: sudo journalctl -fu cs-studio-$name.service"
 fi
 systemd-run --unit="cs-studio-$name" --wait "${stdio[@]}" --collect --service-type=exec \
     -p User=cs-studio -p ReadWritePaths=/var/lib/cs-studio \

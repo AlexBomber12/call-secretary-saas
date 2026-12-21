@@ -237,6 +237,21 @@ sudo journalctl -u cs-studio-profiles.service -n 12 --no-pager
 cs-studio list
 ```
 
+### Incomplete profile series after the silent airport attempt
+
+The ea91c32 archive has six dialogues with both reviews and one eight-second silent capture with two seven-second usage receipts. Silence ended the run before review. No claim about the root cause or the English model follows from the capture. The profile runner now allows 16 seconds before the first active audio frame and retains the eight-second idle limit once speech begins. No new prompt or reconnect is sent.
+
+The following mutually exclusive owner choices validate those seven rows and claim only the 29 unused holds in one transaction. Preserve the silent row and all prior holds. The second choice authorizes a separate final airport replicate under a distinct key, reserving one more dollar only if the total fits the original 100 USD ceiling. Record it separately in any comparison. The first six conversations are never repeated.
+
+```bash
+# Choose one from the lab checkout with REV set to a reviewed commit.
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-rest "$REV" approved-rest
+# Or, to include the new replicate
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-rest "$REV" approved-rest-plus-one
+```
+
+Check progress with `sudo journalctl -u cs-studio-rest.service -n 12 --no-pager`. The two options share one ledger and service lock. Only after an explicit pre-request budget denial for the larger batch may the owner choose the smaller one. Do not retry started work.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
