@@ -18,7 +18,7 @@ from pathlib import Path
 CODE = Path("/var/lib/cs-studio-code")
 STATE = Path("/var/lib/cs-studio")
 BASE = Path("/var/lib/cs-studio-code")
-FILES = ("studio.py", "test_studio.py")
+FILES = ("studio.py", "test_studio.py", "exam.py", "test_exam.py")
 ROOT = "AlexBomber12/call-secretary-saas"
 REV = r"[a-f0-9]{40}"
 KEY = r"[a-f0-9]{32}"
@@ -33,7 +33,7 @@ def require(test):
 def parse(line):
     require(
         re.fullmatch(
-            rf"status|list|demo (it|ru)|(show|audio|export) {KEY}|update {REV}|rollback {REV} {REV}",
+            rf"status|list|exam|demo (it|ru)|(show|audio|export) {KEY}|update {REV}|rollback {REV} {REV}",
             line,
         )
     )
@@ -108,9 +108,14 @@ def test(rev):
 
 
 def worker(req):
-    require(re.fullmatch(rf"(test {REV}|demo {REV} (ru|it))", req))
+    require(re.fullmatch(rf"(test {REV}|exam {REV}|demo {REV} (ru|it))", req))
     action, rev, *args = req.split()
     folder = Path("/code") / rev
+    if action == "exam":
+        sys.path.insert(0, str(folder))
+        import exam
+
+        return exam.preflight("/fixtures")
     if action == "demo":
         sys.path.insert(0, str(folder))
         import studio
@@ -118,10 +123,11 @@ def worker(req):
         t = studio.demo("/fixtures", rev, args[0])
         return {"pcm": base64.b64encode(t.pcm).decode("ascii"), "captions": t.captions}
 
-    script = """import sys,runpy
+    script = """import sys,unittest
 sys.path.insert(0,sys.argv[1])
-sys.argv=[sys.argv[1]+"/test_studio.py"]
-runpy.run_path(sys.argv[0],run_name="__main__")
+suite=unittest.defaultTestLoader.loadTestsFromNames(["test_studio","test_exam"])
+result=unittest.TextTestRunner().run(suite)
+sys.exit(0 if result.wasSuccessful() and result.testsRun>=12 else 1)
 """
     p = subprocess.run(
         ["/usr/bin/python3", "-IB", "-c", script, str(folder)],
@@ -162,6 +168,8 @@ def engine(args):
 
     db = STATE / "synthetic.sqlite"
     now = int(time.time())
+    if op == "exam":
+        return call("worker", f"exam {current}")
     if op == "demo":
         reply = call("worker", f"demo {current} {rest[0]}")
         trace = studio.Trace(current, "courier", rest[0], ["fixture", "fixture"])

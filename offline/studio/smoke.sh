@@ -20,16 +20,17 @@ chown nobody:nogroup "$root/state"
 chmod 700 "$root/state"
 install -m644 control.py "$root/jail/"
 install -m644 studio.py "$root/"
-for dir in "$root"/code/*; do install -m644 studio.py test_studio.py "$dir/";done
+for dir in "$root"/code/*; do install -m644 studio.py test_studio.py exam.py test_exam.py "$dir/";done
 python3 - "$root/jail/fixtures" <<'PY'
 import sys,wave
 from pathlib import Path
-for side in ("0","1"):
- stem=Path(sys.argv[1])/("ru-"+side)
- stem.with_suffix(".txt").write_text("test"+side)
- with wave.open(str(stem.with_suffix(".wav")),"wb") as w:
+for lang in ("ru","it"):
+ for side in ("0","1"):
+  stem=Path(sys.argv[1])/(lang+"-"+side)
+  stem.with_suffix(".txt").write_text("test"+side)
+  with wave.open(str(stem.with_suffix(".wav")),"wb") as w:
     w.setparams((1,2,8000,0,"NONE","not compressed"))
-    w.writeframes(b"ab"*8000)
+    w.writeframes((b"ab"*10+b"AB"*10)*400)
 PY
 sed -e "s|/run/cs-studio-|/run/$prefix-|" -e "s|/var/lib/cs-studio-code|$root/code|" -e "s|/var/lib/cs-studio|$root/state|" control.py > "$root/control.py"
 for u in engine worker promote; do
@@ -49,12 +50,14 @@ def activate(i):
  assert c.call("promote","activate "+i+" "+digest)==i
 for i in [a,b]: activate(i)
 assert c.cli("rollback "+b+" "+a)==a
+assert c.cli("exam")["requests_sent"]==0
 key=c.cli("demo ru")
 assert c.cli("show "+key)["captions"][1]["text"]=="test0"
 assert c.cli("status")["active"]==a
 assert c.cli("export "+key)==key
 shutil.copytree(root/"code"/a,root/"code"/d)
-(root/"code"/d/"test_studio.py").write_text(f'open("{root}/state/active.json","w").write("broken")')
+with (root/"code"/d/"test_studio.py").open("a") as out:
+    out.write(f'\nopen("{root}/state/active.json","w").write("broken")')
 try: activate(d)
 except ValueError: pass
 else: raise AssertionError

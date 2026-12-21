@@ -65,6 +65,17 @@ class Release(unittest.TestCase):
             self.assertEqual(c.cli("update " + B), B)
             fetch.assert_called_once_with("fetch", B)
 
+    def test_exam_has_no_upload_option(self):
+        from unittest.mock import patch
+
+        self.assertEqual(c.parse("exam"), ["exam"])
+        for bad in ["exam paid", "exam /tmp/foo", "exam api"]:
+            with self.assertRaises(ValueError):
+                c.parse(bad)
+        with patch.object(c, "call", return_value={"requests_sent": 0}) as call:
+            c.engine(["exam"])
+            call.assert_called_once_with("worker", "exam " + A)
+
     def test_digest(self):
         self.assertNotEqual(c.fingerprint([b"a", b"bc"]), c.fingerprint([b"ab", b"c"]))
 

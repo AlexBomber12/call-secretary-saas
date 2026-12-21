@@ -45,7 +45,7 @@ EOF
 install -d -m700 -o cs-studio -g cs-studio /var/lib/cs-studio
 install -d -m755 -o cs-studio-fetch -g cs-studio-fetch /var/lib/cs-studio-code
 install -d -m755 "/var/lib/cs-studio-code/$2"
-install -m644 studio.py test_studio.py "/var/lib/cs-studio-code/$2/"
+install -m644 studio.py test_studio.py exam.py test_exam.py "/var/lib/cs-studio-code/$2/"
 chmod 755 "$stage" "$stage/jail"
 mv -T "$stage" /opt/cs-studio
 trap - EXIT
@@ -64,3 +64,4 @@ if control.call("promote",f"activate {rev} {digest}")!=rev:
 PY
 runuser -u sg-audit -- /usr/local/bin/cs-studio demo ru
 runuser -u sg-audit -- /usr/local/bin/cs-studio status
+runuser -u sg-audit -- /usr/local/bin/cs-studio exam
