@@ -107,6 +107,17 @@ class Evidence(unittest.TestCase):
                 else:
                     self.assertIn("Answer the incoming call", opening)
 
+    def test_quiet_audio_is_not_padding(self):
+        import math
+
+        quiet = s.array(
+            "h",
+            (round(280 * math.sin(2 * math.pi * 440 * i / 24000)) for i in range(9600)),
+        )
+        self.assertTrue(s.queued_signal(quiet.tobytes()))
+        self.assertTrue(s.queued_signal(s.FRAME + s.array("h", [2500]).tobytes()))
+        self.assertFalse(s.queued_signal(s.FRAME + b"\x01\x00\xff\xff"))
+
     def test_end_conditions(self):
         for words in [
             ("Arrivederci.", "Buona giornata!"),
@@ -233,6 +244,36 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trace.termination, "farewell")
         self.assertTrue(1680 <= len(trace.pcm) // 96 < 2800)
         self.assertEqual(len(trace.receipts), 2)
+
+    async def test_buffered_silence_after_goodbyes(self):
+        # The transport still delivers padded frames after both peers stop talking.
+        voiced = b"abAB" * 480
+        for trailing in (s.FRAME * 80, b"\x01\x00\xff\xff" * 38400):
+            trace = s.Trace(REV, "brakes", "it", ["gpt-live-1.2"] * 2)
+            await s.bridge(
+                [
+                    Fake("Arrivederci!\n\n", voiced + trailing),
+                    Fake("arrivederci.\n\n", voiced + trailing),
+                ],
+                trace,
+                50,
+            )
+            self.assertEqual(trace.termination, "farewell")
+            self.assertEqual(len(trace.pcm) // 96, 1640)
+
+    async def test_buffered_speech_must_play(self):
+        voiced = b"abAB" * 480
+        trace = s.Trace(REV, "brakes", "it", ["gpt-live-1.2"] * 2)
+        await s.bridge(
+            [
+                Fake("Arrivederci!", voiced + s.FRAME * 45 + voiced),
+                Fake("Arrivederci.", voiced),
+            ],
+            trace,
+            51,
+        )
+        self.assertEqual(trace.termination, "time_limit")
+        self.assertEqual(len(trace.pcm) // 96, 2040)
 
     async def test_unheard_goodbyes(self):
         class Future(Fake):

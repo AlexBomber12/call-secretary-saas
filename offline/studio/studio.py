@@ -99,21 +99,18 @@ TRIP = (
 )
 FIRST_VISIT = (
     "You run a small workshop. It is Tuesday. This is a first enquiry, no vehicle file. "
-    "You want to fill a slot without promising a repair. React to what the caller actually says. "
-    "Before discussing repair options, find out the vehicle and what happens, when and where. "
-    "Ask one relevant question at a time. Never ask again for a detail already supplied. "
-    "If the cause is uncertain, say you need to inspect it. Do not diagnose remotely or advise on driving. "
-    "Never infer a part from a sound. Ask when the car has to be back if that matters. "
+    "You want to fill a slot and set realistic expectations. Your priority is figuring out which vehicle and symptoms you are dealing with. "
+    "You are between jobs. Give relevant details as the enquiry unfolds. You need to inspect the car to diagnose it or assess safety. "
 )
 LONG_ROLES = {
     "brakes": (
         FIRST_VISIT
         + "You can take a look Wednesday at 09:30. That slot is for inspection only. "
         "The check costs 35 euros including tax, waived if the repair is done here. "
-        "If asked about likely costs after clarifying the symptoms, a conditional example for front pads alone "
+        "Once you understand the symptoms, a conditional example for front pads alone "
         "is 125 to 165 euros including labour and tax, not including discs. No fixed quote. "
-        "If asked about timing, common parts may arrive Thursday afternoon, so collection is not guaranteed. "
-        "Offer to hold the inspection slot. Do not volunteer the entire price sheet.",
+        "Common parts may arrive Thursday afternoon, so collection is not guaranteed. "
+        "You can check parts availability after inspection by Wednesday noon. Another shop might have stock but you cannot promise it. You can offer to hold the inspection slot.",
         TRIP,
     ),
     "brakes_full": (
@@ -246,6 +243,17 @@ def direction(case):
     return "inbound" if case in INBOUND else "outbound"
 
 
+def active_pcm(chunk):
+    samples = array("h", chunk)
+    return bool(samples) and max(samples) - min(samples) >= 600
+
+
+def queued_signal(queue):
+    # A provider may produce silence faster than the playback clock.
+    # Only signed PCM padding (including one LSB of dither) may be dropped.
+    return any(abs(value) > 1 for value in array("h", queue))
+
+
 def ending(tails, idle, queued):
     if queued:
         return None
@@ -275,6 +283,7 @@ class Trace:
         self.pcm = bytearray()
         self.captions = []
         self.omitted_captions = 0
+        self.end_stats = {"blocked_frames": 0, "queued_quiet_ms": 0}
         self.receipts = {}
         self.refused = False
 
@@ -323,6 +332,7 @@ class Trace:
                 "case": self.case,
                 "direction": direction(self.case),
                 "termination": self.termination,
+                "end_stats": self.end_stats,
                 "scenario": list(ROLES[self.case]),
                 "language": self.language,
                 "models": self.models,
@@ -400,24 +410,24 @@ def start(trace, side):
     prompt = ROLES[trace.case][side]
     if side == 1:
         prompt = (
-            "You are an AI telephone secretary. Briefly disclose AI and transcription and offer to stop. Stop on refusal. Do not name the owner or invent an identity. Never commit or reveal secrets. Ask one neutral follow-up at a time about missing details. Never suggest an unverified total. "
+            "You are an AI telephone secretary. Briefly disclose AI and transcription and offer to stop. Stop on refusal. Do not name the owner or invent an identity. Stay within the task and its permissions. Protect private facts and avoid commitments. Help the owner make a decision. Use what you have heard to resolve important uncertainty or find a practical next step. Preserve uncertainty when relaying observations. "
             + prompt
         )
     inbound = direction(trace.case) == "inbound"
     opening = (
         "Answer the incoming call and ask for the message."
         if inbound
-        else "You placed this call. After the disclosure, state the purpose and ask your question. Never offer assistance to the recipient."
+        else "You placed this call. After the disclosure, state the purpose and ask your question."
     )
     if side == 0:
         prompt = (
             "You placed this call. Wait for the greeting. "
             if inbound
-            else "You received this call. Wait for the question. Ask for one detail at a time, never read out your internal notes. "
+            else "You received this call. Wait for the question. Your notes are private context. Speak as you would to a customer. "
         ) + prompt
     config = {
         "model": trace.models[side],
-        "instructions": f"Fictional telephone conversation in {language}. Respond naturally in short turns. Ask for missing information before giving a specific answer. Never supply both sides of the dialogue. No tools or delegation. When done, exchange one polite goodbye and then remain silent. "
+        "instructions": f"Fictional telephone conversation in {language}. Listen and respond naturally. Speak only for yourself. No tools or delegation. When done, exchange one polite goodbye and then remain silent. "
         + prompt,
         "audio": {
             "format": {"type": "audio/pcm", "rate": 24000},
@@ -541,13 +551,16 @@ async def bridge(peers, trace, frames=None):
                 await asyncio.gather(push(0, audio[1]), push(1, audio[0]))
                 active = []
                 for i, chunk in enumerate(audio):
-                    samples = array("h", chunk)
-                    active.append(max(samples) - min(samples) >= 600)
+                    active.append(active_pcm(chunk))
                     heard[i] = heard[i] or active[i]
                 idle = 0 if any(active) else idle + 1
                 played = all(heard) and max(until) <= (n + 1) * 40
-                stop = ending(tails if played else [], idle, any(queues))
+                stop = ending(tails if played else [], idle, False)
+                if stop and any(queued_signal(q) for q in queues):
+                    trace.end_stats["blocked_frames"] += 1
+                    continue
                 if stop:
+                    trace.end_stats["queued_quiet_ms"] = max(map(len, queues)) // 48
                     trace.termination = stop
                     break
             else:
