@@ -10,6 +10,7 @@ if (( EUID != 0 )); then
     tmp=$(mktemp -d /tmp/cs-lab.XXXXXXXX)
     trap 'rm -rf -- "$tmp"' EXIT
     git -C ../.. archive "$1:offline/spark" | tar -x -C "$tmp"
+    git -C ../.. archive "$1:checks" controlled.py brief.py recipient.py date_controls.py date_reader.py date_reports.json | tar -x -C "$tmp"
     sudo /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin SUDO_USER="$(id -un)" /bin/bash "$tmp/install-control.sh" install "$1" "$PWD/.run"
     exit
 fi
@@ -30,7 +31,7 @@ stage=$(mktemp -d /opt/.cs-lab.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 chmod 755 "$stage"
 install -d -m755 "$stage"/{empty,models,large-v3}
-install -m644 control.py gpu_idle.py scenes.py scenarios.py trials.py judge.py dialogue.py run.py asr.py lab.py assets.py voices.json "$stage/"
+install -m644 qualification.py controlled.py brief.py recipient.py date_controls.py date_reader.py date_reports.json control.py gpu_idle.py scenes.py scenarios.py trials.py judge.py dialogue.py run.py asr.py lab.py assets.py voices.json "$stage/"
 printf '%s\n' "$2" > "$stage/revision"
 engine=(/usr/bin/docker --config "$stage/empty" --host unix:///var/run/docker.sock)
 tts=sha256:24550e5d0d24ef32e90651388c5a05adb9128aaddef3f09e02a7c51967a9a9e7
@@ -47,7 +48,7 @@ import sys
 from pathlib import Path
 root=Path(sys.argv[1])
 sys.path.insert(0,str(root))
-import assets, asr, control, scenes
+import assets, asr, control, scenes, qualification
 for lang in control.LANGS:
     assets.verify(root/"models",lang)
 for name,digest in asr.FILES.items():

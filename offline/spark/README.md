@@ -30,6 +30,32 @@ Piper performs inference on the Arm cores on Spark. It gets two cores' worth of 
 
 Install once on the existing arm64 lab host from a clean, operator-reviewed revision. As the checkout owner, use `bash offline/spark/install-control.sh FULL_COMMIT_ID` at the repository root. Inspect the installer and units before granting sudo. It expects systemd, Python 3.11+, the existing sg-audit primary group, local Docker, the previously built TTS image pinned in the installer, the pinned Whisper image and about 4 GB free on /opt. Nothing is pulled. It copies and hashes the prepared model files, creates a locked cs-lab service account and installs a separate root-owned snapshot. The user checkout is never a runtime mount.
 
+### Upgrade the original lab controller
+
+For an owner-operated Spark with revision f63204f694982d709162fc87dbdc509e29da7aee, use a fresh verified checkout of the reviewed commit. Do not grant the audit user upgrade authority. At the repository root set REV to the full reviewed commit, verify HEAD and the clean checkout, then run
+
+```bash
+test "$(git rev-parse HEAD)" = "$REV" && test -z "$(git status --porcelain)" &&
+sudo /usr/bin/python3 -I -B offline/spark/upgrade.py apply "$REV"
+sudo -u sg-audit /usr/local/bin/cs-lab status
+```
+
+The owner tool takes the existing controller lock without waiting. It reuses the installed lab weights as hard links, verifies hashes and pinned local image identities, checks unprivileged imports and exchanges directories on the same filesystem. It never writes weights or restarts services. Reserve /opt/cs-lab.previous for this single upgrade. With the same reviewed checkout and an idle lab, undo it with `sudo /usr/bin/python3 -I -B offline/spark/upgrade.py rollback "$REV"`. Confirm status again. The displaced directory stays available. A new upgrade from any other revision needs separate review.
+
+Run one job at a time as the existing audit user. Check status and retrieve result before starting the next one. Only the last result is retained. Wait for automatic model expiry and idle GPU between jobs.
+
+```sh
+/usr/local/bin/cs-lab qualify qwen25
+/usr/local/bin/cs-lab qualify qwen4
+/usr/local/bin/cs-lab qualify mistral
+/usr/local/bin/cs-lab audio it
+/usr/local/bin/cs-lab audio ru
+```
+
+These jobs use [the same benchmark](../../docs/v2/VOICE-LAB.md#repeatable-engineering-runs). Each reader receives one isolated message and neutral instructions per request. Compare 48 date contrasts, 24 transfer items and 12 translated outcomes. The contrast variant codes v and c mean valid and corrupted. Do not rank incomplete runs. An exit of 1 with all attempts counted means the strict gate failed. A missing count, infrastructure failure or interrupted worker blocks the job. The models are independent of the GPT-OSS actor but related Qwen variants may share failure modes. No majority vote establishes truth.
+
+Each audio job compares six text controls and six seeded speech attempts using the local Piper image with a read-only entry script and the isolated large-v3 GPU listener. Identical turns reuse the first recognition within one job to bound container launches. The scripts compare fixed phrases. A mismatch alone cannot establish semantic harm. No free report scoring, human quality claim or release approval follows.
+
 The local systemd socket accepts commands from the sg-audit group. No SSH keys, group memberships, sudoers changes or TCP listeners are needed. Do not share that group with other users. The root handler accepts a short fixed grammar, serializes jobs, and brokers at most 18 bounded requests to two fixed image IDs over a private socketpair. The Python dialogue controller runs as cs-lab without supplementary groups. No user-supplied paths, content, free-form flags, software updates or arbitrary Docker operations are exposed. The media jobs have no network. The host controller uses shared local Ollama. A compromised Docker daemon or compromised host administrator is outside this boundary.
 
 ```bash
