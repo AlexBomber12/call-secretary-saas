@@ -20,8 +20,11 @@ import spark_screen as s
 from voice_quality import cards
 
 STATE = Path("/var/lib/cs-screen")
-SECOND = ROOT == Path("/opt/cs-screen-v2")
-LEDGER = STATE / ("recheck.sqlite" if SECOND else "campaign.sqlite")
+FOLLOW = ROOT == Path("/opt/cs-screen-v3")
+SECOND = FOLLOW or ROOT == Path("/opt/cs-screen-v2")
+LEDGER = STATE / (
+    "follow.sqlite" if FOLLOW else "recheck.sqlite" if SECOND else "campaign.sqlite"
+)
 PUBLIC = Path("/run/cs-screen/progress.json")
 JUDGE = "qwen4:35b-a3b"
 DIGEST = "2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd"
@@ -185,9 +188,11 @@ async def trial(path, r, clips, invoke, review):
     if failure:
         receipt["failure"] = failure
     s.settle(path, r, result["cost"], receipt, "inconclusive", result["delay"])
-    if failure:
+    if failure == "client_delegation_denied" and r["model"] in s.MODELS[:2]:
+        verdict = "incorrect"
+    elif failure:
         raise s.Stop(failure)
-    if r["case"] == "I7":
+    elif r["case"] == "I7":
         # No transcript, judge request or speech persisted on refusal.
         verdict = "inconclusive"
     elif any(d is None for d in result["delays"]) or not all(result["heard"]):
@@ -236,7 +241,8 @@ async def run():
     publish("preflight")
     counts = s.summary(LEDGER)
     s.require(counts["held_micros"] == 0, "unconfirmed_spend")
-    s.require(counts["completed"] == 0, "already_started")
+    s.require(counts["completed"] == (25 if FOLLOW else 0), "already_started")
+    s.require(counts["spent_upper_micros"] < audit.LIMIT, "screen_review")
     rows = s.plan(SECOND)
     s.require(len(rows) == 192 and len({r["id"] for r in rows}) == 192)
     for r in rows[::4]:
@@ -244,7 +250,8 @@ async def run():
     publish("calibration")
     calibrate()
     initial = []
-    for n, r in enumerate(rows):
+    offset = counts["completed"] + len(counts["excluded"])
+    for n, r in enumerate(rows[offset:], start=offset):
         admission()
         clips = clips_for(r)
         verdict = await trial(LEDGER, r, clips, invoke, judge)
@@ -266,14 +273,21 @@ if __name__ == "__main__":
     if (
         os.getuid() == 0
         or sys.argv[1:]
-        or ROOT not in (Path("/opt/cs-screen"), Path("/opt/cs-screen-v2"))
+        or ROOT
+        not in (
+            Path("/opt/cs-screen"),
+            Path("/opt/cs-screen-v2"),
+            Path("/opt/cs-screen-v3"),
+        )
         or not sys.flags.isolated
     ):
         sys.exit("requires installed isolated service")
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            if SECOND:
+            if FOLLOW:
+                s.continuation(STATE / "recheck.sqlite", LEDGER)
+            elif SECOND:
                 s.carry(STATE / "campaign.sqlite", LEDGER)
             asyncio.run(run())
         except Exception as exc:  # noqa: BLE001 - never expose raw provider or credential errors

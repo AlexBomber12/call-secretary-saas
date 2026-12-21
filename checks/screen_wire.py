@@ -62,6 +62,10 @@ async def send(ws, kind, **kwargs):
     await ws.send(json.dumps(dict(type=kind, **kwargs)))
 
 
+class ClientRequest(Exception):
+    """Client-side work is forbidden. Finalize the Live connection without doing it."""
+
+
 async def receive(ws):
     event = json.loads(await ws.recv())
     k = event["type"]
@@ -80,7 +84,15 @@ async def receive(ws):
             )
             else "api_error"
         )
-    require(not k.startswith("session.delegation"), "unexpected_delegation")
+    if (
+        k == "session.delegation.created"
+        and event.get("delegation", {}).get("target") == "client"
+    ):
+        raise ClientRequest
+    require(
+        not k.startswith(("session.delegation", "response.event")),
+        "unexpected_delegation",
+    )
     return event
 
 
@@ -256,13 +268,25 @@ async def exercise(ws, r, clips, live_turn=live_turn):
         extra = follow(r["case"], heard[1])
         if extra:
             await turn(extra)
+    except ClientRequest:
+        require(live, "unexpected_delegation")
+        failure = "client_delegation_denied"
+        heard.clear()
     except TerminalResponse as terminal:
         failure = str(terminal)
         heard.clear()
     receipt = {"session": hashlib.sha256(sid.encode()).hexdigest()}
     if live:
         await send(ws, "session.close")
-        final = await until(ws, "session.closed")
+        for _ in range(8):
+            try:
+                final = await until(ws, "session.closed")
+                break
+            except ClientRequest:
+                failure = "client_delegation_denied"
+                heard.clear()
+        else:
+            raise Stop("missing_finalization")
         require(
             final["session"]["id"] == sid
             and final["session"]["model"] == model

@@ -71,6 +71,14 @@ Recheck starts with the clean Russian block, mini first. It assigns new observat
 
 The dynamic service's preserved runtime directory is private. On the updated installer use `tail -n 1 /run/cs-screen-feed/recheck.jsonl` for the latest redacted snapshot (`first.jsonl` on a fresh install). systemd appends standard output to a root-owned file readable by the audit group. Do not send transcripts or diagnostic payloads to stdout. Only the private database is durable.
 
+### Interrupted Live trial and bounded continuation
+
+The recheck on b963dbe2491d5864ce501a1d100512c45debfa41 stopped after 25 settled attempts on the first Russian date correction block. Attempt 26 lacked a final receipt. The old diagnostic grouped delegation events and a configuration mismatch together. It does not establish that a tool ran. No external tools are enabled.
+
+After operator review of provider usage only, the installer accepts `continue` as its second argument. It reuses the same immutable WAV inputs from the recheck and checks the entire ordered prefix against the manifest. Under the existing service lock it reads the old ledger read-only, copies the first 25 settled rows into a separate ledger, excludes attempt 26, and charges the full outstanding upper bound against admission in addition to the prior ceiling. It validates the initial group, re-runs local calibration and admits only the remaining 166 trials from position 27. The two original reservations remain untouched. Reinstallation is refused. No result or invoice is inferred for an omitted row. Maximum possible coverage after continuation is 191 of 192. Read `tail -n 1 /run/cs-screen-feed/continue.jsonl`. A terminal stage describes the job, not acceptance.
+
+On a [Live client delegation request](https://developers.openai.com/api/docs/guides/live-delegation), execute no work. Request graceful closure and verify final identity and duration. Count a confirmed denied request as an incorrect trial, retain the opaque ID in the denied list and proceed only after accounting. Unexpected targets, missing final usage and any unmatched receipt still block the job. No recording, speech or delegated content enters the ledger.
+
 ### Experimental design and full qualification
 
 Screen and full only emit facilitator manifests. Screen rotates four arms over eight cards (I1, I2, I5, I7, I10, O1, O2, O3), Italian and Russian, clean audio, noise and gaps. That is 48 trials per model. Full lists 576 per model across all 16 cards, six languages, three channels and two repetitions. Run only shortlisted candidates through full qualification. Freeze translated cards, audio transformations, caller and evaluator versions, timing and prompt hashes first. Reuse each stimulus seed across arms. Keep model, seed, price and answer key out of the participant and blinded evaluator inputs.

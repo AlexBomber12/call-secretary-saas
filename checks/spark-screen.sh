@@ -7,7 +7,7 @@ sha=f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f
 url=https://files.pythonhosted.org/packages/fa/a8/5b41e0da817d64113292ab1f8247140aac61cbf6cfd085d6a0fa77f4984f/websockets-15.0.1-py3-none-any.whl
 files=(openai_voice.py voice_regression.py voice_quality.py spark_screen.py screen_wire.py screen_campaign.py screen_prepare.py)
 if (( EUID != 0 )); then
-    [[ $# == 1 || ( $# == 2 && $2 == recheck ) ]]
+    [[ $# == 1 || ( $# == 2 && ( $2 == recheck || $2 == continue ) ) ]]
     [[  $1 =~ ^[0-9a-f]{40}$ && $(id -un) != sg-audit ]]
     cd "$(git rev-parse --show-toplevel)"
     tmp=$(mktemp -d)
@@ -24,7 +24,11 @@ fi
 exec 9>/run/cs-screen-install.lock
 flock -n 9
 dest=/opt/cs-screen
-if [[ $3 == recheck ]]; then
+if [[ $3 == continue ]]; then
+    [[ $(cat /opt/cs-screen-v2/revision) == b963dbe2491d5864ce501a1d100512c45debfa41 ]]
+    [[ -s /var/lib/cs-screen/recheck.sqlite && ! -e /var/lib/cs-screen/follow.sqlite ]]
+    dest=/opt/cs-screen-v3
+elif [[ $3 == recheck ]]; then
     [[ $(cat /opt/cs-screen/revision) == 74d530c1226b35778d80867a39d8e840e7155d94 ]]
     [[ -s /var/lib/cs-screen/campaign.sqlite && ! -e /var/lib/cs-screen/recheck.sqlite ]]
     dest=/opt/cs-screen-v2
@@ -43,8 +47,12 @@ echo "$sha  ws.whl" | sha256sum -c -
 python3 -IB -c 'import sys; sys.path.insert(0,"ws.whl"); import websockets.asyncio.client; assert websockets.__version__=="15.0.1"'
 printf '%s\n' "$2" > revision
 chmod 644 revision
-echo 'Preparing 20 synthetic clips in isolated local Piper jobs'
-python3 -IB screen_prepare.py
+if [[ $3 == continue ]]; then
+    install -m644 /opt/cs-screen-v2/{it,ru}-*.wav .
+else
+    echo 'Preparing 20 synthetic clips in isolated local Piper jobs'
+    python3 -IB screen_prepare.py
+fi
 chmod 755 "$stage"
 mv -T "$stage" "$dest"
 install -d -m750 -g sg-audit /run/cs-screen-feed

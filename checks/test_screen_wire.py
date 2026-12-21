@@ -135,6 +135,33 @@ class Wire(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(s.Stop):
                 await w.exercise(Unconfirmed(r), r, {})
 
+    async def test_delegation_denied_and_closed(self):
+        class Request(Peer):
+            target = "client"
+
+            async def send(self, data):
+                await super().send(data)
+                if w.json.loads(data)["type"] == "session.start":
+                    self.queue.append(
+                        {
+                            "type": "session.delegation.created",
+                            "delegation": {"id": "job", "target": self.target},
+                        }
+                    )
+
+        row = s.plan()[0]
+        peer = Request(row)
+        result = await w.exercise(peer, row, {})
+        self.assertTrue(peer.closed)
+        self.assertEqual(peer.gens, 0)
+        self.assertEqual(result["failure"], "client_delegation_denied")
+        self.assertEqual(result["cost"], 3334)
+        for t in ("responses", "decisions", None):
+            peer = Request(row)
+            peer.target = t
+            with self.assertRaises(s.Stop):
+                await w.exercise(peer, row, {})
+
     async def test_overlap(self):
         from unittest.mock import patch
 

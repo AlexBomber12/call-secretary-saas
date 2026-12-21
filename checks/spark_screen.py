@@ -112,6 +112,53 @@ def carry(old, new):
         c.execute("insert into prior values(?)", (ceiling,))
 
 
+def continuation(old, new):
+    """One reviewed interruption. Retain the full ceiling and skip the pending ID."""
+    require(old.is_file() and not new.exists(), "unexpected_campaign")
+    rows = plan(True)
+    with contextlib.closing(
+        sqlite3.connect(old.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as src:
+        src.execute("begin")
+        ceiling = prior(src)
+        history = src.execute(
+            "select id,model,paid,receipt,verdict,delay from attempts order by rowid"
+        ).fetchall()
+        require(
+            ceiling > HOLD and len(history) == 26 and not excluded(src),
+            "history_mismatch",
+        )
+        require(
+            [(a, b) for a, b, *_ in history]
+            == [(r["id"], r["model"]) for r in rows[:26]],
+            "history_mismatch",
+        )
+        require(
+            all(type(v) is int and 0 < v <= HOLD for _, _, v, *_ in history[:-1]),
+            "history_mismatch",
+        )
+        require(history[-1][2:] == (None, None, None, None), "history_mismatch")
+        require(
+            all(x[4] in ("correct", "incorrect") for x in history[:4]), "inspect_canary"
+        )
+        with db(new) as dest:
+            dest.execute("create table prior(ceiling integer not null)")
+            dest.execute("insert into prior values(?)", (ceiling + HOLD,))
+            dest.execute("create table omitted(id text primary key)")
+            dest.execute("insert into omitted values(?)", (history[-1][0],))
+            dest.executemany("insert into attempts values(?,?,?,?,?,?)", history[:-1])
+
+
+def excluded(c):
+    if not c.execute(
+        "select 1 from sqlite_master where type='table' and name='omitted'"
+    ).fetchone():
+        return []
+    ids = [i for (i,) in c.execute("select id from omitted")]
+    require(ids == [plan(True)[25]["id"]], "history_mismatch")
+    return ids
+
+
 def prior(c):
     if not c.execute(
         "select 1 from sqlite_master where type='table' and name='prior'"
@@ -190,7 +237,8 @@ def reserve(path, r):
         applied = c.execute("select id,paid from attempts order by rowid").fetchall()
         require(all(v is not None for _, v in applied), "unconfirmed_spend")
         previous = prior(c)
-        rows = plan(bool(previous))
+        skip = excluded(c)
+        rows = [r for r in plan(bool(previous)) if r["id"] not in skip]
         require(
             len(applied) < len(rows)
             and rows[len(applied)] == r
@@ -237,6 +285,14 @@ def summary(path):
         ).fetchone()
         return {
             "completed": n,
+            "excluded": excluded(c),
+            "denied": [
+                i
+                for i, raw in c.execute(
+                    "select id,receipt from attempts where receipt is not null"
+                )
+                if json.loads(raw).get("failure") == "client_delegation_denied"
+            ],
             "prior_ceiling_micros": prior(c),
             "remaining_micros": CAP - prior(c) - total - HOLD * k,
             "spent_upper_micros": total,

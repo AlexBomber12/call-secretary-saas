@@ -60,6 +60,49 @@ class Gate(unittest.TestCase):
             with self.assertRaises(s.Stop):
                 s.reserve(new, next_rows[6])
 
+    def test_follow_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = Path(d) / "second"
+            new = Path(d) / "third"
+            with s.db(old) as db:
+                db.execute("create table prior(ceiling integer)")
+                db.execute("insert into prior values(13042500)")
+            rows = s.plan(True)
+            for i, r in enumerate(rows[:25]):
+                s.reserve(old, r)
+                s.settle(old, r, 35000, {}, "correct", 750)
+            with self.assertRaises(s.Stop):
+                s.continuation(old, new)
+            s.reserve(old, rows[25])
+            raw = old.read_bytes()
+            s.continuation(old, new)
+            self.assertEqual(old.read_bytes(), raw)
+            self.assertEqual(s.summary(old)["held_micros"], s.HOLD)
+            self.assertEqual(s.summary(new)["excluded"], [rows[25]["id"]])
+            self.assertEqual(
+                s.summary(new)["remaining_micros"], s.summary(old)["remaining_micros"]
+            )
+            self.assertEqual(s.observations(new), s.observations(old))
+            for r in rows[:26] + rows[27:28]:
+                with self.assertRaises(s.Stop):
+                    s.reserve(new, r)
+            s.reserve(new, rows[26])
+            with self.assertRaises(s.Stop):
+                s.reserve(new, rows[27])
+            with self.assertRaises(s.Stop):
+                s.continuation(old, new)
+            for i, row in enumerate(rows[26:]):
+                if i:
+                    s.reserve(new, row)
+                s.settle(new, row, 5000, {}, "incorrect", 100)
+            self.assertEqual(len(s.observations(new)), 191)
+            self.assertEqual(
+                s.summary(new)["remaining_micros"],
+                100000000 - 26042500 - 25 * 35000 - 166 * 5000,
+            )
+            with self.assertRaises(s.Stop):
+                s.reserve(new, rows[25])
+
     def test_cap(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "ledger"

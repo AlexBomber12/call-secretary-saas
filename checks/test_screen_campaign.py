@@ -102,6 +102,23 @@ class Campaign(unittest.TestCase):
             self.assertEqual(s.summary(p)["held_micros"], 0)
             self.assertEqual(s.observations(p)[0]["verdict"], "inconclusive")
 
+    def test_denial_is_failed_trial(self):
+        async def sample(*args):
+            return {
+                "cost": 2500,
+                "receipt": {"seconds": 3},
+                "delay": None,
+                "failure": "client_delegation_denied",
+            }
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ledger"
+            r = s.plan()[0]
+            self.assertEqual(asyncio.run(c.trial(p, r, {}, sample, None)), "incorrect")
+            self.assertEqual(s.summary(p)["spent_upper_micros"], 2500)
+            self.assertEqual(s.summary(p)["denied"], [r["id"]])
+            self.assertEqual(s.observations(p)[0]["verdict"], "incorrect")
+
     def test_disconnect(self):
         async def lost(*args):
             raise TimeoutError()
