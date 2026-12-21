@@ -47,7 +47,10 @@ bounds and remote session closure still need separate qualification before paid 
 
 ## Final turns and normal silence (PV2, T12)
 
-After phone EOF, allow 300 ms for in-flight Realtime events. Commit open speech
+At phone EOF, allow 300 ms for in-flight Realtime events. When no turn is
+outstanding, count elapsed digital silence already forwarded towards this wait.
+Even one nonzero PCM byte resets that credit. Keep the 500 ms T05 teardown
+deadline including the health read. Commit open speech
 once if VAD has not committed it. Wait at most two seconds from EOF for pending
 transcription, subject to the existing lease and call limits. Missing completion
 means partial. A VAD start delayed beyond the settle window may still be missed.

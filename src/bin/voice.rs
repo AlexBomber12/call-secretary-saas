@@ -371,6 +371,32 @@ async fn play_notice(w: &mut tokio::net::tcp::OwnedWriteHalf, pcm: &[u8]) -> Res
     }
     Ok(())
 }
+/// Account for time already given to upstream VAD while forwarding digital
+/// silence. Never classify low-volume speech by amplitude or shorten a known turn.
+#[derive(Default)]
+struct AudioTail {
+    silent_since: Option<Instant>,
+}
+
+impl AudioTail {
+    fn sent(&mut self, pcm: &[u8], now: Instant) {
+        if pcm.iter().any(|&byte| byte != 0) {
+            self.silent_since = None;
+        } else {
+            self.silent_since.get_or_insert(now);
+        }
+    }
+
+    fn deadline(&self, now: Instant, outstanding: bool) -> Instant {
+        let start = if outstanding {
+            now
+        } else {
+            self.silent_since.unwrap_or(now)
+        };
+        now.max(start + Duration::from_millis(300))
+    }
+}
+
 async fn conversation(
     mut r: tokio::net::tcp::OwnedReadHalf,
     w: &mut tokio::net::tcp::OwnedWriteHalf,
@@ -403,6 +429,7 @@ async fn conversation(
     let mut saying_goodbye = false;
     let mut last_blank = false;
     let mut settle_by = final_by;
+    let mut tail = AudioTail::default();
     let mut flushed = false;
     let mut prompt: &[u8] = &[];
     let (check_in, goodbye): (&[u8], &[u8]) = match c.settings["language"].as_str() {
@@ -482,7 +509,7 @@ async fn conversation(
         if k==0{
             if !profile.live(){
                 closing=true;
-                settle_by=Instant::now()+Duration::from_millis(300);
+                settle_by=tail.deadline(Instant::now(), !pending.is_empty());
                 final_by=Instant::now()+sec(2);
                 continue;
             }
@@ -496,6 +523,7 @@ async fn conversation(
         if k==16 && ready{
         let msg=json!({"type":profile.append(),"audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
+        tail.sent(&b,Instant::now());
         }
         }
         msg=ws.next()=>{
@@ -659,4 +687,24 @@ async fn recover(p: &PgPool) -> Result<()> {
     }
     t.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_observed_digital_silence_counts_towards_settling() {
+        let start = Instant::now();
+        let mut tail = AudioTail::default();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(tail.deadline(start, false), at(300));
+        tail.sent(&[0; 320], start);
+        tail.sent(&[0; 320], at(200));
+        assert_eq!(tail.deadline(at(200), false), at(300));
+        assert_eq!(tail.deadline(at(400), false), at(400));
+        assert_eq!(tail.deadline(at(400), true), at(700));
+        tail.sent(&[1, 0], at(401));
+        assert_eq!(tail.deadline(at(402), false), at(702));
+    }
 }
