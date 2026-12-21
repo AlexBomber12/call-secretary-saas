@@ -22,7 +22,7 @@ FILES = ("studio.py", "test_studio.py", "exam.py", "test_exam.py")
 ROOT = "AlexBomber12/call-secretary-saas"
 REV = r"[a-f0-9]{40}"
 KEY = r"[a-f0-9]{32}"
-LIMIT = 14 * 1024 * 1024
+LIMIT = 24 * 1024 * 1024
 
 
 def require(test):

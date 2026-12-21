@@ -9,7 +9,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from http.client import HTTPSConnection
 
 import review
-from studio import MAX_FRAMES, check
+from studio import check, frame_limit
 
 
 @asynccontextmanager
@@ -35,7 +35,7 @@ async def socket(key):
 def exchange(key, body):
     check(body.get("model") == review.MODEL and body.get("store") is False)
     payload = json.dumps(body).encode()
-    check(len(payload) < 14 * 1024 * 1024)
+    check(len(payload) < 24 * 1024 * 1024)
     conn = HTTPSConnection("api.openai.com", timeout=60)
     try:
         conn.request(
@@ -57,12 +57,15 @@ def exchange(key, body):
 
 
 async def run(
-    db, revision, case, language, models, key, frames=MAX_FRAMES, *, on_capture=None
+    db, revision, case, language, models, key, frames=None, *, on_capture=None
 ):
     """The owner must reserve for both sockets and both reviews before entry.
     Never retry after an error. Read the archive and reconcile the reservation.
     """
-    async with asyncio.timeout(110), AsyncExitStack() as stack:
+    async with (
+        asyncio.timeout(frame_limit(case) * 0.04 + 40),
+        AsyncExitStack() as stack,
+    ):
         peers = [await stack.enter_async_context(socket(key)) for _ in range(2)]
         recording = await review.capture(
             db, revision, case, language, peers, models, frames

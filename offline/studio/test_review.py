@@ -109,6 +109,25 @@ class Review(unittest.TestCase):
             r.completion(data, {"goal": "achieved", "evidence_ms": 80}), "inconclusive"
         )
 
+    def test_full_length_replay_fits_transport(self):
+        import base64
+
+        import control
+
+        t = s.Trace(REV, "garage_job", "it", ["gpt-live-1.2"] * 2)
+        t.receipts = {0: 181, 1: 181}
+        for n in range(4500):
+            t.frame(VOICE if n % 2 else s.FRAME, s.FRAME if n % 2 else VOICE)
+        t.caption(1, "end", 179960, 180000)
+        with self.assertRaises(ValueError):
+            t.frame(VOICE, s.FRAME)
+        key = s.save(self.db, t, 101)
+        data = s.get(self.db, key, 102)
+        self.assertEqual(data["duration_ms"], 180000)
+        self.assertLess(len(base64.b64encode(data["wav"])), control.LIMIT)
+        for body in r.prepare(data).values():
+            self.assertLess(len(json.dumps(body).encode()), 24 * 1024 * 1024)
+
     def test_metrics(self):
         m = r.metrics(self.data)
         self.assertEqual(

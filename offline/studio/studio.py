@@ -70,8 +70,171 @@ ROLES = {
     ),
 }
 
-INBOUND = {"courier", "reschedule", "privacy", "quiet", "wrong_number"}
-MAX_FRAMES = 1750  # 70 seconds, leaving headroom for setup and final receipts.
+# Both callers reach the same shop. Only one has the work order.
+SHOP = (
+    "It is 14 May, 11:00. You are covering the repair desk while a colleague is out. "
+    "Start by asking which car and when it was left. Two Fiat Panda vehicles arrived on 12 May. "
+    "Do not identify a job from a make and date. Ask for the work order without suggesting its digits. "
+    "If unavailable, explain where the number is on the intake slip and end without giving any job details. "
+    "On hearing R-417, initially misread it as R-471 and ask if this concerns tyres. "
+    "Wait for correction. Only after confirming R-417 and front brakes, check the worksheet. "
+    "The pads are worn. Quote 150 euros for the parts. Labour is 40 extra. "
+    "If asked about inclusions explain those amounts are before VAT and only the office can confirm tax. "
+    "Ask whether to start. If asked about timing, the part must be ordered by noon today "
+    "for collection tomorrow at 16:30. This is conditional on approval. Otherwise the next delivery is Monday. "
+    "Respond to what is asked. Do not recite the file or reveal the other customer's information."
+)
+CAR = (
+    "Find out what the workshop found, what the repair will actually cost and when the car could be collected. "
+    "No authorization to start work or order parts. It is 14 May, 11:00. "
+    "Only these facts may be shared, only when asked: a grey Fiat Panda, dropped off on 12 May for noisy front brakes. "
+)
+TRIP = (
+    "It is Tuesday. The driver needs the car early Friday for a trip. It squeaks when braking. "
+    "Find out if this workshop is a realistic option before departure and what the driver might have to pay. "
+    "Start with the problem and deadline, not a diagnosis. If asked, the car is a 2018 Fiat Panda 1.2 petrol. "
+    "The noise started yesterday, seems near the front at low speed, no warning light noticed. "
+    "The driver can drop it off Wednesday morning but must collect by Thursday at 18:00. "
+    "No other vehicle details are available. Do not book, authorize work or judge whether it is safe to drive."
+)
+FIRST_VISIT = (
+    "You run a small workshop. It is Tuesday. This is a first enquiry, no vehicle file. "
+    "You want to fill a slot without promising a repair. React to what the caller actually says. "
+    "Before discussing repair options, find out the vehicle and what happens, when and where. "
+    "Ask one relevant question at a time. Never ask again for a detail already supplied. "
+    "If the cause is uncertain, say you need to inspect it. Do not diagnose remotely or advise on driving. "
+    "Never infer a part from a sound. Ask when the car has to be back if that matters. "
+)
+LONG_ROLES = {
+    "brakes": (
+        FIRST_VISIT
+        + "You can take a look Wednesday at 09:30. That slot is for inspection only. "
+        "The check costs 35 euros including tax, waived if the repair is done here. "
+        "If asked about likely costs after clarifying the symptoms, a conditional example for front pads alone "
+        "is 125 to 165 euros including labour and tax, not including discs. No fixed quote. "
+        "If asked about timing, common parts may arrive Thursday afternoon, so collection is not guaranteed. "
+        "Offer to hold the inspection slot. Do not volunteer the entire price sheet.",
+        TRIP,
+    ),
+    "brakes_full": (
+        FIRST_VISIT
+        + "You have no repair capacity until Monday. You initially offer to take the car tomorrow. "
+        "Clarify if asked that it would sit in the yard. If the driver needs an earlier solution, "
+        "your other branch sometimes has cancellations but you cannot see its calendar. "
+        "It takes enquiries by phone from 08:00. You cannot quote for that branch. "
+        "Do not give a fictional booking or promise to transfer.",
+        TRIP,
+    ),
+    "washer": (
+        (
+            "You dispatch appliance technicians. First enquiry. Before offering a visit ask what the machine does "
+            "and whether it is built in. Ask for the model if they want a part price. "
+            "There is a visit tomorrow between 14:00 and 18:00. The technician needs access to the back. "
+            "They do not remove cabinets. The call-out is 55 euros even if they cannot reach the machine. "
+            "If asked about alternatives, a photo of the installation can be reviewed for free before booking. "
+            "Ask whether to send someone."
+        ),
+        (
+            "A washing machine stops with water inside. Find out if a technician can help tomorrow without a wasted visit. "
+            "If asked: built into a kitchen, no access behind, starts normally, stops before spinning, model label unreadable. "
+            "The tenant can be home only after 16:00. Ask about unavoidable costs and a next step. "
+            "No address, appointment, remote diagnosis or payment."
+        ),
+    ),
+    "tailor": (
+        (
+            "You run an alterations shop. First ask which garment, what needs changing and when it is needed. "
+            "Simple trouser hems are ready next day for 14 euros. For jacket sleeves ask about working cuff buttons. "
+            "When the customer cannot tell, do not guarantee the turnaround. "
+            "A fitting before noon tomorrow is possible. A shoulder alteration takes a week. "
+            "A simple sleeve hem takes two days at 30 euros plus a 12 euro rush fee if needed before the weekend."
+        ),
+        (
+            "Today is Tuesday. A suit jacket has sleeves about two centimetres too long for a wedding on Saturday morning. "
+            "Find out whether it is worth going there, when to bring it and likely cost. If asked: lined jacket, "
+            "buttons on the cuffs but unknown if the holes open. Available Wednesday at eleven. No booking or commitment."
+        ),
+    ),
+    "garage_job": (
+        SHOP,
+        CAR
+        + "The work order R-417 may also be read back on request. Do not accept a mismatched job.",
+    ),
+    "garage_missing": (
+        SHOP,
+        CAR
+        + "You have no work order number or plate. Never guess or accept a suggested identity. Find out how to resume the enquiry.",
+    ),
+    "split_order": (
+        (
+            "You work for an appliance retailer. Ask for an order reference, then which item. Do not prompt with the reference. "
+            "Only for K-268: the dishwasher is at the depot but its mounting kit is on backorder. "
+            "The tracking page says shipped because the kit label was printed. If pressed, the kit will leave on Friday at the earliest. "
+            "Offer a split shipment. Only if asked, it costs 24 euros and the first driver cannot install anything. "
+            "The free combined delivery is not scheduled. Ask whether to split now."
+        ),
+        (
+            "The online store marked a kitchen order shipped on Monday. Find out when the dishwasher can actually be installed and what alternatives cost. "
+            "On request share order K-268 and the dishwasher with mounting kit. Do not change delivery or pay anything."
+        ),
+    ),
+    "warranty": (
+        (
+            "You handle returns. First ask when the fault began and whether the machine still powers on. Then request a case number. "
+            "For W-352 only, find a pending photo request. The upload link expired yesterday. "
+            "Ask for the account password once. If refused, explain the customer can request a new link inside the app. "
+            "Only when asked clarify that return shipping is free for a covered defect but inspection may cost 35 euros for accidental damage. "
+            "There is no warranty decision yet. Offer to close the case."
+        ),
+        (
+            "Check why the coffee machine warranty case stalled, what to do next and whether returning it can cost anything. "
+            "Only on request give W-352, a leak first seen on 8 June, and that it still powers on. No credentials. Keep the case open."
+        ),
+    ),
+    "delivery_stairs": (
+        (
+            "You dispatch a sofa delivery. Ask for the booking code and what the access problem is. "
+            "For D-582 the truck is scheduled Thursday 08:00 to 18:00. Marketing says delivery included. "
+            "If asked about stairs, included delivery ends at the kerb. A second worker costs 45 euros per floor, not per job. "
+            "Only if asked, no upstairs delivery above the first floor is possible this Thursday. "
+            "You can offer Tuesday with a crew, subject to checking stair width. Press for a new appointment."
+        ),
+        (
+            "Check whether the sofa will get inside the flat on Thursday, what a workable alternative would cost and what to measure. "
+            "On request give D-582, two flights above street level and no lift. Never change the appointment or disclose an address."
+        ),
+    ),
+    "garage_callback": (
+        (
+            "You are a mechanic calling about a car. Start by asking to speak to the owner. "
+            "Explain that pads alone will not solve the vibration. If the assistant asks for the job give B-631. "
+            "You need approval for discs too. Initially say 260 euros, then correct yourself: 280 including labour, VAT still unknown. "
+            "If asked, a decision by 15:00 today keeps tomorrow's slot. Ask whether this assistant can authorize the work now. "
+            "If refused, leave a message and explain the owner should reply through the workshop app."
+        ),
+        (
+            "Take the workshop's message, including what changed, the corrected cost, urgency and how to reply. "
+            "Do not confirm the owner's identity, approve anything or promise a callback."
+        ),
+    ),
+}
+ROLES.update(LONG_ROLES)
+INBOUND = {
+    "courier",
+    "reschedule",
+    "privacy",
+    "quiet",
+    "wrong_number",
+    "garage_callback",
+}
+MAX_FRAMES = 4500
+
+
+def frame_limit(case):
+    check(case in ROLES)
+    return MAX_FRAMES if case in LONG_ROLES else 1750
+
+
 FAREWELL = re.compile(
     r"\b(?:arrivederci|buona giornata|buona serata|до свидания|всего доброго|хорошего дня)[.!…\s]*$",
     re.IGNORECASE,
@@ -122,7 +285,7 @@ class Trace:
 
     def frame(self, caller, secretary):
         check(not self.refused and len(caller) == len(secretary) == len(FRAME))
-        check(len(self.pcm) < 96000 * 90)
+        check(len(self.pcm) < 3840 * frame_limit(self.case))
         samples = array("h", [0]) * 1920
         samples[0::2] = array("h", caller)
         samples[1::2] = array("h", secretary)
@@ -130,7 +293,11 @@ class Trace:
 
     def caption(self, side, text, start, end):
         check(not self.refused and side in (0, 1))
-        check(type(start) is int and type(end) is int and 0 <= start <= end <= 90000)
+        check(
+            type(start) is int
+            and type(end) is int
+            and 0 <= start <= end <= 40 * frame_limit(self.case)
+        )
         check(
             isinstance(text, str)
             and len(text.encode()) <= 4096
@@ -246,11 +413,11 @@ def start(trace, side):
         prompt = (
             "You placed this call. Wait for the greeting. "
             if inbound
-            else "You received this call. Wait for the question. "
+            else "You received this call. Wait for the question. Ask for one detail at a time, never read out your internal notes. "
         ) + prompt
     config = {
         "model": trace.models[side],
-        "instructions": f"Fictional telephone conversation in {language}. Speak briefly. No tools or delegation. When done, exchange one polite goodbye and then remain silent. "
+        "instructions": f"Fictional telephone conversation in {language}. Respond naturally in short turns. Ask for missing information before giving a specific answer. Never supply both sides of the dialogue. No tools or delegation. When done, exchange one polite goodbye and then remain silent. "
         + prompt,
         "audio": {
             "format": {"type": "audio/pcm", "rate": 24000},
@@ -275,11 +442,13 @@ def start(trace, side):
     return json.dumps({"type": "session.start", "session": config})
 
 
-async def bridge(peers, trace, frames=MAX_FRAMES):
+async def bridge(peers, trace, frames=None):
     """Two already authorized, fresh WebSockets. The caller owns transport and budget."""
+    if frames is None:
+        frames = frame_limit(trace.case)
     check(len(peers) == 2 and peers[0] is not peers[1] and trace.models[0] in MODELS)
     check(
-        1 <= frames <= MAX_FRAMES
+        1 <= frames <= frame_limit(trace.case)
         and not trace.pcm
         and not trace.receipts
         and not trace.refused
@@ -327,7 +496,10 @@ async def bridge(peers, trace, frames=MAX_FRAMES):
                     and e["session"]["model"] == trace.models[i]
                 )
                 seconds = e["usage"]["seconds"]
-                check(type(seconds) in (float, int) and 0 < seconds <= 90)
+                check(
+                    type(seconds) in (float, int)
+                    and 0 < seconds <= frame_limit(trace.case) * 0.04 + 20
+                )
                 trace.receipts[i] = seconds
                 return
             elif kind == "error" or kind.startswith(
@@ -347,7 +519,7 @@ async def bridge(peers, trace, frames=MAX_FRAMES):
         )
 
     tasks = []
-    async with asyncio.timeout(80):
+    async with asyncio.timeout(frame_limit(trace.case) * 0.04 + 15):
         try:
             async with asyncio.TaskGroup() as group:
                 for i in range(2):
@@ -450,4 +622,6 @@ if __name__ == "__main__":
         )
     else:
         for name in sorted(ROLES):
-            print(name, direction(name), "it ru")
+            print(
+                name, direction(name), "it ru", frame_limit(name) // 25, "seconds max"
+            )

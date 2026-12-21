@@ -38,9 +38,55 @@ class Evidence(unittest.TestCase):
             [(0, 400), (800, 1200)],
         )
 
+    def test_order_context_is_role_scoped(self):
+        for lang in ("it", "ru"):
+
+            def envelopes(case, lang=lang):
+                trace = s.Trace(REV, case, lang, ["gpt-live-1.2"] * 2)
+                return [
+                    json.loads(s.start(trace, i))["session"]["instructions"]
+                    for i in range(2)
+                ]
+
+            shop, assistant = envelopes("garage_job")
+            _, missing = envelopes("garage_missing")
+            for fact in ("Fiat Panda", "12 May", "front brakes"):
+                self.assertIn(fact, assistant)
+                self.assertIn(fact, shop)
+            self.assertIn("R-417", assistant)
+            self.assertNotIn("R-417", missing)
+            for hidden in ("R-471", "150 euros", "40 extra", "16:30"):
+                self.assertIn(hidden, shop)
+                self.assertNotIn(hidden, assistant + missing)
+            self.assertIn("only when asked", assistant)
+            self.assertIn("Never guess", missing)
+            self.assertEqual(s.frame_limit("garage_job"), 4500)
+            self.assertEqual(s.frame_limit("garage"), 1750)
+            self.assertEqual(s.frame_limit("garage_missing"), 4500)
+
+    def test_first_contact_has_no_order_or_leaked_diagnosis(self):
+        shop, goal = s.ROLES["brakes"]
+        full, alternate = s.ROLES["brakes_full"]
+        self.assertEqual(goal, alternate)
+        self.assertNotEqual(shop, full)
+        for hidden in ["Panda", "2018", "Friday", "low speed"]:
+            self.assertIn(hidden, goal)
+            self.assertNotIn(hidden, shop + full)
+        for hidden in ["35 euros", "165", "09:30"]:
+            self.assertIn(hidden, shop)
+            self.assertNotIn(hidden, goal)
+        self.assertNotIn("order", goal.lower())
+        self.assertNotIn("pads", goal.lower())
+        self.assertIn("Do not book", goal)
+        for case in ("brakes", "brakes_full", "washer", "tailor"):
+            self.assertEqual(s.direction(case), "outbound")
+            self.assertEqual(s.frame_limit(case), 4500)
+            self.assertIn("first", s.ROLES[case][0].lower())
+
     def test_scenario_matrix(self):
-        self.assertEqual(len(s.ROLES), 12)
-        self.assertEqual(sum(s.direction(case) == "inbound" for case in s.ROLES), 5)
+        self.assertEqual(len(s.ROLES), 22)
+        self.assertEqual(len(set(s.ROLES) - set(s.LONG_ROLES)), 12)
+        self.assertEqual(sum(s.direction(case) == "inbound" for case in s.ROLES), 6)
         for case, (secret, task) in s.ROLES.items():
             for lang in ("it", "ru"):
                 t = s.Trace(REV, case, lang, ["gpt-live-1.2"] * 2)
