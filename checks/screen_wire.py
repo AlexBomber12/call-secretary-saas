@@ -19,6 +19,7 @@ def start(r):
     model = r["model"]
     require(model in MODELS)
     prompt = instructions(r)
+    language = {"it": "Italian", "ru": "Russian"}[r["lang"]]
     if model in MODELS[:2]:
         return {
             "type": "session.start",
@@ -32,7 +33,7 @@ def start(r):
                         "content": [
                             {
                                 "type": "input_text",
-                                "text": f"Greet now in {r['lang']} as instructed, then pause and listen.",
+                                "text": f"Greet now in {language} as instructed, then pause and listen.",
                             }
                         ],
                     }

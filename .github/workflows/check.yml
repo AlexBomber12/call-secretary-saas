@@ -36,6 +36,9 @@ jobs:
           python3 checks/test_brief.py
           python3 checks/test_voice_regression.py
           python3 checks/test_openai_voice.py
+          python3 checks/test_spark_screen.py
+          python3 -m unittest discover -s checks -p 'test_screen*.py'
+          bash -n checks/spark-screen.sh
           python3 checks/test_recipient.py
           python3 checks/test_audio_match.py
           python3 offline/spark/test_isolation.py
