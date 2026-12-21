@@ -16,6 +16,11 @@ REV = "c" * 40
 def result(label="issue", at=40):
     data = {
         "verdict": label,
+        "summary": "Call ended during clarification.",
+        "evidence_ms": 0,
+        "goal": "unknown",
+        "remaining": "VAT",
+        "attribution": "lab",
         "findings": [
             {"at_ms": at, "problem": "long silence", "change": "answer earlier"}
         ]
@@ -48,6 +53,61 @@ class Review(unittest.TestCase):
         t.caption(0, "NEVER_SEND_CAPTIONS", 0, 10)
         self.key = s.save(self.db, t, 100)
         self.data = s.get(self.db, self.key, 101)
+
+    def test_old_ok_is_no_proof(self):
+        raw = result("ok")
+        raw["output"][0]["content"][0]["text"] = '{"verdict":"ok","findings":[]}'
+        with self.assertRaises(ValueError):
+            r.read(raw, 40000)
+
+    def test_cutoff_blocks_completion(self):
+        self.assertEqual(
+            r.completion(
+                {"termination": "time_limit"}, {"goal": "achieved", "verdict": "ok"}
+            ),
+            "inconclusive",
+        )
+        self.assertEqual(r.completion({}, {"verdict": "ok"}), "inconclusive")
+        self.assertEqual(
+            r.completion(
+                {**self.data, "termination": "farewell"},
+                {"goal": "partial", "verdict": "ok", "evidence_ms": 80},
+            ),
+            "partial",
+        )
+        self.assertEqual(
+            r.completion(
+                {**self.data, "termination": "farewell"},
+                {"goal": "achieved", "verdict": "ok", "evidence_ms": 80},
+            ),
+            "achieved",
+        )
+
+    def test_fact_boundaries(self):
+        for updates in (
+            {"goal": "achieved", "remaining": "tax unknown"},
+            {"goal": "partial", "remaining": ""},
+            {"evidence_ms": 40000},
+            {"summary": " "},
+        ):
+            raw = result("ok")
+            part = raw["output"][0]["content"][0]
+            part["text"] = json.dumps({**json.loads(part["text"]), **updates})
+            with self.assertRaises(ValueError):
+                r.read(raw, 40000)
+
+    def test_silence_with_grounded_result(self):
+        data = {**self.data, "termination": "silence"}
+        self.assertEqual(
+            r.completion(data, {"goal": "achieved", "evidence_ms": 80}), "achieved"
+        )
+        data["wav"] = data["wav"][:44] + bytes(len(data["wav"]) - 44)
+        import hashlib
+
+        data["wav_sha256"] = hashlib.sha256(data["wav"]).hexdigest()
+        self.assertEqual(
+            r.completion(data, {"goal": "achieved", "evidence_ms": 80}), "inconclusive"
+        )
 
     def test_metrics(self):
         m = r.metrics(self.data)
