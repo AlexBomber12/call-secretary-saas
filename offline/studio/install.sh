@@ -27,7 +27,7 @@ for account in cs-studio cs-studio-fetch; do
 done
 stage=$(mktemp -d /opt/.cs-studio.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-install -m644 control.py studio.py "$stage/"
+install -m644 control.py studio.py review.py "$stage/"
 install -d -m755 "$stage"/jail/{tmp,dev,usr,code,archive,fixtures}
 ln -s usr/lib "$stage/jail/lib"
 ln -s usr/lib64 "$stage/jail/lib64"
@@ -64,4 +64,5 @@ if control.call("promote",f"activate {rev} {digest}")!=rev:
 PY
 runuser -u sg-audit -- /usr/local/bin/cs-studio demo ru
 runuser -u sg-audit -- /usr/local/bin/cs-studio status
-runuser -u sg-audit -- /usr/local/bin/cs-studio exam
+latest=$(runuser -u sg-audit -- /usr/local/bin/cs-studio status | python3 -IB -c 'import json,sys; print(json.load(sys.stdin)["latest"])')
+runuser -u sg-audit -- /usr/local/bin/cs-studio inspect "$latest"

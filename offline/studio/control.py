@@ -33,7 +33,7 @@ def require(test):
 def parse(line):
     require(
         re.fullmatch(
-            rf"status|list|exam|demo (it|ru)|(show|audio|export) {KEY}|update {REV}|rollback {REV} {REV}",
+            rf"status|list|exam|demo (it|ru)|(show|audio|export|inspect) {KEY}|update {REV}|rollback {REV} {REV}",
             line,
         )
     )
@@ -190,6 +190,10 @@ def engine(args):
             "latest": items[0]["id"] if items else None,
             "paid": False,
         }
+    if op == "inspect":
+        import review
+
+        return review.plan(studio.get(db, rest[0], now))
     require(op in ("show", "audio"))
     data = studio.get(db, rest[0], now)
     wav = data.pop("wav")

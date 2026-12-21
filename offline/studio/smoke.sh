@@ -19,7 +19,7 @@ ln -s usr/lib64 "$root/jail/lib64"
 chown nobody:nogroup "$root/state"
 chmod 700 "$root/state"
 install -m644 control.py "$root/jail/"
-install -m644 studio.py "$root/"
+install -m644 studio.py review.py "$root/"
 for dir in "$root"/code/*; do install -m644 studio.py test_studio.py exam.py test_exam.py "$dir/";done
 python3 - "$root/jail/fixtures" <<'PY'
 import sys,wave
@@ -52,6 +52,7 @@ for i in [a,b]: activate(i)
 assert c.cli("rollback "+b+" "+a)==a
 assert c.cli("exam")["requests_sent"]==0
 key=c.cli("demo ru")
+assert c.cli("inspect "+key)["requests_sent"]==0
 assert c.cli("show "+key)["captions"][1]["text"]=="test0"
 assert c.cli("status")["active"]==a
 assert c.cli("export "+key)==key

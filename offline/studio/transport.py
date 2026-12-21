@@ -1,0 +1,71 @@
+"""Operator-side OpenAI adapters for an already admitted experiment.
+No CLI, credentials, retry loop or installation in the Studio controller.
+"""
+
+import asyncio
+import json
+import time
+from contextlib import AsyncExitStack, asynccontextmanager
+from http.client import HTTPSConnection
+
+import review
+from studio import check
+
+
+@asynccontextmanager
+async def socket(key):
+    from websockets.asyncio.client import connect
+
+    class Direct(connect):
+        def process_redirect(self, exc):
+            return exc
+
+    async with Direct(
+        "wss://api.openai.com/v1/live/sessions",
+        additional_headers={"Authorization": "Bearer " + key},
+        proxy=None,
+        compression=None,
+        max_size=1048576,
+        open_timeout=10,
+        close_timeout=3,
+    ) as ws:
+        yield ws
+
+
+def exchange(key, body):
+    check(body.get("model") == review.MODEL and body.get("store") is False)
+    payload = json.dumps(body).encode()
+    check(len(payload) < 14 * 1024 * 1024)
+    conn = HTTPSConnection("api.openai.com", timeout=60)
+    try:
+        conn.request(
+            "POST",
+            "/v1/responses",
+            payload,
+            headers={
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+            },
+        )
+        response = conn.getresponse()
+        check(response.status == 200)
+        data = response.read(262145)
+        check(len(data) <= 262144)
+        return json.loads(data, object_pairs_hook=review.unique)
+    finally:
+        conn.close()
+
+
+async def run(db, revision, case, language, models, key, frames=1000):
+    """The owner must reserve for both sockets and both reviews before entry.
+    Never retry after an error. Read the archive and reconcile the reservation.
+    """
+    async with asyncio.timeout(110), AsyncExitStack() as stack:
+        peers = [await stack.enter_async_context(socket(key)) for _ in range(2)]
+        recording = await review.capture(
+            db, revision, case, language, peers, models, frames
+        )
+    await asyncio.to_thread(
+        review.assess, db, recording, int(time.time()), lambda body: exchange(key, body)
+    )
+    return recording
