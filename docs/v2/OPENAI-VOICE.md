@@ -25,6 +25,16 @@ Only offline boots guests. Each model gets a separate NIC-less VM with PostgreSQ
 
 Use one voice (marin), 24 kHz PCM at the adapter and the same product instructions. [Live](https://developers.openai.com/api/reference/resources/live/primary-websocket) uses session.start, client delegation only, timed transcript fragments and a bounded wait for session.closed with duration. A gap over 700 ms is a provisional transcript boundary. Realtime uses session.update, server VAD, gpt-transcribe, response.create and per-response usage. Each synthetic Realtime reply has a distinct ID. Reconcile PostgreSQL token totals per call against the greeting and replies heard by the separate phone. Ordinary model defaults are unchanged and must be rechecked against current provider support before enabling any external connection. No hosted tools. Model selection requires the synthetic sandbox probe and always targets the local peer. Verify actual session IDs, snapshot naming, event timing, interruptions and final usage before any live qualification.
 
+### Optional Spark key staging over SSH
+
+Use a trusted, interactive, non-recorded terminal as the Spark operator. From a verified checkout run `sudo bash checks/spark_key.sh`. Enter the dedicated project credential only at the masked prompt. It is encrypted with the systemd host key as /etc/credstore.encrypted/cs-lab-openai. Root on that machine can decrypt it. Keep host key backups separate from ciphertext. The script checks local decryption, rejects overwrite and never connects to OpenAI. Staging neither grants access to the existing local lab nor starts a job. Do not mount this credential into caller, judge, speech or production services. A future dedicated runner must use LoadCredentialEncrypted, enforce prior budget reservation and reconcile usage before proceeding.
+
+Synthetic lifecycle test on a disposable Ubuntu 24.04 host with the credential directories present (no real keys required):
+
+```sh
+sudo unshare --mount --propagation private python3 -IB checks/test_spark_key.py
+```
+
 ### Optional Windows key staging
 
 Outside the VM, use PowerShell 7 from the checkout. Run `pwsh -NoProfile -File checks/test_lab_key.ps1` for a disposable synthetic round trip. Run `pwsh -NoProfile -File checks/lab_key.ps1 save` interactively once and enter the dedicated project key only at the masked prompt. Use `check` instead of `save` to verify local readability. These commands do not call the API or authorize spending. The offline runner never reads this file.
