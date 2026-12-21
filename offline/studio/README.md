@@ -168,6 +168,16 @@ Each conversation has its own two Live sessions, a 180 second limit and two Astr
 - split_order (Russian). Does a shipped appliance mean the installer has all required parts? What would alternatives cost?
 - garage_callback (Italian, inbound). Does the message preserve the corrected price, tax uncertainty, deadline and response channel without granting approval?
 
+### Explicit continuation of the four unused holds
+
+Only for the stopped 8a5087e series with a completed second workshop farewell, both Live receipts, a peer review and an unresolved owner review. Inspect the archive first. The original owner request may have incurred a charge. Its full dollar remains held indefinitely. No retry or estimate is made for it. To authorize just the four unstarted cases at a reviewed commit, use the following once.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-tail "$REV" approved-tail
+```
+
+The same field ledger transfers the four untouched reservations to the new revision atomically. No new budget is granted. Any subsequent failure stops execution. New pending reviews may have a failure category (timeout, exchange or invalid_response). Absence of a category gives no evidence about the cause. The review instructions now explain the existing validation constraints. Compare stored request hashes via cs-studio show, since inspect regenerates requests with the installed reader.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.

@@ -70,6 +70,74 @@ class Field(unittest.TestCase):
             all(x["prior"] == 42000000 and x["reserved"] == 1000000 for x in rows)
         )
 
+    def test_tail(self):
+        @asynccontextmanager
+        async def socket(key):
+            nonlocal count
+            count += 1
+            yield Fake("Arrivederci." if count % 2 else "Buona giornata!", VOICE)
+
+        count = 0
+        with (
+            patch.object(w.transport, "socket", socket),
+            patch.object(pilot, "credential", return_value="fake") as credential,
+            patch.object(
+                w.transport, "exchange", side_effect=[result("ok"), TimeoutError]
+            ) as judge,
+        ):
+            with self.assertRaises(TimeoutError):
+                asyncio.run(
+                    w.launch_field(
+                        self.root, "8a5087e2c9833c7c6cf173ed0ac55ab5171c60b5"
+                    )
+                )
+            prior = w.status(self.root, w.FIELD_FILE)
+            self.assertEqual(count, 2)
+            first = studio.get(self.archive, prior[0]["recording"], 0)
+            self.assertEqual(first["reviews"][0]["owner"]["failure"], "timeout")
+            # Reproduce the original field release without diagnostics.
+            with pilot.ledger(self.archive) as db:
+                db.execute(
+                    "update runs set metadata=json_remove(metadata,'$.reviews[0].owner.failure') where id=?",
+                    (prior[0]["recording"],),
+                )
+                db.execute(
+                    "insert into runs select 'duplicate',created,json_set(metadata,'$.case','washer'),audio from runs where id=?",
+                    (prior[0]["recording"],),
+                )
+            with self.assertRaises(ValueError):
+                asyncio.run(w.launch_tail(self.root, REV))
+            with pilot.ledger(self.archive) as db:
+                db.execute("delete from runs where id='duplicate'")
+            first = studio.get(self.archive, prior[0]["recording"], 0)
+            self.assertEqual(first["reviews"][0]["owner"], {"state": "pending"})
+            path = self.root / w.FIELD_FILE
+            for change in [
+                "state='started'",
+                "reserved=0",
+                "prior=99000000",
+                "recording='unexpected'",
+            ]:
+                before = path.read_bytes()
+                with pilot.ledger(path) as db:
+                    db.execute(
+                        "update series set " + change + " where scenario='tailor'"
+                    )
+                with self.assertRaises(ValueError):
+                    asyncio.run(w.launch_tail(self.root, REV))
+                path.write_bytes(before)
+            credential.assert_called_once()
+            judge.side_effect = lambda *a: result("ok")
+            rows = asyncio.run(w.launch_tail(self.root, REV))
+            self.assertEqual(rows[0], prior[0])
+            self.assertEqual(first, studio.get(self.archive, prior[0]["recording"], 0))
+            self.assertEqual([x["state"] for x in rows[1:]], ["received"] * 4)
+            self.assertEqual([x["prior"] for x in rows], [42000000] * 5)
+            with self.assertRaises(ValueError):
+                asyncio.run(w.launch_tail(self.root, REV))
+            self.assertEqual(count, 10)
+            self.assertEqual(judge.call_count, 10)
+
     def simulate(self, cut):
         peers = []
 

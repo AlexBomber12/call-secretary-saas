@@ -173,6 +173,76 @@ async def launch_field(root, revision):
     return await run_series(root, revision, FIELD_FILE, FIELD)
 
 
+FIELD_REVISION = "8a5087e2c9833c7c6cf173ed0ac55ab5171c60b5"
+
+
+async def launch_tail(root, revision):
+    # Only transfer never-started holds from this specific stopped series.
+    path = root / FIELD_FILE
+    archive = root / "synthetic.sqlite"
+    check(path.is_file() and archive.is_file())
+    check(re.fullmatch("[a-f0-9]{40}", revision) and revision != FIELD_REVISION)
+    jobs = FIELD[1:]
+    with pilot.ledger(path) as db:
+        db.row_factory = sqlite3.Row
+        rows = list(db.execute("select * from series order by rowid"))
+        check([r["scenario"] for r in rows] == [case for case, _ in FIELD])
+        first = rows[0]
+        prior = first["prior"]
+        check(
+            type(prior) is int
+            and pilot.FLOOR + 3 * pilot.HOLD
+            <= prior
+            <= pilot.CAP - len(rows) * pilot.HOLD
+        )
+        for row in rows:
+            check(
+                row["revision"] == FIELD_REVISION
+                and row["prior"] == prior
+                and row["reserved"] == pilot.HOLD
+                and row["estimate"] is None
+            )
+        check(
+            first["state"] == "captured"
+            and all(
+                row["state"] == "reserved" and row["recording"] is None
+                for row in rows[1:]
+            )
+        )
+        data = studio.get(archive, first["recording"], int(time.time()))
+        check(
+            data["revision"] == FIELD_REVISION
+            and data["source"] == "live_pair"
+            and data["models"] == MODELS
+        )
+        check(
+            (data["case"], data["language"]) == FIELD[0]
+            and data["termination"] == "farewell"
+        )
+        check(
+            set(data["seconds"]) == {"0", "1"}
+            and all(
+                type(v) in (float, int) and 0 < v <= 200
+                for v in data["seconds"].values()
+            )
+        )
+        (assessment,) = data["reviews"]
+        check(
+            assessment["model"] == review.MODEL
+            and assessment["peer"]["state"] == "complete"
+            and assessment["owner"]["state"] == "pending"
+        )
+        for record in studio.listing(archive, int(time.time())):
+            check(record["source"] != "live_pair" or record["case"] not in dict(jobs))
+        check(
+            db.execute(
+                "update series set revision=? where state='reserved'", (revision,)
+            ).rowcount
+            == len(jobs)
+        )
+    return await run_series(root, revision, FIELD_FILE, jobs)
+
+
 async def run_series(root, revision, file, jobs):
     archive = root / "synthetic.sqlite"
     credential = pilot.credential()
@@ -221,7 +291,13 @@ if __name__ == "__main__":
         check(os.getuid() != 0 and len(sys.argv) in (2, 3))
         revision = (base / "revision").read_text().strip()
         root = Path("/var/lib/cs-studio")
-        if sys.argv[1:] == ["approved-field"]:
+        if sys.argv[1:] == ["approved-tail"]:
+            print(
+                "Earlier workshop assessment remains unresolved. Full hold retained.",
+                flush=True,
+            )
+            task = launch_tail(root, revision)
+        elif sys.argv[1:] == ["approved-field"]:
             task = launch_field(root, revision)
         else:
             check(sys.argv[1] == "approved-workshops")

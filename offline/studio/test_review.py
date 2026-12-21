@@ -264,6 +264,13 @@ class Review(unittest.TestCase):
             r.assess(self.db, self.key, 103, exchange)
         self.assertEqual(len(sent), 2)
 
+    def test_rejected_response_is_distinct_from_timeout(self):
+        with self.assertRaises(ValueError):
+            r.assess(self.db, self.key, 102, lambda body: result("over"))
+        d = s.get(self.db, self.key, 103)
+        self.assertEqual(d["reviews"][0]["peer"]["failure"], "invalid_response")
+        self.assertEqual(d["reviews"][0]["owner"], {"state": "pending"})
+
     def test_another_judge_pass_without_redial(self):
         for now in [102, 103]:
             r.assess(self.db, self.key, now, lambda body: result("ok"))

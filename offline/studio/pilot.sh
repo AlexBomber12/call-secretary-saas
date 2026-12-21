@@ -9,6 +9,9 @@ case "$2" in
         [[ $# == 3 && $3 =~ ^[0-9]{8}$ ]]
         (( 10#$3 >= 33198358 && 10#$3 <= 99000000 ))
         entry=pilot.py; name=pilot; timeout=260 ;;
+    approved-tail)
+        [[ $# == 2 ]]
+        entry=workshops.py; name=tail; timeout=1520 ;;
     approved-field)
         [[ $# == 2 ]]
         entry=workshops.py; name=field; timeout=1900 ;;
@@ -35,7 +38,8 @@ cd "$(dirname "$0")"
 exec 9>/run/cs-screen-install.lock
 flock -n 9
 [[ $(uname -m) == aarch64 && -d /var/lib/cs-studio && -s /etc/credstore.encrypted/cs-lab-openai ]]
-if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service; then exit 1; fi
+if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service cs-studio-tail.service; then exit 1; fi
+if [[ $name == tail ]]; then test -s /var/lib/cs-studio/studio-field-v1.sqlite; fi
 if [[ $name == field ]]; then test -s /var/lib/cs-studio/studio-workshops-v1.sqlite; fi
 if [[ $name == workshops ]]; then test -s /var/lib/cs-studio/studio-pilot-v1.sqlite; fi
 if [[ -e /var/lib/cs-studio/studio-$name-v1.sqlite ]]; then
