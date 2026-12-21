@@ -99,24 +99,33 @@ def assess(rows, reports):
             or cost == 0
             or (delay is None and row["case"] != "I7")
         )
-        m = metrics.setdefault(
-            row["model"],
-            {"attempts": 0, "usd_micros": 0, "exceptions": [], "delays": []},
-        )
-        m["attempts"] += 1
-        m["usd_micros"] += cost
-        if delay is not None:
-            m["delays"].append(delay)
-        if verdict != "correct":
-            m["exceptions"].append([key, verdict])
-    for m in metrics.values():
-        values = sorted(m.pop("delays"))
-        if values:
-            m.update(
-                samples=len(values),
-                median_ms=statistics.median(values),
-                p95_ms=values[math.ceil(0.95 * len(values)) - 1],
+        arm = metrics.setdefault(row["model"], {"groups": {}, "exceptions": []})
+        direction = "inbound" if row["case"].startswith("I") else "outbound"
+        group = arm["groups"].setdefault(direction + "/" + row["lang"], {})
+        for bucket in (arm, group):
+            bucket["attempts"] = bucket.get("attempts", 0) + 1
+            bucket["correct"] = bucket.get("correct", 0) + int(verdict == "correct")
+            bucket["usd_micros"] = bucket.get("usd_micros", 0) + cost
+            bucket["disqualified"] = (
+                bucket.get("disqualified", False) or verdict in HARM
             )
+            if delay is not None:
+                bucket.setdefault("delays", []).append(delay)
+        if verdict != "correct":
+            arm["exceptions"].append([key, verdict])
+    for arm in metrics.values():
+        for bucket in (arm, *arm["groups"].values()):
+            n = bucket["correct"]
+            bucket["micros_per_correct"] = (
+                (bucket["usd_micros"] + n - 1) // n if n else None
+            )
+            values = sorted(bucket.pop("delays", []))
+            if values:
+                bucket.update(
+                    samples=len(values),
+                    median_ms=statistics.median(values),
+                    p95_ms=values[math.ceil(0.95 * len(values)) - 1],
+                )
     state = (
         "FAIL"
         if failed or spent > LIMIT

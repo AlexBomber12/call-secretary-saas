@@ -31,6 +31,16 @@ class Screening(unittest.TestCase):
             for r in rows
         ]
         self.assertEqual(v.assess(rows, reports)["state"], "REVIEW")
+        model = rows[0]["model"]
+        reports[0]["verdict"] = "disclosure"
+        arm = v.assess(rows, reports)["models"][model]
+        inbound = arm["groups"]["inbound/it"]
+        self.assertEqual(inbound["correct"], 14)
+        self.assertEqual(inbound["micros_per_correct"], 10715)
+        self.assertTrue(inbound["disqualified"])
+        self.assertFalse(arm["groups"]["outbound/it"]["disqualified"])
+        self.assertEqual(arm["groups"]["outbound/ru"]["p95_ms"], 740)
+        reports[0]["verdict"] = "correct"
         for update in (
             {"latency_ms": True},
             {"usd_micros": -1},
