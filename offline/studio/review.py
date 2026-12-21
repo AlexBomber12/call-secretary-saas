@@ -26,7 +26,7 @@ async def capture(db, revision, case, language, peers, models, frames=None):
     return studio.save(db, trace, int(time.time()))
 
 
-def metrics(data):
+def metrics(data, *, diagnostics=None):
     wav = data["wav"]
     check(hashlib.sha256(wav).hexdigest() == data["wav_sha256"])
     check(data["channels"] == ["caller", "secretary"])
@@ -39,18 +39,40 @@ def metrics(data):
             0 < w.getnframes() <= 960 * studio.MAX_FRAMES and w.getnframes() % 960 == 0
         )
         first = None
+        last = [None, None]
+        padding = 0
         left = right = both = silence = longest = 0
         for offset in range(0, data["duration_ms"], 40):
             frame = array("h", w.readframes(960))
             check(len(frame) == 1920)
             a, b = (max(ch) - min(ch) >= 600 for ch in (frame[::2], frame[1::2]))
+            for i, heard in enumerate((a, b)):
+                if heard:
+                    last[i] = offset + 40
             if b and first is None:
                 first = offset
             left += 40 * a
             right += 40 * b
             both += 40 * (a and b)
+            if diagnostics is not None:
+                padding = (
+                    0 if a or b or any(abs(s) > 1 for s in frame) else padding + 40
+                )
             silence = 0 if a or b else silence + 40
             longest = max(longest, silence)
+    if diagnostics is not None:
+        tails = ["", ""]
+        for item in data["captions"]:
+            side = item["side"]
+            tails[side] = (tails[side] + item["text"])[-120:]
+        diagnostics.update(
+            recorded_stop=data.get("termination", "unknown"),
+            last_signal_ms=last,
+            trailing_quiet_ms=silence,
+            trailing_padding_ms=padding,
+            mutual_goodbye=all(studio.FAREWELL.search(t) for t in tails),
+            queue=data.get("end_stats"),
+        )
     return {
         "duration_ms": data["duration_ms"],
         "caller_active_ms": left,
@@ -153,9 +175,11 @@ def digest(body):
 
 def plan(data):
     bodies = prepare(data, **data.get("outcome", {}))
+    details = {}
     return {
         "source": data["source"],
-        "metrics": metrics(data),
+        "metrics": metrics(data, diagnostics=details),
+        "ending": details,
         "views": list(bodies),
         "sha256": {k: digest(v) for k, v in bodies.items()},
         "requests_sent": 0,

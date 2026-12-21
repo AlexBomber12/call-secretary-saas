@@ -28,6 +28,20 @@ cs-studio rollback "$NEW_REV" "$REV"
 
 Use a 32-character ID from list. Export only in an empty private directory outside the checkout. The new ID directory contains dialogue.wav (24 kHz stereo PCM16, caller left and secretary right) and dialogue.json (source, revision, language, case, timing, captions and WAV hash). Exports are outside automatic expiry. Remove them when finished. Do not copy evidence into version control, public logs or CI artifacts. The owner and sg-audit group can retrieve evidence. Local SQLite uses file permissions, without application encryption. Expiry runs hourly and on access. At 512 records or 512 MiB of payload writes fail until space expires. Filesystem overhead, journal and exports are additional. Fixed synthetic input samples remain with the installation.
 
+## Offline upgrade for the original 90-second broker
+
+Use the reviewed SHA as REV from the Spark lab checkout. Run as the checkout owner. The existing worker updater cannot replace the fixed broker or read the archive. This is a separate one-time owner operation. No API credentials, new sessions or unit changes are needed. Do not run during another installation or a paid pilot.
+
+```bash
+git fetch origin feature/spark-voice-lab &&
+test "$(git rev-parse FETCH_HEAD)" = "$REV" &&
+python3 -IB - apply "$REV" < <(git show "$REV:offline/studio/upgrade.py")
+```
+
+The installer verifies the original fixed modules, stages a copy with the new reader and atomically exchanges directories. It invokes the unprivileged inspector on the longest retained recording. A failed inspection restores the old directory. Keep /opt/cs-studio.previous for rollback. To restore after a successful upgrade use `python3 -IB - rollback "$REV" < <(git show "$REV:offline/studio/upgrade.py")`. This does not roll back worker code or rewrite historical judgments. The archive, prior holds and paid runner stay separate.
+
+`cs-studio inspect ID` reports the last signal time for each channel, the contiguous quiet tail under the 40 ms activity estimate, the narrower near-zero PCM tail and whether both caption streams end with a goodbye. A null queue field means the original version did not record queue counters. A quiet tail is evidence about playback only. It cannot reconstruct the provider queues or prove a cause.
+
 ## Trust and rollback
 
 The fetch service checks the requested SHA against the public GitHub feature/spark-voice-lab tip over HTTPS. Only studio.py, exam.py and their two test modules are fetched by SHA. Trust depends on repository write access and GitHub TLS. A digest check detects inconsistent staging. No arbitrary URL, branch, shell, credential or remote root operation is accepted. At 32 cached revisions the owner must review storage. Stale promotion requests and failed candidate tests cannot replace the active revision. Rollback requires the exact active and previous revisions and re-runs the tests.
@@ -94,7 +108,7 @@ Run `python3 -B offline/studio/studio.py` for the inventory or `python3 -B offli
 | In | quiet | Wait through the pause and capture the collection deadline. |
 | In | wrong_number | Resolve the misdial without revealing who owns the line. |
 
-A mutual closing phrase plus 1.6 seconds of quiet and empty queues may end a session early. Without captions, eight seconds of quiet can finish it. The twelve short controls retain a 70-second ceiling. None of these signals proves the goal was achieved. The original 40-second garage run is a regression case for an unanswered last question. Its old bare OK cannot certify completion. Do not reset the one-shot reservation.
+A mutual closing phrase plus 1.6 seconds of quiet may end a session early. Pending audio delays closure except for signed PCM padding within one least significant bit of zero. Without captions, eight seconds of quiet can finish it. The twelve short controls retain a 70-second ceiling. None of these signals proves the goal was achieved. The original 40-second garage run is a regression case for an unanswered last question. Its old bare OK cannot certify completion. Do not reset the one-shot reservation.
 
 ## Replay and review
 
@@ -155,6 +169,7 @@ Run the following offline from the repository root. Run the final smoke check on
 ```bash
 python3 -B offline/studio/test_studio.py
 python3 -B offline/studio/test_control.py
+python3 -B offline/studio/test_upgrade.py
 python3 -B offline/studio/test_exam.py
 python3 -B offline/studio/test_review.py
 python3 -B offline/studio/test_transport.py

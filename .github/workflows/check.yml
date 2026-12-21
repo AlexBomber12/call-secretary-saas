@@ -42,6 +42,7 @@ jobs:
           python3 checks/test_recipient.py
           python3 checks/test_audio_match.py
           python3 -B offline/studio/test_control.py
+          python3 -B offline/studio/test_upgrade.py
           python3 -B offline/studio/test_exam.py
           python3 -B offline/studio/test_review.py
           python3 -B offline/studio/test_transport.py

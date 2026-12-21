@@ -128,6 +128,25 @@ class Review(unittest.TestCase):
         for body in r.prepare(data).values():
             self.assertLess(len(json.dumps(body).encode()), 24 * 1024 * 1024)
 
+    def test_end_diagnostics(self):
+        t = s.Trace(REV, "brakes", "it", ["gpt-live-1.2"] * 2)
+        t.receipts = {0: 180, 1: 180}
+        t.termination = "time_limit"
+        t.caption(0, "Arrivederci!", 101400, 102000)
+        t.caption(0, "\n\n", 102800, 103000)
+        t.caption(1, "arrivederci.", 98200, 99000)
+        t.pcm.extend(bytes(96000 * 103))
+        t.frame(VOICE, VOICE)
+        t.pcm.extend(bytes(96000 * 77 - 3840))
+        data = s.get(self.db, s.save(self.db, t, 101), 102)
+        outcome = r.plan(data)["ending"]
+        self.assertEqual(outcome["last_signal_ms"], [103040, 103040])
+        self.assertEqual(outcome["trailing_quiet_ms"], 76960)
+        self.assertEqual(outcome["trailing_padding_ms"], 76960)
+        self.assertTrue(outcome["mutual_goodbye"])
+        self.assertEqual(outcome["recorded_stop"], "time_limit")
+        self.assertEqual(r.completion(data, {"goal": "achieved"}), "inconclusive")
+
     def test_metrics(self):
         m = r.metrics(self.data)
         self.assertEqual(

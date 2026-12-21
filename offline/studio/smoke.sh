@@ -63,6 +63,25 @@ try: activate(d)
 except ValueError: pass
 else: raise AssertionError
 assert c.cli("status")["active"]==a and c.cli("list")[0]["id"]==key
-print("PASS activation, rollback, demo, captions, audio, rejected archive write")
+import studio,time,os
+trace=studio.Trace(a,"brakes","it",["gpt-live-1.2"]*2)
+trace.termination="time_limit"
+trace.receipts={0:180,1:180}
+trace.pcm.extend(bytes(96000*103))
+trace.frame(b"abAB"*480,b"cdCD"*480)
+trace.pcm.extend(bytes(96000*77-3840))
+pid=os.fork()
+if pid==0:
+    os.setgid(65534)
+    os.setuid(65534)
+    studio.save(root/"state"/"synthetic.sqlite",trace,int(time.time()))
+    os._exit(0)
+assert os.waitpid(pid,0)[1]==0
+[full]=[item["id"] for item in c.cli("list") if item["ms"]==180000]
+diagnosis=c.cli("inspect "+full)["ending"]
+assert diagnosis["trailing_quiet_ms"]==76960,(diagnosis, c.cli("list"))
+assert c.cli("export "+full)==full
+assert (root/full/"dialogue.wav").stat().st_size==96000*180+44
+print("PASS activation, rollback, demo, captions, audio, rejected archive write, 180s inspect and export")
 PY
 then journalctl -b --no-pager -n 25 -u "$prefix-*" ; exit 1;fi
