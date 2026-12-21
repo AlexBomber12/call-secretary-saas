@@ -47,6 +47,7 @@ async function fixture(page: Page, admin: boolean, chat?: { active: boolean }) {
     "admin/members": [
       { email: "demo@example.invalid", disabled: false, version: 1 },
     ],
+    "admin/blocked-sessions": [],
     "admin/health": { active: 0, blocked: 0, failures: 1, uncertain: 0 },
     "admin/usage": { spent: 650000, held: 1000 },
     "admin/mail": {
