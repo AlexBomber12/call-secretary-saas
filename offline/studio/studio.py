@@ -53,6 +53,7 @@ class Trace:
         self.models = tuple(models)
         self.pcm = bytearray()
         self.captions = []
+        self.omitted_captions = 0
         self.receipts = {}
         self.refused = False
 
@@ -95,12 +96,14 @@ class Trace:
             {
                 "revision": self.revision,
                 "case": self.case,
+                "scenario": list(ROLES[self.case]),
                 "language": self.language,
                 "models": self.models,
                 "source": "scripted_piper" if fixture else "live_pair",
                 "channels": ["caller", "secretary"],
                 "duration_ms": len(self.pcm) // 96,
                 "transcript_source": "fixture_script" if fixture else "provider_output",
+                "omitted_captions": self.omitted_captions,
                 "captions": sorted(self.captions, key=lambda c: c["start_ms"]),
                 "seconds": self.receipts,
                 "wav_sha256": hashlib.sha256(data).hexdigest(),
@@ -234,7 +237,10 @@ async def bridge(peers, trace, frames=1000):
                 if not closing:
                     queues[i].extend(data)
             elif kind == "session.output_transcript.delta":
-                trace.caption(i, e["delta"], e["start_ms"], e["end_ms"])
+                try:
+                    trace.caption(i, e.get("delta"), e.get("start_ms"), e.get("end_ms"))
+                except ValueError:
+                    trace.omitted_captions += 1
             elif kind == "session.closed":
                 check(
                     closing
@@ -300,6 +306,11 @@ async def bridge(peers, trace, frames=1000):
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
+
+    # Provider time can advance beyond what the other side actually heard.
+    usable = [c for c in trace.captions if c["end_ms"] <= len(trace.pcm) // 96]
+    trace.omitted_captions += len(trace.captions) - len(usable)
+    trace.captions = usable
 
 
 def demo(root, revision, language):
