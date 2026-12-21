@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SUITES = {
@@ -111,6 +112,8 @@ def main():
     )
     for suite in SUITES:
         require(versions() == built)
+        started = time.monotonic()
+        stage = "guest"
         test = subprocess.run(
             [sys.executable, "offline/vm/run.py", suite],
             env=env,
@@ -120,17 +123,29 @@ def main():
         )
         try:
             require(test.returncode == 0 and versions() == built)
+            stage = "observations"
             events = evaluate(suite, test.stdout)
+            stage = "revision"
             require(
                 subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
                 == revision
                 and not subprocess.check_output(["git", "status", "--porcelain"])
             )
         except (ValueError, KeyError, TypeError):
-            print(json.dumps({"suite": suite, "result": "FAIL"}), flush=True)
+            print(
+                json.dumps({"suite": suite, "result": "FAIL", "stage": stage}),
+                flush=True,
+            )
             raise SystemExit(1) from None
         print(
-            json.dumps({"suite": suite, "result": "PASS", "observations": events}),
+            json.dumps(
+                {
+                    "suite": suite,
+                    "result": "PASS",
+                    "observations": events,
+                    "seconds": round(time.monotonic() - started, 2),
+                }
+            ),
             flush=True,
         )
 

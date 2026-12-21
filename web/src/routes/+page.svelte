@@ -1507,7 +1507,9 @@
             {#each blockedSessions as slot (slot.id)}
               <p>{date(slot.started)} · <code>{slot.id}</code></p>
               {#if slot.session_tag}
-                <p style="overflow-wrap:anywhere">SHA-256 · <code>{slot.session_tag}</code></p>
+                <p style="overflow-wrap:anywhere">
+                  SHA-256 · <code>{slot.session_tag}</code>
+                </p>
               {/if}
               <button
                 disabled={busy}
