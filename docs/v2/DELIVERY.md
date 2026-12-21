@@ -4,6 +4,8 @@
 
 P0 starts with independent [voice quality](VOICE-QUALITY.md) for both participants. Deliver inbound answering, outbound delegation and continuation together. No personal number is required for outbound-only use. The family pilot requires no Stripe account. Commercial work follows evidence of useful calls, safe rollback and measured costs. The letters S and V refer to existing workstreams and tests, not calendar order.
 
+P0 uses [OpenAI voice screening](OPENAI-VOICE.md). Verify both protocols offline, then seek a separate budget for a matched provider screen before full qualification of finalists.
+
 ## Ownership decisions
 
 Baseline at 45d02e6. Existing means implemented in the lab. Proposed components have no live qualification. Reuse an existing installation when it meets the checks before adding another service.

@@ -10,6 +10,10 @@ Stripe Billing is the sole processor for the first commercial release. Use Strip
 
 The service enforces eligibility, service periods, routing, inventory, safety, usage and supplier costs. A signed event triggers reconciliation. Neither a checkout redirect nor payment alone grants a route or clears a restriction. No local card collection, wallet, retail double-entry system or duplicate billing portal. Preserve existing supplier reconciliation and independent recovery records. External Stripe testing and collection each require separate approval.
 
+## Primary voice provider
+
+OpenAI is the primary voice provider. Keep the provider boundary and the independent synthetic caller. Use GPT-Live 1.1 as the first candidate, GPT-Live 1.2 as its challenger and Realtime 2.1 and 2.1 mini as separate controls. Product qualification must use the actual candidate, never the caller model or a simulated provider. The [voice comparison protocol](v2/OPENAI-VOICE.md) defines offline proof, screening and selection. No model is approved for deployment. Personal API grants do not reduce commercial cost or authorize spending.
+
 ## Promise and positioning
 
 Answer while I am unavailable, call on my behalf and send me the result in my language. Users can resolve a phone question entirely by text. Preserve the existing human-facing promise and Milano Cinema direction. “Give your AI a phone” explains the integration in plugin listings. The service works for people who prefer or require text, even without an external assistant. No final brand choice.
