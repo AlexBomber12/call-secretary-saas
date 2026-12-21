@@ -176,13 +176,47 @@ async def launch_field(root, revision):
 FIELD_REVISION = "8a5087e2c9833c7c6cf173ed0ac55ab5171c60b5"
 
 
+TAIL_REVISION = "9239329b44c7abf745f80c0d8103cea8f3f8be2c"
+
+
+def verify_unresolved(archive, row, job):
+    data = studio.get(archive, row["recording"], int(time.time()))
+    check(
+        data["revision"] == row["revision"]
+        and data["source"] == "live_pair"
+        and data["models"] == MODELS
+    )
+    check((data["case"], data["language"]) == job and data["termination"] == "farewell")
+    check(
+        set(data["seconds"]) == {"0", "1"}
+        and all(
+            type(v) in (float, int) and 0 < v <= 200 for v in data["seconds"].values()
+        )
+    )
+    (assessment,) = data["reviews"]
+    check(
+        assessment["model"] == review.MODEL
+        and assessment["peer"]["state"] == "complete"
+        and assessment["owner"]["state"] == "pending"
+    )
+
+
 async def launch_tail(root, revision):
-    # Only transfer never-started holds from this specific stopped series.
+    return await transfer_unused(root, revision, (FIELD_REVISION,))
+
+
+async def launch_remaining(root, revision):
+    return await transfer_unused(root, revision, (FIELD_REVISION, TAIL_REVISION))
+
+
+async def transfer_unused(root, revision, history):
+    # A previous admission transfers all untouched rows to its revision.
+    count = len(history)
     path = root / FIELD_FILE
     archive = root / "synthetic.sqlite"
     check(path.is_file() and archive.is_file())
-    check(re.fullmatch("[a-f0-9]{40}", revision) and revision != FIELD_REVISION)
-    jobs = FIELD[1:]
+    check(re.fullmatch("[a-f0-9]{40}", revision) and revision not in history)
+    jobs = FIELD[count:]
     with pilot.ledger(path) as db:
         db.row_factory = sqlite3.Row
         rows = list(db.execute("select * from series order by rowid"))
@@ -195,43 +229,22 @@ async def launch_tail(root, revision):
             <= prior
             <= pilot.CAP - len(rows) * pilot.HOLD
         )
-        for row in rows:
+        for i, row in enumerate(rows):
             check(
-                row["revision"] == FIELD_REVISION
+                row["revision"] == history[min(i, count - 1)]
                 and row["prior"] == prior
                 and row["reserved"] == pilot.HOLD
                 and row["estimate"] is None
             )
         check(
-            first["state"] == "captured"
-            and all(
+            all(
                 row["state"] == "reserved" and row["recording"] is None
-                for row in rows[1:]
+                for row in rows[count:]
             )
         )
-        data = studio.get(archive, first["recording"], int(time.time()))
-        check(
-            data["revision"] == FIELD_REVISION
-            and data["source"] == "live_pair"
-            and data["models"] == MODELS
-        )
-        check(
-            (data["case"], data["language"]) == FIELD[0]
-            and data["termination"] == "farewell"
-        )
-        check(
-            set(data["seconds"]) == {"0", "1"}
-            and all(
-                type(v) in (float, int) and 0 < v <= 200
-                for v in data["seconds"].values()
-            )
-        )
-        (assessment,) = data["reviews"]
-        check(
-            assessment["model"] == review.MODEL
-            and assessment["peer"]["state"] == "complete"
-            and assessment["owner"]["state"] == "pending"
-        )
+        for row, job in zip(rows[:count], FIELD[:count], strict=True):
+            check(row["state"] == "captured")
+            verify_unresolved(archive, row, job)
         for record in studio.listing(archive, int(time.time())):
             check(record["source"] != "live_pair" or record["case"] not in dict(jobs))
         check(
@@ -291,7 +304,12 @@ if __name__ == "__main__":
         check(os.getuid() != 0 and len(sys.argv) in (2, 3))
         revision = (base / "revision").read_text().strip()
         root = Path("/var/lib/cs-studio")
-        if sys.argv[1:] == ["approved-tail"]:
+        if sys.argv[1:] == ["approved-remaining"]:
+            print(
+                "Two earlier assessments unresolved. Both holds retained.", flush=True
+            )
+            task = launch_remaining(root, revision)
+        elif sys.argv[1:] == ["approved-tail"]:
             print(
                 "Earlier workshop assessment remains unresolved. Full hold retained.",
                 flush=True,

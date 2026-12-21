@@ -70,7 +70,13 @@ class Field(unittest.TestCase):
             all(x["prior"] == 42000000 and x["reserved"] == 1000000 for x in rows)
         )
 
+    def test_last_three(self):
+        self.simulate_tail(True)
+
     def test_tail(self):
+        self.simulate_tail(False)
+
+    def simulate_tail(self, interrupted):
         @asynccontextmanager
         async def socket(key):
             nonlocal count
@@ -128,6 +134,35 @@ class Field(unittest.TestCase):
                 path.write_bytes(before)
             credential.assert_called_once()
             judge.side_effect = lambda *a: result("ok")
+            if interrupted:
+                judge.side_effect = [result("ok"), TimeoutError]
+                with self.assertRaises(TimeoutError):
+                    asyncio.run(
+                        w.launch_tail(
+                            self.root, "9239329b44c7abf745f80c0d8103cea8f3f8be2c"
+                        )
+                    )
+                held = w.status(self.root, w.FIELD_FILE)
+                self.assertEqual(count, 4)
+                with pilot.ledger(path) as db:
+                    db.execute(
+                        "update series set state='started' where scenario='split_order'"
+                    )
+                with self.assertRaises(ValueError):
+                    asyncio.run(w.launch_remaining(self.root, REV))
+                with pilot.ledger(path) as db:
+                    db.execute(
+                        "update series set state='reserved' where scenario='split_order'"
+                    )
+                judge.side_effect = lambda *a: result("ok")
+                rows = asyncio.run(w.launch_remaining(self.root, REV))
+                self.assertEqual(rows[:2], held[:2])
+                self.assertEqual([x["state"] for x in rows[2:]], ["received"] * 3)
+                with self.assertRaises(ValueError):
+                    asyncio.run(w.launch_remaining(self.root, REV))
+                self.assertEqual(count, 10)
+                self.assertEqual(judge.call_count, 10)
+                return
             rows = asyncio.run(w.launch_tail(self.root, REV))
             self.assertEqual(rows[0], prior[0])
             self.assertEqual(first, studio.get(self.archive, prior[0]["recording"], 0))

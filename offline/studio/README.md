@@ -178,6 +178,16 @@ bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-tail "$REV" approved-tai
 
 The same field ledger transfers the four untouched reservations to the new revision atomically. No new budget is granted. Any subsequent failure stops execution. New pending reviews may have a failure category (timeout, exchange or invalid_response). Absence of a category gives no evidence about the cause. The review instructions now explain the existing validation constraints. Compare stored request hashes via cs-studio show, since inspect regenerates requests with the installed reader.
 
+### Remaining three cases after the washer recording
+
+The previous owner assessment could fail at local scoring after a normal farewell. The metadata transaction lacked WAV bytes. New runs persist the validated provider answer before deriving the result from the verified audio snapshot. An older pending response remains unresolved and may have been billed. No reconstruction or automatic retry is attempted.
+
+Only when the 8a5087e workshop and 9239329 washer both have a farewell, a peer review and a pending owner review, the operator can transfer the three unstarted reservations once. The existing holds stay intact. Verify the archive and set REV to the reviewed revision. Keep SSH open and do not rerun on error.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-remaining "$REV" approved-remaining
+```
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.

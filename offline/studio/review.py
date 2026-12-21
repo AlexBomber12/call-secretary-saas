@@ -343,8 +343,15 @@ def assess(db, key, now, exchange, report=None, actions=None):
 
         def commit(meta, view=view, answer=answer):
             meta["reviews"][index][view] = answer
-            if view == "owner":
-                meta["reviews"][index]["goal_result"] = completion(meta, answer)
 
+        # Persist the provider receipt before deriving a local verdict. Only
+        # the original verified archive snapshot contains the WAV bytes.
         amend(db, key, now, commit)
+        if view == "owner":
+            goal_result = completion(data, answer)
+
+            def save_goal(meta, goal_result=goal_result):
+                meta["reviews"][index]["goal_result"] = goal_result
+
+            amend(db, key, now, save_goal)
     return studio.get(db, key, now)["reviews"][index]

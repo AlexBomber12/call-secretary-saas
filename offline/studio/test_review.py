@@ -54,6 +54,38 @@ class Review(unittest.TestCase):
         self.key = s.save(self.db, t, 100)
         self.data = s.get(self.db, self.key, 101)
 
+    def test_owner_receipt_and_result(self):
+        r.amend(
+            self.db, self.key, 101, lambda meta: meta.update(termination="farewell")
+        )
+        for goal in ("achieved", "partial", "unresolved"):
+            owner = result("ok")
+            part = owner["output"][0]["content"][0]
+            part["text"] = json.dumps(
+                dict(
+                    json.loads(part["text"]),
+                    goal=goal,
+                    remaining="" if goal == "achieved" else "cost",
+                    evidence_ms=80,
+                )
+            )
+            replies = iter([result("ok"), owner])
+            saved = r.assess(
+                self.db, self.key, 102, lambda body, replies=replies: next(replies)
+            )
+            self.assertEqual(saved["goal_result"], goal)
+            self.assertEqual(saved["owner"]["state"], "complete")
+            self.assertEqual(s.get(self.db, self.key, 103)["wav"], self.data["wav"])
+        with patch.object(r, "completion", side_effect=ValueError):
+            replies = iter([result("ok"), owner])
+            with self.assertRaises(ValueError):
+                r.assess(
+                    self.db, self.key, 104, lambda body, replies=replies: next(replies)
+                )
+        last = s.get(self.db, self.key, 105)["reviews"][-1]
+        self.assertEqual(last["owner"]["state"], "complete")
+        self.assertNotIn("goal_result", last)
+
     def test_old_ok_is_no_proof(self):
         raw = result("ok")
         raw["output"][0]["content"][0]["text"] = '{"verdict":"ok","findings":[]}'
