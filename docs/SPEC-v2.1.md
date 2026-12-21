@@ -12,7 +12,17 @@ The service enforces eligibility, service periods, routing, inventory, safety, u
 
 ## Primary voice provider
 
-OpenAI is the primary voice provider. Keep the provider boundary and the independent synthetic caller. Use GPT-Live 1.1 as the first candidate, GPT-Live 1.2 as its challenger and Realtime 2.1 and 2.1 mini as separate controls. Product qualification must use the actual candidate, never the caller model or a simulated provider. The [voice comparison protocol](v2/OPENAI-VOICE.md) defines offline proof, screening and selection. No model is approved for deployment. Personal API grants do not reduce commercial cost or authorize spending.
+OpenAI is the primary voice provider. Keep the provider boundary and the independent synthetic caller. Compare Realtime 2.1 and GPT-Live 1.2 first through the same product boundary. Keep legacy research profiles separate. Product qualification must use the actual candidate, never the caller model or a simulated provider. The [voice comparison protocol](v2/OPENAI-VOICE.md) defines offline proof, screening and selection. No model is approved for deployment. Personal API grants do not reduce commercial cost or authorize spending.
+
+## Product qualification amendment · 21 December 2026
+
+This amendment takes precedence over earlier voice screening order. Freeze paid comparisons. The 34 Studio dialogues and their two judge views per dialogue are exploratory. They measure neither delivered outcomes nor release readiness. The Python bridge may generate hypotheses and external roles. It must never supply the secretary in a product acceptance run.
+
+Use the product entry point, assignment, real Asterisk and AudioSocket, Rust voice and worker, scoped PostgreSQL and actual result API. Replace only external services and humans with isolated peers. For outgoing work prove the original task and result are linked. Verify the initiating MCP client separately, including failed delivery. Evaluate audible media, peer experience, task completion, owner-visible report and system integrity separately. Missing evidence stays unknown. No judge can override an isolation, authorization, duplicate-spend or incorrect material fact failure.
+
+Allow a targeted clarification or alternative within the approved purpose. Do not invent permission, disclose private reasoning or commit the owner. Respect a complete answer. Preserve corrections, deadlines, unresolved conditions and the actual question in reports. Anchor relative statements to call time without guessing a local zone. A presented callback number is unverified private data. Only an authenticated owner may reveal it explicitly. No automatic callback or caller-based identity.
+
+Use bounded per-call playback with burst tolerance, paced output and interruption aligned with played media. A blank transcription is not a hangup. Distinguish silence from active speech while preserving absolute limits. Drain on planned shutdown. After an uncertain crash never release based solely on a local timeout. Require scoped evidence of remote closure, preserve the financial hold and reject stale releases. See the [product gate](v2/PRODUCT-VOICE.md).
 
 ## Promise and positioning
 

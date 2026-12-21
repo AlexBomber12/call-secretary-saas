@@ -6,6 +6,10 @@ Use the [repeatable engineering runs](#repeatable-engineering-runs) for unattend
 
 See the [isolated Spark voice project](../../offline/spark/README.md) for standalone multilingual synthesis and a separately gated GPU round trip. It does not change the default VM or call providers.
 
+## Evidence boundary
+
+[Product gate](PRODUCT-VOICE.md) takes precedence. The Studio direct bridge, screen and paper A/B schedule are research tools. Never pool their scores with product calls. Offline provider doubles test contracts only.
+
 ## Date controls
 
 Run `python3 checks/test_date_controls.py` and `python3 checks/date_controls.py` from the repository root. No Spark, speaker, network, GPU or provider is involved. The first instrument is a controlled-language reference reader and a comparator, not a general natural-language evaluator. Fixed synthetic reports are test fixtures. Each reader call sees just one report and its language. Expected decisions are held separately. A short report may state only the current value. An explicit exclusion differs from the day being unknown. Invalid readings block the affected check. A missed injected defect or false alarm fails the calibration. The CLI emits only exception codes and exits nonzero on any failure or missing evidence.
