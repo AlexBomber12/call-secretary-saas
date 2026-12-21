@@ -2,7 +2,22 @@
 
 import copy
 import unittest
-from server_prep import validate, resolved
+import re
+from server_prep import ROOT, validate, resolved
+
+
+class BuildInputs(unittest.TestCase):
+    def test_only_embedded_notices_are_allowed(self):
+        source = (ROOT / "src/bin/voice.rs").read_text()
+        names = set(re.findall(r'include_bytes!\("\.\./fallback/([^"]+)"\)', source))
+        self.assertTrue(names)
+        rules = (ROOT / "deploy/server/Dockerfile.dockerignore").read_text().splitlines()
+        self.assertEqual(
+            {rule for rule in rules if rule.startswith("!src/fallback")},
+            {"!src/fallback/" + name for name in names},
+        )
+        for name in names:
+            self.assertTrue((ROOT / "src/fallback" / name).is_file())
 
 
 class Isolation(unittest.TestCase):

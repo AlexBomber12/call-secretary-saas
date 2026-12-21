@@ -5,6 +5,15 @@
 !openapi.json
 !src/**/*.rs
 !src/openings.txt
+!src/fallback/ask-en.sln
+!src/fallback/ask-it.sln
+!src/fallback/ask-ru.sln
+!src/fallback/bye-en.sln
+!src/fallback/bye-it.sln
+!src/fallback/bye-ru.sln
+!src/fallback/en.sln
+!src/fallback/it.sln
+!src/fallback/ru.sln
 !migrations/*.sql
 !offline/checkpoint.sql
 !deploy/server/lock.sql
