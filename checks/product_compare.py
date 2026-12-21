@@ -145,7 +145,35 @@ def offline():
             require(trial.returncode == 0 and revision() == rev and built == hashes())
             count = audit(model, trial.stdout)
         except (ValueError, TypeError, KeyError):
-            print(json.dumps({"suite": suite, "result": "FAIL"}), flush=True)
+            # Emit bounded diagnostics only. Never copy transcript or provider data.
+            done = 0
+            case = None
+            for line in trial.stdout.splitlines():
+                if not line.startswith("VQ "):
+                    continue
+                try:
+                    row = json.loads(line[3:])
+                except ValueError:
+                    continue
+                if (
+                    isinstance(row, dict)
+                    and row.get("lang") in ("it", "ru")
+                    and row.get("case") in controlled.CASES
+                ):
+                    case = [row["lang"], row["case"]]
+                    done += int(row.get("phase") == "checked")
+            print(
+                json.dumps(
+                    {
+                        "suite": suite,
+                        "result": "FAIL",
+                        "last_case": case,
+                        "checked": done,
+                        "exit": trial.returncode,
+                    }
+                ),
+                flush=True,
+            )
             raise SystemExit(1) from None
         print(
             json.dumps(

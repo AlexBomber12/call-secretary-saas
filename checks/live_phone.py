@@ -6,6 +6,7 @@ import json
 import struct
 import time
 import uuid
+from collections import deque
 
 from acoustic import decode
 from caller import ulaw
@@ -50,6 +51,26 @@ def expand(frame):
     if len(frame) != 160:
         raise ValueError("expected 20 ms PCMU")
     return b"".join(struct.pack("<h", sample) * 3 for sample in decode(frame))
+
+
+class Playout:
+    """Bounded loopback jitter buffer. Feed one PCMU frame per media tick."""
+
+    def __init__(self):
+        self.queue = deque()
+        self.delay = 2
+
+    def tick(self, batch):
+        if len(self.queue) + len(batch) > 16:
+            raise ValueError("RTP backlog")
+        self.queue.extend(batch)
+        if not self.queue:
+            self.delay = 2
+            return SILENCE
+        if self.delay:
+            self.delay -= 1
+            return SILENCE
+        return self.queue.popleft()
 
 
 class Stream:
@@ -118,6 +139,7 @@ async def bridge(ws, start_event, sock, addr, observe):
         raise ValueError("loopback only")
     sock.setblocking(False)
     stream = Stream()
+    playout = Playout()
 
     async def receive():
         raw = await ws.recv()
@@ -159,7 +181,8 @@ async def bridge(ws, start_event, sock, addr, observe):
                     if len(packet) != 172 or packet[0] != 128 or packet[1] & 127:
                         raise ValueError("unexpected RTP format")
                     received.append(packet[12:])
-                pcm = b"".join(map(expand, received or [SILENCE]))
+                played = playout.tick(received)
+                pcm = expand(played)
                 await ws.send(
                     json.dumps(
                         {
@@ -168,7 +191,7 @@ async def bridge(ws, start_event, sock, addr, observe):
                         }
                     )
                 )
-                if observe(seq * 20, frame, received):
+                if observe(seq * 20, frame, [played]):
                     break
                 delay = start + (seq + 1) * 0.02 - time.monotonic()
                 if delay < -0.25:

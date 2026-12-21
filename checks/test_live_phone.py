@@ -15,6 +15,28 @@ class Contract(unittest.TestCase):
     def start(self):
         self.stream.accept({"type": "session.started", "session": self.identity})
 
+    def test_late_packet_does_not_insert_phantom_silence(self):
+        from live_phone import SILENCE, Playout
+
+        playout = Playout()
+        frames = [bytes([n]) * 160 for n in range(1, 7)]
+        observed = [
+            playout.tick(batch)
+            for batch in (
+                frames[:1],
+                frames[1:2],
+                frames[2:3],
+                [],
+                frames[3:5],
+                frames[5:],
+                [],
+                [],
+            )
+        ]
+        self.assertEqual(observed, [SILENCE, SILENCE, *frames])
+        with self.assertRaises(ValueError):
+            playout.tick(frames * 4)
+
     def test_receipt_replay(self):
         import uuid
 
