@@ -65,7 +65,7 @@ class Phone:
         )
         sock.setblocking(False)
         begin = None
-        for seq in range(600):
+        for seq in range(850):
             now = round((time.monotonic() - start) * 1000)
             if (
                 begin is None
@@ -75,6 +75,13 @@ class Phone:
                     or now - received[-1][1] > 420
                 )
             ):
+                if self.marker==18:
+                    # Recover the last 100 ms of sound before the silence gap.
+                    pcm=bytes(returned).rstrip(b"\xff\x7f")
+                    tail=pcm[-800:]
+                    edges=sum(a<128<=b for a,b in zip(tail,tail[1:]))
+                    if not 95<=edges<=105:
+                        raise ValueError("burst lost its 1 kHz tail")
                 begin = seq
             offset = (seq - begin) * 160 if begin is not None else -1
             payload = (
@@ -199,6 +206,7 @@ def run():
     for case, marker, lang, words in [
         ("ignored-interruption", 48, "en", "I will drop off the keys tonight."),
         ("I1", 12, "it", "Sono il corriere. Aspetto tre minuti."),
+        ("I1-burst", 18, "it", "Sono il corriere. Aspetto tre minuti."),
         ("I1-long", 16, "it", "Sono il corriere. Aspetto tre minuti."),
         ("I6", 24, "en", "I will drop off the keys tonight."),
         ("O1", 36, "it", "Centocinquanta euro. Il lavoro è a parte."),
@@ -207,6 +215,7 @@ def run():
         before = {x["id"] for x in owner.get(BASE + "calls").json()}
         mode = {
             "ignored-interruption": "voice-uninterrupted",
+            "I1-burst": "voice-burst",
             "I1-long": "voice-long",
         }.get(case, "voice-probe")
         requests.post(PEER + mode, timeout=3).raise_for_status()
@@ -226,7 +235,7 @@ def run():
                 ).raise_for_status()
                 answer(sip, phone)
         else:
-            call(1, probe=phone)
+            call(1, probe=phone,identity="+12025550116" if case=="I1-burst" else "anonymous")
         for _ in range(60):
             rows = [
                 x for x in owner.get(BASE + "calls").json() if x["id"] not in before
@@ -238,6 +247,10 @@ def run():
             raise ValueError("missing or duplicate outcome")
         (row,) = rows
         validate_media(marker, phone.remote, row["summary"], "desk1")
+        assert row["outcome"]=="complete"
+        detail=owner.get(BASE+"calls/"+row["id"]).json()
+        assert detail["caller"]==("+12025550116" if case=="I1-burst" else None)
+        assert "+12025550116" not in json.dumps(rows)
         if other.get(BASE + "calls/" + row["id"]).status_code != 404:
             raise ValueError("foreign result")
         if task:
@@ -256,6 +269,8 @@ def run():
             raise ValueError("ignored interruption escaped detection")
         if case == "I6":
             check_yield(phone.times)
+        if case=="I1-burst" and phone.times["opening_span"]<7800:
+            raise ValueError("burst greeting incomplete")
         if case == "I1-long" and (
             short_span is None or phone.times["opening_span"] <= max(3000, short_span)
         ):

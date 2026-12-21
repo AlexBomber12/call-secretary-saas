@@ -49,8 +49,12 @@ export API_PID=$!
 LAB_VAULT_KEY=$voice_root DATABASE_URL=postgres://cs_voice@postgres/family_test voice >/tmp/voice 2>&1 &
 export VOICE_PID=$! VM_ONLY=ramfs
 PBX_KEY=$pbx_key PBX_MODE=synthetic sh /gateway/start.sh >/tmp/ast 2>&1 &
-sleep 3
-asterisk -rx 'pjsip show endpoints' 2>/dev/null | grep -q line3
+for n in $(seq 1 80); do
+  kill -0 "$VOICE_PID" "$API_PID" || { echo 'FAIL service startup'; exit 1; }
+  if asterisk -rx 'pjsip show endpoints' 2>/dev/null | grep -q line3; then break; fi
+  sleep .25
+done
+asterisk -rx 'pjsip show endpoints' 2>/dev/null | grep -q line3 || { echo 'FAIL gateway startup'; exit 1; }
 sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -timeout_error >/tmp/sip 2>&1 || { tail -8 /tmp/sip; exit 1; }
 echo PASS SIPp denied conflicting destination
 export FULL=no

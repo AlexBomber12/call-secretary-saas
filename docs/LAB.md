@@ -2,6 +2,24 @@
 
 No live inputs. Start at the repository root. Do not mount another checkout, a credential directory or existing data. The Python service is outside this tree. Every VM starts from a blank RAM filesystem without a network adapter. Its only addresses are loopback and an RFC 5737 dummy address on loopback. Asterisk, PostgreSQL, SIPp and both Rust binaries are real. Google-shaped OIDC with disposable RSA keys, Realtime, summaries and Bot API responses come from offline/peer.py. No external delivery exists in this build.
 
+## Product voice regression
+
+Use a clean checkout after the connected preparation below. With LAB_CACHE outside
+the tree and an offline Rust toolchain, run `python3 checks/product_gate.py`.
+Use ACCEL=kvm on Linux or whpx on a supported Windows test host.
+The runner rebuilds the sandbox binaries once, records revision and hashes,
+and checks quality, paired, quick and faults in separate NIC-less guests.
+Missing controls, dirty sources, changed binaries or a failed guest stop the run.
+For troubleshooting run `python3 offline/vm/run.py quality` (or the failed
+suite) against the same binaries. Do not mix diagnostics with evidence.
+
+The gate uses the default Rust secretary and product request builders. Scripted
+provider replies and acoustic matching prove plumbing, not conversational skill.
+The paired suite checks twelve controlled Russian and Italian interactions including
+the private report and isolated delivery sink. Quick covers a synthetic MCP client,
+the delegated task and its callback. This is not a real ChatGPT client test.
+See [acceptance and operator notes](v2/PRODUCT-VOICE.md).
+
 ## Connected preparation
 
 Use a development workstation with Git, Rust 1.94.0, Node 24 or 26, Python 3.12+, Linux x86-64 build tools, musl-tools, QEMU x86 system and a local Docker Engine with Compose. The lock files pin Cargo, npm and VM assets. Downloads require access to their public mirrors, separately from test execution. Missing pinned Alpine files require a verified matching mirror or a reviewed lock update. Keep LAB_CACHE private and outside the checkout.

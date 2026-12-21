@@ -272,9 +272,22 @@ assert all(
 assert count("bindings where revoked is null") == destinations
 assert count("lines where state='active'") == 3
 print("PASS untrusted instructions inert, no markup or change of destination")
+inject("upstream-error")
+before_error=count("calls where outcome='partial'")
+delay=call(1)
+assert delay and delay<3, "missing local message at caller"
+check(lambda: count("calls where outcome='partial'")==before_error+1)
+print("PASS phone heard local fallback after provider error",delay)
 inject("timeout")
 sock, meta = connect(1)
-wait_closed(sock)
+sock.settimeout(8)
+local=bytearray()
+while frame:=sock.recv(323, socket.MSG_WAITALL):
+    assert len(frame)==323 and frame[:3]==bytes([16,1,64])
+    local.extend(frame[3:])
+sock.close()
+assert 16000<len(local)<=64000 and any(local)
+print("PASS neutral fallback frames after upstream timeout")
 check(lambda: count("calls where id='%s' and outcome='partial'" % meta["id"]) == 1)
 inject("barge")
 sock, meta = connect(1)
@@ -292,8 +305,24 @@ while time.monotonic() < until:
         if raw:
             break
 assert 323 <= len(raw) <= 3 * 323
+check(lambda: count("utterances where id='%s' and body='truncate-received'" % meta["id"]) == 1)
 sock.close()
 check(lambda: count("slots where state='active'") == 0)
+inject("voice-monologue")
+sock, meta = connect(1)
+sock.settimeout(30)
+assert sock.recv(323, socket.MSG_WAITALL) == bytes([16,1,64])+bytes(320)
+sock.sendall(bytes(3))
+sock.close()
+check(lambda: count("utterances where id='%s' and body='monologue-finished'" % meta["id"]) == 1)
+check(lambda: count("slots where state='active'") == 0)
+inject("asr-pending")
+sock, meta = connect(1)
+check(lambda: count("utterances where id='%s' and body='previous-turn'"%meta["id"]) == 1)
+sock.sendall(bytes(3))
+sock.close()
+check(lambda: count("calls where id='%s' and outcome='partial'"%meta["id"]) == 1)
+print("PASS hangup with outstanding transcription remains partial")
 inject("flood")
 sock, meta = connect(1)
 wait_closed(sock)
@@ -533,11 +562,24 @@ print("PASS pending missing, lockout, expiry, replacement, replay")
 fresh = post(replacement, "line/challenges").json()["code"]
 enter(fresh)
 assert post(replacement, "line/confirm", forwarded=True).ok
+# Existing handler must survive a graceful termination.
+draining, accepted = connect(2)
+check(lambda: count("slots where id='%s' and media_started"%accepted["id"])==1)
+os.kill(voice,signal.SIGTERM)
+time.sleep(.4)
+denied(route(2))
+draining.sendall(bytes(3))
+draining.close()
+check(lambda: count("slots where id='%s' and state='closed'"%accepted["id"])==1)
+check(lambda: not Path("/proc/"+str(voice)).exists() or ") Z " in Path("/proc/"+str(voice)+"/stat").read_text())
+voice=start("voice").pid
+time.sleep(1)
+print("PASS graceful voice drain")
 # Actual disconnect of the voice worker mid-stream. No claim of successful playback.
 with cf.ThreadPoolExecutor(1) as pool:
     task = pool.submit(call, 2)
     check(lambda: count("slots where state='active'") == 1)
-    time.sleep(0.5)
+    check(lambda: count("slots where state='active' and session_tag is not null")==1)
     os.kill(voice, signal.SIGKILL)
     assert task.result() is None
 dead = sql("select id from slots where state='active'")
@@ -547,13 +589,23 @@ voice = start("voice").pid
 check(lambda: count("slots where id='%s' and state='blocked'" % dead) == 1)
 assert count("calls where id='%s' and outcome='interrupted'" % dead) == 1
 # Exact process death and no external peers in this VM, allow the test line to resume. Hold remains.
-assert (
-    sql(
-        "update slots set state='closed' where id='%s' and state='blocked' and hold>0"
-        % dead
-    )
-    == "UPDATE 1"
-)
+endpoint="admin/blocked-sessions"
+before=sql("select hold from slots where id='%s'" % dead)
+assert int(before)>0
+assert replacement.get(BASE+endpoint).status_code==403
+items=op.get(BASE+endpoint).json()
+row=next(i for i in items if i["id"]==dead)
+assert set(row)=={"id","started","proof","session_tag"}
+assert len(row["session_tag"])==64
+request=dict(id=dead,proof=row["proof"],closure="confirmed")
+assert post(replacement,endpoint,**request).status_code==403
+assert post(op,endpoint,**{**request,"proof":"stale"}).status_code==409
+assert post(op,endpoint,**{**request,"closure":"unknown"}).status_code==422
+assert post(op,endpoint,**request).ok
+assert post(op,endpoint,**request).status_code==409
+assert count("slots where id='%s' and state='closed' and hold=%s"%(dead,before))==1
+assert count("slots where state='blocked'")==1
+assert count("audit where action='remote_closure_confirmed' and target='%s'"%dead)==1
 print("PASS voice killed mid-stream, no playback observed, interrupted result")
 frozen, fm = connect(2)
 time.sleep(0.4)
