@@ -25,6 +25,12 @@ Only offline boots guests. Each model gets a separate NIC-less VM with PostgreSQ
 
 Use one voice (marin), 24 kHz PCM at the adapter and the same product instructions. [Live](https://developers.openai.com/api/reference/resources/live/primary-websocket) uses session.start, client delegation only, timed transcript fragments and a bounded wait for session.closed with duration. A gap over 700 ms is a provisional transcript boundary. Realtime uses session.update, server VAD, gpt-transcribe, response.create and per-response usage. Each synthetic Realtime reply has a distinct ID. Reconcile PostgreSQL token totals per call against the greeting and replies heard by the separate phone. Ordinary model defaults are unchanged and must be rechecked against current provider support before enabling any external connection. No hosted tools. Model selection requires the synthetic sandbox probe and always targets the local peer. Verify actual session IDs, snapshot naming, event timing, interruptions and final usage before any live qualification.
 
+### Optional Windows key staging
+
+Outside the VM, use PowerShell 7 from the checkout. Run `pwsh -NoProfile -File checks/test_lab_key.ps1` for a disposable synthetic round trip. Run `pwsh -NoProfile -File checks/lab_key.ps1 save` interactively once and enter the dedicated project key only at the masked prompt. Use `check` instead of `save` to verify local readability. These commands do not call the API or authorize spending. The offline runner never reads this file.
+
+The encrypted file is %LOCALAPPDATA%\\CallSecretaryLab\\openai.dpapi. Windows DPAPI protects it at rest under the current account. Other processes under this identity can decrypt it. Keep it outside source control, guest images and shared storage. Existing files are never replaced. Revoke a compromised credential in the provider console.
+
 ### Separate provider experiment, pending authorization
 
 Screen and full only emit facilitator manifests. Screen rotates four arms over eight cards (I1, I2, I5, I7, I10, O1, O2, O3), Italian and Russian, clean audio, noise and gaps. That is 48 trials per model. Full lists 576 per model across all 16 cards, six languages, three channels and two repetitions. Run only shortlisted candidates through full qualification. Freeze translated cards, audio transformations, caller and evaluator versions, timing and prompt hashes first. Reuse each stimulus seed across arms. Keep model, seed, price and answer key out of the participant and blinded evaluator inputs.
