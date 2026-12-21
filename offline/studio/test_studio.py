@@ -20,6 +20,24 @@ class Evidence(unittest.TestCase):
         self.path = self.root / "archive.db"
         self.t = s.Trace(REV, "courier", "it", ["fixture", "fixture"])
 
+    def test_demo_phone_clock(self):
+        for side in (0, 1):
+            stem = self.root / f"ru-{side}"
+            stem.with_suffix(".txt").write_text("line")
+            with wave.open(str(stem.with_suffix(".wav")), "wb") as w:
+                w.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                w.writeframes(s.array("h", [0, 300, -300, 0] * 800).tobytes())
+        trace = s.demo(self.root, REV, "ru")
+        first = s.array("h", trace.pcm[:36])
+        self.assertEqual(list(first[::2]), [0] * 9)
+        self.assertEqual(
+            list(first[1::2]), [0, 100, 200, 300, 100, -100, -300, -200, -100]
+        )
+        self.assertEqual(
+            [(x["start_ms"], x["end_ms"]) for x in trace.captions],
+            [(0, 400), (800, 1200)],
+        )
+
     def test_roundtrip(self):
         self.t.frame(s.FRAME, b"ab" * 960)
         self.t.frame(b"cd" * 960, s.FRAME)

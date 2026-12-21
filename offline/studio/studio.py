@@ -321,7 +321,15 @@ def demo(root, revision, language):
             check(f.getparams()[:3] == (1, 2, 8000))
             src = array("h", f.readframes(128000))
             check(len(src) == f.getnframes() and len(src) > 1600)
-        data = array("h", (x for x in src for _ in range(3))).tobytes()
+        # Interpolate phone samples at 24 kHz. Hold the final sample to preserve duration.
+        data = array(
+            "h",
+            (
+                v
+                for a, b in zip(src, src[1:] + src[-1:], strict=True)
+                for v in (a, round((2 * a + b) / 3), round((a + 2 * b) / 3))
+            ),
+        ).tobytes()
         begin = len(t.pcm) // 96
         for n in range(0, len(data), 1920):
             frame = data[n : n + 1920].ljust(1920, b"\0")
