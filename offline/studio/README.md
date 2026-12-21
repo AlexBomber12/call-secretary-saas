@@ -122,6 +122,21 @@ bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-pilot "$REV" approved-on
 
 The installer pins the existing wheel from /opt/cs-screen-v3, refuses replacement of /opt/cs-studio-pilot-v1 and passes the existing encrypted credential only to a transient systemd unit. No permanent credential access for sg-audit. The SQLite reservation at /var/lib/cs-studio/studio-pilot-v1.sqlite precedes credential loading by Python. The operator must prevent concurrent project use. Service termination, ambiguous acknowledgements, unexpected usage or invalid responses leave the reservation in place. Do not remove the ledger or stage directory, restart the service or replay the pair. Reconcile against provider usage first. A completed recording can be found with cs-studio list and show even when assessment was interrupted. Only synthetic evidence goes into the archive. Keep the receipt and content-free ledger separate from the expiring recording.
 
+## Two-workshop comparison (paid, one use)
+
+The already completed short pilot is a prerequisite. Leave its files untouched. The comparison uses the same Italian driver request, voice and model settings twice. Only the workshop instructions change. Each conversation may run for up to 180 seconds. Both sides use Live 1.2. The two Astra reviews receive the same recording independently and must return structured evidence. An inspection slot, a conditional estimate and a guaranteed return are different outcomes. A negative answer can solve the driver's problem.
+
+**This command spends credits.** Run it once as the checkout owner only after confirming the full project total including pending charges, other use stopped, current standard prices checked and the prior pilot reconciled. Set REV to the reviewed SHA. The last argument for this mode is USD with exactly two decimal places. Round up to cents. Never enter a placeholder, an interval subtotal or the remaining credit balance. Defer on uncertainty.
+
+```bash
+read -r -p 'Confirmed total project usage in USD (dollars and cents) ' USED_USD &&
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-workshops "$REV" approved-workshops "$USED_USD"
+```
+
+The previous 99 USD admission placeholder is superseded only by the operator's newly confirmed project total. The historical ledger is opened read-only. Keep at least 33.198358 USD for the original campaign plus the entire 1 USD pilot reserve. Reserve 2 USD up front inside the 100 USD project ceiling. Reject a prior total above 98 USD. Each pair allows two Live receipts of up to 200 seconds and two standard reviews of up to 15,000 input and 2,000 output tokens each. The conservative estimate at these limits is 0.973334 USD per pair including the input multiplier. Receipt checks cannot stop a charge already incurred. They are local safeguards and do not enforce a project-wide provider limit.
+
+The one-use directory is /opt/cs-studio-workshops-v1. State is in /var/lib/cs-studio/studio-workshops-v1.sqlite. A missing receipt, invalid response, one-way audio or cutoff prevents a second experiment. Holds and existing recordings survive. Do not retry or remove the ledger. Use cs-studio list and cs-studio show ID. Inspect the stored reviews, not a regenerated request digest from an older controller. Stop on any uncertainty and reconcile the provider's project usage before authorizing more work.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
@@ -145,6 +160,7 @@ python3 -B offline/studio/test_exam.py
 python3 -B offline/studio/test_review.py
 python3 -B offline/studio/test_transport.py
 python3 -B offline/studio/test_pilot.py
+python3 -B offline/studio/test_workshops.py
 bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh

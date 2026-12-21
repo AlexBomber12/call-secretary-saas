@@ -66,13 +66,13 @@ def status(path):
     }
 
 
-def estimate(data):
+def estimate(data, *, max_seconds=90):
     # Round up each second. Double all Astra input for the audio multiplier.
     seconds = data["seconds"]
     check(set(seconds) == {"0", "1"})
     total = 0
     for value in seconds.values():
-        check(type(value) in (float, int) and 0 < value <= 90)
+        check(type(value) in (float, int) and 0 < value <= max_seconds)
         total += math.ceil(math.ceil(value) * 50000 / 60)
     for view in ("peer", "owner"):
         item = data["reviews"][0][view]
