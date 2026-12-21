@@ -1,4 +1,4 @@
-"""One owner-confirmed comparison. No resumption, no admission from worker updates."""
+"""One-shot owner-confirmed series. No resumption, no admission from worker updates."""
 
 import asyncio
 import contextlib
@@ -22,6 +22,14 @@ from studio import check
 
 FILE = "studio-workshops-v1.sqlite"
 CASES = ("brakes", "brakes_full")
+FIELD_FILE = "studio-field-v1.sqlite"
+FIELD = (
+    ("brakes_full", "it"),
+    ("washer", "ru"),
+    ("tailor", "it"),
+    ("split_order", "ru"),
+    ("garage_callback", "it"),
+)
 MODELS = ["gpt-live-1.2"] * 2
 
 
@@ -61,21 +69,80 @@ def reserve(root, revision, reconciled=None):
             previous_prior = pilot.FLOOR
         reconciled = previous_prior + hold
     prior = max(pilot.FLOOR + hold, reconciled)
-    check(prior + len(CASES) * pilot.HOLD <= pilot.CAP)
     check(studio.ROLES[CASES[0]][1] == studio.ROLES[CASES[1]][1])
-    with pilot.ledger(root / FILE) as db:
+    admit(root, FILE, revision, prior, CASES)
+
+
+def reserve_field(root, revision):
+    old = root / FILE
+    archive = root / "synthetic.sqlite"
+    for path in (old, archive):
+        check(path.is_file() and not path.is_symlink())
+    with contextlib.closing(sqlite3.connect(old.as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        first, second = db.execute("select * from series order by rowid")
+    check((first["scenario"], second["scenario"]) == CASES)
+    check(first["state"] == "cutoff" and second["state"] == "reserved")
+    check(second["recording"] is None and second["estimate"] is None)
+    check(
+        first["revision"] == second["revision"]
+        and re.fullmatch("[a-f0-9]{40}", first["revision"])
+    )
+    check(first["reserved"] == second["reserved"] == pilot.HOLD)
+    prior = first["prior"]
+    check(
+        type(prior) is int
+        and prior == second["prior"]
+        and prior >= pilot.FLOOR + pilot.HOLD
+    )
+    cases = tuple(case for case, _ in FIELD)
+    with contextlib.closing(
+        sqlite3.connect(archive.as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        for key, meta in db.execute("select id,metadata from runs"):
+            data = json.loads(meta)
+            if data["source"] == "live_pair":
+                check(data["case"] not in cases)
+                if data["case"] == "brakes":
+                    check(key == first["recording"])
+    data = studio.get(archive, first["recording"], int(time.time()))
+    check(
+        data["case"] == "brakes"
+        and data["language"] == "it"
+        and data["source"] == "live_pair"
+    )
+    check(data["termination"] == "time_limit" and data["revision"] == first["revision"])
+    check(data["scenario"][1] == studio.ROLES["brakes_full"][1])
+    check(
+        data["models"] == MODELS
+        and len(data["reviews"]) == 1
+        and estimate(data) == first["estimate"]
+    )
+    # Carry both old holds, even the unused one. Never reopen the old batch.
+    admit(root, FIELD_FILE, revision, prior + 2 * pilot.HOLD, cases)
+
+
+class BudgetDenied(ValueError):
+    """The full batch does not fit under the cumulative cap."""
+
+
+def admit(root, file, revision, prior, cases):
+    check(re.fullmatch("[a-f0-9]{40}", revision))
+    if prior + len(cases) * pilot.HOLD > pilot.CAP:
+        raise BudgetDenied
+    with pilot.ledger(root / file) as db:
         db.execute("""create table if not exists series(
             scenario text primary key, revision text not null, prior integer not null,
             reserved integer not null, state text not null, recording text unique, estimate integer)""")
         check(not db.execute("select 1 from series").fetchone())
         db.executemany(
             "insert into series values(?,?,?,?,'reserved',null,null)",
-            [(case, revision, prior, pilot.HOLD) for case in CASES],
+            [(case, revision, prior, pilot.HOLD) for case in cases],
         )
 
 
-def status(root):
-    with pilot.ledger(root / FILE) as db:
+def status(root, file=FILE):
+    with pilot.ledger(root / file) as db:
         db.row_factory = sqlite3.Row
         return [dict(row) for row in db.execute("select * from series order by rowid")]
 
@@ -84,8 +151,8 @@ def estimate(data):
     return pilot.estimate(data, max_seconds=200)
 
 
-def change(root, case, old, new, recording=None, cost=None):
-    with pilot.ledger(root / FILE) as db:
+def change(root, case, old, new, recording=None, cost=None, *, file=FILE):
+    with pilot.ledger(root / file) as db:
         check(
             db.execute(
                 """update series set state=?,recording=coalesce(recording,?),estimate=?
@@ -98,18 +165,29 @@ def change(root, case, old, new, recording=None, cost=None):
 
 async def launch(root, revision, reconciled=None):
     reserve(root, revision, reconciled)
+    return await run_series(root, revision, FILE, [(case, "it") for case in CASES])
+
+
+async def launch_field(root, revision):
+    reserve_field(root, revision)
+    return await run_series(root, revision, FIELD_FILE, FIELD)
+
+
+async def run_series(root, revision, file, jobs):
     archive = root / "synthetic.sqlite"
     credential = pilot.credential()
-    for case in CASES:
-        change(root, case, "reserved", "started")
+    for case, language in jobs:
+        change(root, case, "reserved", "started", file=file)
+        if __name__ == "__main__":
+            print(f"Starting {case} ({language})", flush=True)
 
         def link(recording, case=case):
-            change(root, case, "started", "captured", recording)
+            change(root, case, "started", "captured", recording, file=file)
             signal = review.metrics(studio.get(archive, recording, int(time.time())))
             check(signal["caller_active_ms"] and signal["secretary_active_ms"])
 
         recording = await transport.run(
-            archive, revision, case, "it", MODELS, credential, on_capture=link
+            archive, revision, case, language, MODELS, credential, on_capture=link
         )
         data = studio.get(archive, recording, int(time.time()))
         check(
@@ -118,38 +196,46 @@ async def launch(root, revision, reconciled=None):
             and data["revision"] == revision
         )
         check(
-            data["language"] == "it"
+            data["language"] == language
             and data["models"] == MODELS
             and len(data["reviews"]) == 1
         )
         cost = estimate(data)
         stop = data["termination"] not in ("farewell", "silence")
         change(
-            root, case, "captured", "cutoff" if stop else "received", recording, cost
+            root,
+            case,
+            "captured",
+            "cutoff" if stop else "received",
+            recording,
+            cost,
+            file=file,
         )
         if stop:
             break
-    return status(root)
+    return status(root, file)
 
 
 if __name__ == "__main__":
     try:
-        check(
-            os.getuid() != 0
-            and len(sys.argv) in (2, 3)
-            and sys.argv[1] == "approved-workshops"
-        )
+        check(os.getuid() != 0 and len(sys.argv) in (2, 3))
         revision = (base / "revision").read_text().strip()
-        print(
-            json.dumps(
-                asyncio.run(
-                    launch(
-                        Path("/var/lib/cs-studio"),
-                        revision,
-                        dollars(sys.argv[2]) if len(sys.argv) == 3 else None,
-                    )
-                )
+        root = Path("/var/lib/cs-studio")
+        if sys.argv[1:] == ["approved-field"]:
+            task = launch_field(root, revision)
+        else:
+            check(sys.argv[1] == "approved-workshops")
+            task = launch(
+                root, revision, dollars(sys.argv[2]) if len(sys.argv) == 3 else None
             )
+        rows = asyncio.run(task)
+        print(json.dumps(rows), flush=True)
+        if any(row["state"] == "cutoff" for row in rows):
+            pending = sum(row["state"] == "reserved" for row in rows)
+            sys.exit(f"Recording cut off. Unstarted scenarios: {pending}. No retry.")
+    except BudgetDenied:
+        sys.exit(
+            "Insufficient room under the cumulative $100 cap. No API requests sent. Do not retry."
         )
     except Exception:  # noqa: BLE001
         sys.exit(

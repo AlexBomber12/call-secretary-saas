@@ -48,6 +48,7 @@ jobs:
           python3 -B offline/studio/test_transport.py
           python3 -B offline/studio/test_pilot.py
           python3 -B offline/studio/test_workshops.py
+          python3 -B offline/studio/test_field.py
           bash -n offline/studio/pilot.sh
           python3 -B offline/studio/test_studio.py
           bash -n offline/studio/install.sh

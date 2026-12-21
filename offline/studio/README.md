@@ -150,6 +150,24 @@ Automatic admission recognizes the previous 99 USD placeholder only for the revi
 
 The one-use directory is /opt/cs-studio-workshops-v1. State is in /var/lib/cs-studio/studio-workshops-v1.sqlite. A missing receipt, invalid response, one-way audio or cutoff prevents a second experiment. Holds and existing recordings survive. Do not retry or remove the ledger. Use cs-studio list and cs-studio show ID. Inspect the stored reviews, not a regenerated request digest from an older controller. Stop on any uncertainty and reconcile the provider's project usage before authorizing more work.
 
+## Second workshop and four everyday situations (paid, one use)
+
+Only after the first workshop reached the time limit with both receipts and both reviews, and the second remained unstarted. Use a reviewed full commit ID in REV. Keep the SSH session open.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-field "$REV" approved-field
+```
+
+The previous ledger stays closed to writes. The owner command verifies the first recording and driver task, rejects duplicate Live cases and carries both old holds forward. The prior before the workshop pair must be at most 93 USD. Reserve another 5 USD up front inside the cumulative 100 USD ceiling in /var/lib/cs-studio/studio-field-v1.sqlite. This uses local history only. There is no provider balance query. The same receipt limits apply. A cutoff or uncertainty stops the batch without automatic retries. Keep the ledger and /opt/cs-studio-field-v1 intact. Inspect cs-studio list and cs-studio show ID before any further decision.
+
+Each conversation has its own two Live sessions, a 180 second limit and two Astra assessments. Inspect the recordings against these questions.
+
+- brakes_full (Italian). Can the car actually be repaired before the trip? Distinguish drop-off from repair and check alternatives. The driver task matches the first recording. Updated prompts and silence handling prevent a controlled A/B comparison.
+- washer (Russian). Can a tenant avoid paying for a visit if the technician cannot access the machine?
+- tailor (Italian). Is there time for a fitting and a sleeve alteration before the wedding? What affects price and timing?
+- split_order (Russian). Does a shipped appliance mean the installer has all required parts? What would alternatives cost?
+- garage_callback (Italian, inbound). Does the message preserve the corrected price, tax uncertainty, deadline and response channel without granting approval?
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
@@ -175,6 +193,7 @@ python3 -B offline/studio/test_review.py
 python3 -B offline/studio/test_transport.py
 python3 -B offline/studio/test_pilot.py
 python3 -B offline/studio/test_workshops.py
+python3 -B offline/studio/test_field.py
 bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh
