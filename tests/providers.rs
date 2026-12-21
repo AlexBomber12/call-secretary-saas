@@ -21,6 +21,18 @@ fn ambiguous_is_terminal() {
     assert!(telegram(4, "*<x>*").get("parse_mode").is_none());
 }
 #[test]
+fn product_models_and_report() {
+    assert!(voice_model("gpt-realtime-2.1").is_ok());
+    assert!(voice_model("gpt-realtime-2.1-mini").is_ok());
+    assert!(voice_model("gpt-realtime").is_err());
+    assert!(voice_model("gpt-realtime-2.1&x=1").is_err());
+    assert_eq!(report_text(&json!({"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"ok"}]}]})).unwrap(),"ok");
+    assert!(
+        report_text(&json!({"status":"incomplete","output":[{"content":[{"text":"cut"}]}]}))
+            .is_err()
+    );
+}
+#[test]
 fn untrusted_prompt() {
     let p = session(
         &json!({"language":"it","name":"Beta","voice":"marin","greeting":"hello","tool":"dial","outbound":"dial"}),
@@ -35,4 +47,13 @@ fn untrusted_prompt() {
     assert_eq!(p["session"]["tools"], json!([]));
     assert_eq!(p["session"]["audio"]["input"]["format"]["rate"], 24000);
     assert!(!p.to_string().contains("dial"));
+    for approved in [None, Some("Ask about the repair")] {
+        let prompt = session(&json!({"language":"it","voice":"marin"}), approved);
+        assert!(
+            prompt["session"]["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("within the delegated purpose")
+        );
+    }
 }

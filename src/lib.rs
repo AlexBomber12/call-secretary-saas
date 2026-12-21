@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 pub mod costs;
 pub mod language;
+pub mod playback;
 pub mod profiles;
 pub mod providers;
 pub mod vault;

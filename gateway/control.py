@@ -16,14 +16,19 @@ def send(v):
             raise ValueError()
 
 
-def language_prefix(number, presentation):
+def presented_number(number, presentation):
     # Asterisk presentation bits 0..3 mean allowed. Unknown or restricted
     # identities must not influence the greeting, even if digits are present.
     import re
     if presentation not in ("0", "1", "2", "3"):
         return None
     match = re.fullmatch(r"(?:[+]|00)([1-9][0-9]{3})[0-9]{3,11}", number)
-    return match[1] if match else None
+    return "+"+number.lstrip("+").removeprefix("00") if match else None
+
+
+def language_prefix(number, presentation):
+    caller=presented_number(number,presentation)
+    return caller[1:5] if caller else None
 
 
 def var(key):
@@ -89,6 +94,7 @@ elif __name__ == "__main__":
         if not all(re.match(r"^<?sip:" + re.escape(did) + "@", x) for x in pair):
             sys.exit(1)
         send(dict(id=cid, time=int(time.time() * 1000), ingress=route, did=did,
+                  caller=presented_number(env.get("agi_callerid",""),env.get("agi_callingpres")),
                   language_prefix=language_prefix(env.get("agi_callerid", ""),
                                                   env.get("agi_callingpres"))))
         path.unlink(missing_ok=True)

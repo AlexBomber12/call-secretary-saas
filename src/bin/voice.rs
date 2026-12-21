@@ -9,7 +9,7 @@ use secretary::{providers::*, *};
 use serde_json::{Value as V, json};
 use sqlx::{PgPool, Row};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::SystemTime,
 };
@@ -35,6 +35,7 @@ fn sec(n: u64) -> Duration {
 }
 #[tokio::main]
 async fn main() -> Result<()> {
+    secretary::providers::validate_models()?;
     let p = pool().await?;
     vault::start(&p, true).await?;
     let map: Pending = Default::default();
@@ -42,8 +43,24 @@ async fn main() -> Result<()> {
     let media = TcpListener::bind("0.0.0.0:9092").await?;
     let cap = Arc::new(tokio::sync::Semaphore::new(32));
     let mut tick = interval(sec(1));
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = async {
+        #[cfg(unix)]
+        tokio::select! { _=terminate.recv()=>{}, _=tokio::signal::ctrl_c()=>{} }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::pin!(shutdown);
     loop {
         let (socket, control) = tokio::select! {
+        _=&mut shutdown=>{
+            drop(ctl);
+            drop(media);
+            // Each handler owns one permit until its terminal transaction returns.
+            let _all=timeout(sec(310),cap.acquire_many(32)).await??;
+            return Ok(());
+        }
         s=ctl.accept()=>(s?.0,true),
         s=media.accept()=>(s?.0,false),
         _=tick.tick()=>{
@@ -198,7 +215,14 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
                 .await?;
             return Ok(());
         }
-        c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(v["caller"].as_str()).fetch_one(&mut *t).await?;
+        let caller = v["caller"].as_str().filter(|n| {
+            c.approved.is_none()
+                && (8..=16).contains(&n.len())
+                && n.starts_with('+')
+                && !n.starts_with("+0")
+                && n[1..].bytes().all(|b| b.is_ascii_digit())
+        });
+        c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(caller).fetch_one(&mut *t).await?;
     }
     ensure!(
         SystemTime::now()
@@ -311,6 +335,38 @@ async fn utterance(p: &PgPool, c: &Call, seq: &mut i32, text: &str) -> Result<()
     Ok(())
 }
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
+    let (r, mut w) = s.into_split();
+    let result = conversation(r, &mut w, p, c).await;
+    if result.is_err() {
+        // This runs inside the existing lease and call deadlines. A dead socket
+        // or a killed process cannot guarantee playback.
+        let pcm: &[u8] = match c.settings["language"].as_str() {
+            Some("ru") => include_bytes!("../fallback/ru.sln"),
+            Some("it") => include_bytes!("../fallback/it.sln"),
+            _ => include_bytes!("../fallback/en.sln"),
+        };
+        let _ = timeout(sec(4), play_notice(&mut w, pcm)).await;
+    }
+    result
+}
+async fn play_notice(w: &mut tokio::net::tcp::OwnedWriteHalf, pcm: &[u8]) -> Result<()> {
+    let mut pace = interval(Duration::from_millis(20));
+    pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    for frame in pcm.chunks(320) {
+        pace.tick().await;
+        let mut packet = [0u8; 323];
+        packet[..3].copy_from_slice(&[16, 1, 64]);
+        packet[3..3 + frame.len()].copy_from_slice(frame);
+        w.write_all(&packet).await?;
+    }
+    Ok(())
+}
+async fn conversation(
+    mut r: tokio::net::tcp::OwnedReadHalf,
+    w: &mut tokio::net::tcp::OwnedWriteHalf,
+    p: &PgPool,
+    c: &Call,
+) -> Result<bool> {
     let probe = voice_profile::Profile::probe()?;
     let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
     let mut responses = voice_profile::Responses::default();
@@ -327,21 +383,23 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         ws.send(Message::text(r#"{"type":"response.create"}"#))
             .await?;
     }
-    let (mut r, mut w) = s.into_split();
+
     let mut read = Box::pin(next_frame(&mut r));
-    let mut audio = VecDeque::new();
+    let mut audio = playback::Playback::default();
     let mut clock = interval(Duration::from_millis(20));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut seq = 0;
-    let mut speaking = false;
+    let mut speaking: Option<String> = None;
+    let mut pending = std::collections::HashSet::<String>::new();
     let mut idle = Instant::now();
     let mut ready = false;
     loop {
         tokio::select! {
-        _=sleep_until(idle+sec(20))=>bail!("idle"),
-        _=clock.tick(),if !closing && audio.len()>=320=>{
-        let mut packet=vec![16,1,64];packet.extend(audio.drain(..320));
+        _=sleep_until(idle+sec(if speaking.is_some() {90} else {20})),if !closing=>bail!("idle"),
+        _=clock.tick(),if !closing && audio.ready()=>{
+        let Some(packet)=audio.packet() else {continue};
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
+        if speaking.is_none() { idle=Instant::now(); }
         }
         _=sleep_until(final_by),if closing=>bail!("missing final usage"),
         next=&mut read,if !closing=>{
@@ -349,11 +407,11 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         let (k,b)=match next{Ok(x)=>x,Err(e)=>return Err(e)};
         read=Box::pin(next_frame(&mut r));
         if k==0{
-            if !profile.live(){if probe.is_some(){responses.finish()?;} return Ok(seq>0 && !speaking)}
+            if !profile.live(){if probe.is_some(){responses.finish()?;} return Ok(seq>0 && speaking.is_none() && pending.is_empty())}
             ensure!(ready);
             timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
             closing=true;
-            audio.clear();
+            audio=playback::Playback::default();
             final_by=Instant::now()+sec(3);
             continue;
         }
@@ -369,10 +427,32 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         match v["type"].as_str().unwrap_or_default(){
         "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
         "session.updated" if !profile.live()=>{
+           if !ready {
+              let remote=v["session"]["id"].as_str().ok_or(anyhow::anyhow!("missing provider session"))?;
+              ensure!(!remote.is_empty() && remote.len()<=256);
+              ensure!(sqlx::query("update slots set session_tag=encode(sha256(convert_to($1,'UTF8')),'hex') where id=$2 and fence=$3 and state='active' and lease>clock_timestamp() and session_tag is null")
+                .bind(remote).bind(c.id).bind(c.f).execute(p).await?.rows_affected()==1);
+           }
            if probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
            ready=true;
         },
-        "input_audio_buffer.speech_started"=>{speaking=true;audio.clear();idle=Instant::now()},
+        "input_audio_buffer.speech_started" if !closing=>{
+           let item=v["item_id"].as_str().unwrap_or_default();
+           ensure!(item.len()<=256);
+           speaking=Some(item.to_owned());
+           pending.insert(item.to_owned());
+           ensure!(pending.len()<=64);
+           idle=Instant::now();
+           for cut in audio.interrupt(){
+             timeout(sec(1),ws.send(Message::text(cut.to_string()))).await??;
+           }
+           ensure!(audio.within_limit());
+        },
+        "input_audio_buffer.speech_stopped"=>{
+          let item=v["item_id"].as_str().unwrap_or_default();
+          if speaking.as_deref()==Some(item){idle=Instant::now();speaking=None;}
+        },
+        "response.output_audio.done"=>audio.end(&v),
         "response.created" if probe.is_some() && !profile.live()=>responses.created(&v["response"])?,
         "response.done"=>{
         ensure!(!profile.live());
@@ -387,14 +467,17 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         if closing {continue;}
 
         let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
-        ensure!(audio.len()+pcm.len()/3<=48000);
-        audio.extend(resample(&pcm,false));
+        audio.push(&v,&pcm,profile.live())?;
         }
         "conversation.item.input_audio_transcription.completed"=>{
         ensure!(!profile.live());
         if probe.is_some(){responses.transcript()?;}
-        idle=Instant::now();speaking=false;
-        utterance(p,c,&mut seq,v["transcript"].as_str().unwrap_or_default()).await?;
+        let item=v["item_id"].as_str().unwrap_or_default();
+        pending.remove(item);
+        if speaking.as_deref()==Some(item){speaking=None;}
+        if speaking.is_none(){idle=Instant::now();}
+        let text=v["transcript"].as_str().ok_or(anyhow::anyhow!("bad transcript"))?;
+        if !text.trim().is_empty(){utterance(p,c,&mut seq,text).await?;}
         }
         "session.input_transcript.delta" if profile.live() && ready=>{
           idle=Instant::now();
