@@ -9,7 +9,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from http.client import HTTPSConnection
 
 import review
-from studio import check
+from studio import MAX_FRAMES, check
 
 
 @asynccontextmanager
@@ -57,7 +57,7 @@ def exchange(key, body):
 
 
 async def run(
-    db, revision, case, language, models, key, frames=1000, *, on_capture=None
+    db, revision, case, language, models, key, frames=MAX_FRAMES, *, on_capture=None
 ):
     """The owner must reserve for both sockets and both reviews before entry.
     Never retry after an error. Read the archive and reconcile the reservation.

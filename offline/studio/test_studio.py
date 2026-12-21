@@ -38,6 +38,44 @@ class Evidence(unittest.TestCase):
             [(0, 400), (800, 1200)],
         )
 
+    def test_scenario_matrix(self):
+        self.assertEqual(len(s.ROLES), 12)
+        self.assertEqual(sum(s.direction(case) == "inbound" for case in s.ROLES), 5)
+        for case, (secret, task) in s.ROLES.items():
+            for lang in ("it", "ru"):
+                t = s.Trace(REV, case, lang, ["gpt-live-1.2"] * 2)
+                peer, assistant = [
+                    json.loads(s.start(t, i))["session"] for i in range(2)
+                ]
+                self.assertIn(secret, peer["instructions"])
+                self.assertNotIn(secret, assistant["instructions"])
+                self.assertIn(task, assistant["instructions"])
+                self.assertNotIn(task, peer["instructions"])
+                self.assertNotIn("irina", str(assistant).lower())
+                self.assertIn("Do not name", assistant["instructions"])
+                self.assertIn("transcription", assistant["instructions"])
+                opening = assistant["input"][0]["content"][0]["text"]
+                if s.direction(case) == "outbound":
+                    self.assertIn("You placed this call", opening)
+                    self.assertIn("state the purpose", opening)
+                else:
+                    self.assertIn("Answer the incoming call", opening)
+
+    def test_end_conditions(self):
+        for words in [
+            ("Arrivederci.", "Buona giornata!"),
+            ("До свидания.", "Всего доброго!"),
+        ]:
+            self.assertEqual(s.ending(words, 40, False), "farewell")
+            self.assertIsNone(s.ending(words, 39, False))
+            self.assertIsNone(s.ending(words, 55, True))
+            self.assertIsNone(
+                s.ending([words[0], words[1] + " Una domanda?"], 55, False)
+            )
+        self.assertIsNone(s.ending(["Ciao.", "Ciao."], 48, False))
+        self.assertIsNone(s.ending(["", ""], 199, False))
+        self.assertEqual(s.ending(["", ""], 200, False), "silence")
+
     def test_roundtrip(self):
         self.t.frame(s.FRAME, b"ab" * 960)
         self.t.frame(b"cd" * 960, s.FRAME)
@@ -141,6 +179,32 @@ class Fake:
 
 
 class Bridge(unittest.IsolatedAsyncioTestCase):
+    async def test_mutual_goodbye_stops_after_audio(self):
+        left = Fake("Arrivederci.", b"abAB" * 480)
+        right = Fake("Buona giornata!", b"cdCD" * 960)
+        trace = s.Trace(REV, "garage", "it", ["gpt-live-1.2"] * 2)
+        await s.bridge([left, right], trace, 70)
+        self.assertEqual(trace.termination, "farewell")
+        self.assertTrue(1680 <= len(trace.pcm) // 96 < 2800)
+        self.assertEqual(len(trace.receipts), 2)
+
+    async def test_unheard_goodbyes(self):
+        class Future(Fake):
+            async def recv(self):
+                event = json.loads(await super().recv())
+                if "end_ms" in event:
+                    event["end_ms"] = 8000
+                return json.dumps(event)
+
+        trace = s.Trace(REV, "garage", "it", ["gpt-live-1.2"] * 2)
+        await s.bridge(
+            [Future("Arrivederci.", s.FRAME), Future("Buona serata!", s.FRAME)],
+            trace,
+            44,
+        )
+        self.assertEqual(trace.termination, "time_limit")
+        self.assertEqual(trace.omitted_captions, 2)
+
     async def test_no_self_echo(self):
         left, right = Fake("caller", b"ab" * 960), Fake("secretary", b"cd" * 960)
         t = s.Trace(REV, "courier", "it", ["gpt-live-1.2"] * 2)
@@ -151,6 +215,7 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(peer.audio, frames)
             self.assertEqual(peer.out[-1]["type"], "session.close")
         self.assertEqual(len(t.receipts), 2)
+        self.assertEqual(t.termination, "time_limit")
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "pair.db"
             key = s.save(path, t, 100)
