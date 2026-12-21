@@ -1,0 +1,155 @@
+import asyncio
+import base64
+import io
+import json
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+import studio as s
+
+REV = "a" * 40
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = self.root / "archive.db"
+        self.t = s.Trace(REV, "courier", "it", ["fixture", "fixture"])
+
+    def test_roundtrip(self):
+        self.t.frame(s.FRAME, b"ab" * 960)
+        self.t.frame(b"cd" * 960, s.FRAME)
+        self.t.caption(0, "ciao", 0, 40)
+        self.t.caption(1, "salve", 40, 80)
+        key = s.save(self.path, self.t, 100)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        x = s.get(self.path, key, 101)
+        self.assertEqual(x["captions"][1]["text"], "salve")
+        self.assertEqual(x["revision"], REV)
+        with wave.open(io.BytesIO(x["wav"])) as w:
+            self.assertEqual(w.getparams()[:3], (2, 2, 24000))
+            self.assertEqual(w.readframes(1), b"\x00\x00ab")
+            w.setpos(960)
+            self.assertEqual(w.readframes(1), b"cd\x00\x00")
+        self.assertFalse(any("salve" in str(r) for r in s.listing(self.path, 101)))
+        self.assertEqual(s.listing(self.path, 100 + s.TTL), [])
+        self.assertNotIn(b"salve", self.path.read_bytes())
+
+    def test_refusal_and_bounds(self):
+        with self.assertRaises(ValueError):
+            s.Trace(REV, "I7", "it", ["fixture", "fixture"])
+        with self.assertRaises(ValueError):
+            self.t.frame(b"x", s.FRAME)
+        self.t.frame(s.FRAME, s.FRAME)
+        self.t.caption(0, "abc", 0, 40)
+        self.t.refuse()
+        with self.assertRaises(ValueError):
+            s.save(self.path, self.t, 100)
+        self.assertFalse(self.t.captions)
+        self.assertFalse(self.t.pcm)
+        self.assertFalse(self.path.exists())
+
+    def test_limits_and_integrity(self):
+        from unittest.mock import patch
+
+        self.t.frame(s.FRAME, s.FRAME)
+        self.t.caption(0, "late", 40, 50)
+        with self.assertRaises(ValueError):
+            self.t.encode()
+        self.t.captions.clear()
+        with patch.object(s, "CAP", 20), self.assertRaises(ValueError):
+            s.save(self.path, self.t, 100)
+        self.assertEqual(s.listing(self.path, 100), [])
+        key = s.save(self.path, self.t, 100)
+        with s.archive(self.path, 100) as db:
+            db.execute("update runs set audio=x'00'")
+        with self.assertRaises(ValueError):
+            s.get(self.path, key, 100)
+
+    def test_input_scope(self):
+        for role in ("production", "../path", "real", "refusal"):
+            with self.assertRaises(ValueError):
+                s.Trace(REV, role, "ru", ["fixture", "fixture"])
+        with self.assertRaises(ValueError):
+            self.t.caption(0, "x" * 5000, 0, 1)
+
+
+class Fake:
+    def __init__(self, id_, audio):
+        self.id = id_
+        self.audio = audio
+        self.events = asyncio.Queue()
+        self.out = []
+
+    async def send(self, data):
+        event = json.loads(data)
+        self.out.append(event)
+        session = {
+            "id": self.id,
+            "model": "gpt-live-1.2",
+            "delegation": {"type": "client"},
+        }
+        if event["type"] == "session.start":
+            for value in [
+                {"type": "session.started", "session": session},
+                {
+                    "type": "session.output_audio.delta",
+                    "delta": base64.b64encode(self.audio).decode(),
+                },
+                {
+                    "type": "session.output_transcript.delta",
+                    "delta": self.id,
+                    "start_ms": 0,
+                    "end_ms": 40,
+                },
+            ]:
+                self.events.put_nowait(value)
+        if event["type"] == "session.close":
+            self.events.put_nowait(
+                {
+                    "type": "session.closed",
+                    "session": session,
+                    "reason": "close_requested",
+                    "usage": {"seconds": 1},
+                }
+            )
+
+    async def recv(self):
+        return json.dumps(await self.events.get())
+
+
+class Bridge(unittest.IsolatedAsyncioTestCase):
+    async def test_no_self_echo(self):
+        left, right = Fake("caller", b"ab" * 960), Fake("secretary", b"cd" * 960)
+        t = s.Trace(REV, "courier", "it", ["gpt-live-1.2"] * 2)
+        await s.bridge([left, right], t, 5)
+        for peer, other in [(left, right), (right, left)]:
+            frames = [base64.b64decode(e["audio"]) for e in peer.out if "audio" in e]
+            self.assertIn(other.audio, frames)
+            self.assertNotIn(peer.audio, frames)
+            self.assertEqual(peer.out[-1]["type"], "session.close")
+        self.assertEqual(len(t.receipts), 2)
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "pair.db"
+            key = s.save(path, t, 100)
+            result = s.get(path, key, 101)
+            self.assertEqual(result["source"], "live_pair")
+            self.assertEqual(len(result["captions"]), 2)
+            t.receipts.pop(0)
+            with self.assertRaises(ValueError):
+                s.save(path, t, 102)
+        self.assertNotIn("three minutes", str(right.out))
+        self.assertEqual({x["text"] for x in t.captions}, {"caller", "secretary"})
+
+    async def test_same_id_rejected(self):
+        t = s.Trace(REV, "courier", "it", ["gpt-live-1.2"] * 2)
+        with self.assertRaises(ValueError):
+            await s.bridge([Fake("same", s.FRAME), Fake("same", s.FRAME)], t, 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

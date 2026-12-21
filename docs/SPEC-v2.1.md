@@ -88,7 +88,7 @@ The web and remote MCP adapters must invoke the same Rust task commands and Post
 | Data | Rule |
 |---|---|
 | Connection | Hold scoped revocable credentials, origin reference and expiry. No client memory access or mailbox import |
-| Voice | Process transiently. No persistent audio by default. Verify supplier retention and deletion behavior before enabling a route |
+| Voice | Process transiently. No persistent audio by default. Only the isolated synthetic [Studio exception](v2/VOICE-QUALITY.md) permits diagnostic audio retention. Verify supplier retention and deletion behavior before enabling a route |
 | Task context | Accept only the minimum destination, goal and typed, permitted disclosures. No personal fields by default. Never preload a profile. Separate encrypted values from the prompt, audit and event bodies. Delete temporary values at terminal state, revocation or authorization expiry, whichever comes first. Redact copies in results and transcripts |
 | Private history | Keep one canonical outcome with source, completeness and short summary. Optional transcript under an explicit finite workspace retention policy. Reject missing expiry. Verify purge, export and deletion through backups and indexes. Disconnecting a client does not erase the owner's inbox |
 | Audit and cost | Use opaque references, units and operation receipts without conversation content. Set separate approved retention periods before commercial use |
