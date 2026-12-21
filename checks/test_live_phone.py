@@ -1,0 +1,99 @@
+"""Synthetic Live phone protocol, no provider connection."""
+
+import base64
+import struct
+import unittest
+
+from live_phone import CALLER, Stream, expand, setup
+
+
+class Contract(unittest.TestCase):
+    def setUp(self):
+        self.stream = Stream()
+        self.identity = {"model": CALLER, "id": "test"}
+
+    def start(self):
+        self.stream.accept({"type": "session.started", "session": self.identity})
+
+    def test_receipt_replay(self):
+        import uuid
+
+        from live_phone import accept_receipt
+
+        ids = set()
+        receipt = {"model": CALLER, "id": str(uuid.uuid4())}
+        accept_receipt(ids, CALLER, receipt)
+        with self.assertRaises(ValueError):
+            accept_receipt(ids, CALLER, receipt)
+        with self.assertRaises(ValueError):
+            accept_receipt(ids, CALLER, dict(receipt, model="wrong"))
+
+    def test_instruction_boundary(self):
+        config = setup("Russian", "inbound", "Call from a shoe shop")["session"]
+        self.assertEqual(config["model"], "gpt-live-1.2")
+        self.assertIs(config["store"], False)
+        self.assertNotIn("tools", config)
+        self.assertIn("Call from a shoe shop", config["instructions"])
+        self.assertIn("Wait", config["instructions"])
+
+    def test_pcm(self):
+        pcm = expand(bytes([255, 0, 128, 255]) * 40)
+        self.assertEqual(len(pcm), 960)
+        self.assertEqual(
+            struct.unpack("<9h", pcm[:18]), (0,) * 3 + (-32124,) * 3 + (32124,) * 3
+        )
+        self.start()
+        for part in (pcm[:2], pcm[2:]):
+            self.stream.accept(
+                {
+                    "type": "session.output_audio.delta",
+                    "delta": base64.b64encode(part).decode(),
+                }
+            )
+        self.assertEqual(self.stream.frame(), bytes([255, 0, 128, 255]) * 40)
+        self.assertEqual(self.stream.frame(), bytes([255]) * 160)
+
+    def test_untrusted_events(self):
+        for event in (
+            {"type": "session.started", "session": {"model": "wrong", "id": "x"}},
+            {"type": "session.output_audio.delta", "delta": "AAA="},
+            {"type": "session.delegation.request"},
+            {"type": "error"},
+        ):
+            with self.assertRaises(ValueError):
+                Stream().accept(event)
+        self.start()
+        for data in (b"x", bytes(240002)):
+            with self.assertRaises(ValueError):
+                self.stream.accept(
+                    {
+                        "type": "session.output_audio.delta",
+                        "delta": base64.b64encode(data).decode(),
+                    }
+                )
+
+    def test_close(self):
+        self.start()
+        event = {
+            "type": "session.closed",
+            "reason": "close_requested",
+            "usage": {"seconds": 4},
+            "session": self.identity,
+        }
+        with self.assertRaises(ValueError):
+            self.stream.accept(event)
+        self.stream.close()
+        for bad in (
+            {"usage": {"seconds": True}},
+            {"session": {"model": CALLER, "id": "another"}},
+        ):
+            with self.assertRaises(ValueError):
+                self.stream.accept({**event, **bad})
+        self.stream.accept(event)
+        self.assertEqual(self.stream.seconds, 4)
+        with self.assertRaises(ValueError):
+            self.stream.accept(event)
+
+
+if __name__ == "__main__":
+    unittest.main()
