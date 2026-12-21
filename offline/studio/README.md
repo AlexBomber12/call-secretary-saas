@@ -252,6 +252,17 @@ bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-rest "$REV" approved-res
 
 Check progress with `sudo journalctl -u cs-studio-rest.service -n 12 --no-pager`. The two options share one ledger and service lock. Only after an explicit pre-request budget denial for the larger batch may the owner choose the smaller one. Do not retry started work.
 
+### Resume only the unused reservations after the choir recordings
+
+Only for the profile ledger with seven ea91c32 attempts (including the silent seventh) followed by eleven 8e8468e recordings. The remaining rows must be unused except for a possible first unconfirmed start. If present, keep that row and its full reservation untouched. Verify the archive and budget before using credentials. No new holds, retries, or changes to Live instructions. The optional airport replicate must already be in the ledger. From the checked-out lab use the reviewed REV once.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-unused "$REV" approved-unused
+sudo journalctl -u cs-studio-unused.service -n 12 --no-pager
+```
+
+A missing capture does not establish that the call was never started. If the service reports an unconfirmed start, the final comparison will still have a missing observation even after every unused row completes. Do not retry it.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.

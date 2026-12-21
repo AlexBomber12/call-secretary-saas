@@ -206,6 +206,92 @@ def capacity(root, archive, now, names):
     )
 
 
+REST = "8e8468e69f953291cd2ef33d96c1cd5685329f8f"
+
+
+def verify_capture(archive, row, job, i, now):
+    data = studio.get(archive, row["recording"], now)
+    check(
+        data["revision"] == row["revision"]
+        and data["source"] == "live_pair"
+        and data["models"] == w.MODELS
+        and (data["case"], data["language"]) == job
+    )
+    if i != 6:
+        check(
+            row["state"] == "received"
+            and data["termination"] == "farewell"
+            and len(data["reviews"]) == 1
+            and data["reviews"][0]["model"] == review.MODEL
+            and w.estimate(data) == row["estimate"]
+        )
+    else:
+        check(
+            row["state"] == "captured"
+            and row["estimate"] is None
+            and "reviews" not in data
+        )
+        check(
+            data["termination"] == "silence"
+            and data["duration_ms"] == 8000
+            and not data["captions"]
+            and data["seconds"] == {"0": 7, "1": 7}
+        )
+        metrics = review.metrics(data)
+        check(not metrics["caller_active_ms"] and not metrics["secretary_active_ms"])
+
+
+async def unused(root, revision):
+    """No new holds. Never retry a started job, even without an archive entry."""
+    archive = root / "synthetic.sqlite"
+    ledger = root / FILE
+    for path in (ledger, archive):
+        check(path.is_file() and not path.is_symlink())
+    check(re.fullmatch("[0-9a-f]{40}", revision) and revision not in (ORIGINAL, REST))
+    now = int(time.time())
+    with pilot.ledger(ledger) as db:
+        db.row_factory = sqlite3.Row
+        rows = list(db.execute("select * from series order by rowid"))
+        jobs = JOBS + ((SPARE,) if len(rows) == 37 else ())
+        check([r["scenario"] for r in rows] == [case for case, _ in jobs])
+        prior = rows[0]["prior"]
+        check(type(prior) is int and pilot.FLOOR + 24 * pilot.HOLD <= prior)
+        if prior + len(rows) * pilot.HOLD > pilot.CAP:
+            raise w.BudgetDenied
+        offset = 18
+        for i, (row, job) in enumerate(zip(rows, jobs, strict=True)):
+            check(
+                row["revision"] == (ORIGINAL if i < 7 else REST)
+                and row["prior"] == prior
+                and row["reserved"] == pilot.HOLD
+            )
+            if i < 18:
+                verify_capture(archive, row, job, i, now)
+                continue
+            check(row["recording"] is None and row["estimate"] is None)
+            if i == 18 and row["state"] == "started":
+                offset += 1
+                continue
+            check(row["state"] == "reserved")
+        capacity(root, archive, now, [case for case, _ in jobs[18:]])
+        pending = jobs[offset:]
+        check(
+            db.execute(
+                "update series set revision=? where state='reserved'", (revision,)
+            ).rowcount
+            == len(pending)
+        )
+    if __name__ == "__main__":
+        print(
+            f"Untouched jobs: {len(pending)}. Skipped ambiguous starts: {offset - 18}. No new holds.",
+            flush=True,
+        )
+    with catalogue():
+        return await w.run_series(
+            root, revision, FILE, pending, progress=__name__ == "__main__"
+        )
+
+
 async def finish(root, revision, *, extra):
     """Claim only the untouched suffix after a proven silent seventh capture."""
     archive = root / "synthetic.sqlite"
@@ -241,38 +327,7 @@ async def finish(root, revision, *, extra):
                     and row["estimate"] is None
                 )
                 continue
-            data = studio.get(archive, row["recording"], now)
-            check(
-                data["revision"] == ORIGINAL
-                and data["source"] == "live_pair"
-                and data["models"] == w.MODELS
-                and (data["case"], data["language"]) == job
-            )
-            if i < 6:
-                check(
-                    row["state"] == "received"
-                    and data["termination"] == "farewell"
-                    and len(data["reviews"]) == 1
-                    and data["reviews"][0]["model"] == review.MODEL
-                    and w.estimate(data) == row["estimate"]
-                )
-            else:
-                check(
-                    row["state"] == "captured"
-                    and row["estimate"] is None
-                    and "reviews" not in data
-                )
-                check(
-                    data["termination"] == "silence"
-                    and data["duration_ms"] == 8000
-                    and not data["captions"]
-                    and data["seconds"] == {"0": 7, "1": 7}
-                )
-                metrics = review.metrics(data)
-                check(
-                    not metrics["caller_active_ms"]
-                    and not metrics["secretary_active_ms"]
-                )
+            verify_capture(archive, row, job, i, now)
         capacity(root, archive, now, [name for name, _ in (*JOBS[7:], SPARE)])
         check(
             db.execute(
@@ -305,7 +360,9 @@ if __name__ == "__main__":
         root = Path("/var/lib/cs-studio")
         revision = (base / "revision").read_text().strip()
         mode = sys.argv[1]
-        if mode == "approved-profiles":
+        if mode == "approved-unused":
+            task = unused(root, revision)
+        elif mode == "approved-profiles":
             task = launch(root, revision)
         else:
             check(mode in ("approved-rest", "approved-rest-plus-one"))
@@ -313,6 +370,10 @@ if __name__ == "__main__":
         rows = asyncio.run(task)
         received = sum(row["state"] == "received" for row in rows)
         expected = 35 if mode == "approved-rest" else 36
+        if mode == "approved-unused":
+            expected = len(rows) - 1
+            if any(row["state"] == "started" for row in rows):
+                print("One unconfirmed start remains held and excluded.", flush=True)
         print(f"Completed {received}/{expected}", flush=True)
         if received != expected:
             sys.exit("Incomplete batch. Keep holds. No retry.")

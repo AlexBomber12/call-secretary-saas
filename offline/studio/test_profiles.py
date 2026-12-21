@@ -244,6 +244,88 @@ class Profiles(unittest.TestCase):
                 studio.get(self.db, before[6]["recording"], 0)["scenario"],
             )
 
+    def test_unused_after_unknown_call(self):
+        self.unused(True)
+
+    def test_unused_after_clean_stop(self):
+        self.unused(False)
+
+    def unused(self, unknown):
+        p.reserve(self.root, p.ORIGINAL)
+        with p.catalogue():
+            for i, (case, lang) in enumerate(p.JOBS[:18]):
+                rev = p.ORIGINAL if i < 7 else p.REST
+                trace = studio.Trace(rev, case, lang, w.MODELS)
+                for _ in range(200 if i == 6 else 1):
+                    trace.frame(*([studio.FRAME if i == 6 else VOICE] * 2))
+                trace.termination = "silence" if i == 6 else "farewell"
+                trace.receipts = {0: 7, 1: 7}
+                now = int(time.time())
+                key = studio.save(self.db, trace, now)
+                w.change(self.root, case, "reserved", "captured", key, file=p.FILE)
+                if i != 6:
+                    review.assess(self.db, key, now, lambda _: result("ok"))
+                    w.change(
+                        self.root,
+                        case,
+                        "captured",
+                        "received",
+                        key,
+                        w.estimate(studio.get(self.db, key, now)),
+                        file=p.FILE,
+                    )
+        path = self.root / p.FILE
+        with pilot.ledger(path) as db:
+            db.execute("update series set revision=? where rowid>7", (p.REST,))
+            db.execute(
+                "insert into series select ?,revision,prior,reserved,state,null,null from series where rowid=36",
+                (p.SPARE[0],),
+            )
+        if unknown:
+            w.change(self.root, p.JOBS[18][0], "reserved", "started", file=p.FILE)
+        before = w.status(self.root, p.FILE)
+        original = path.read_bytes()
+        with patch.object(pilot, "credential") as key:
+            for sql in [
+                "update series set prior=64000000",
+                "update series set estimate=123 where rowid=13",
+                "update series set state='reserved', recording=null,estimate=null where rowid=18",
+                "update series set state='started' where rowid=35",
+                "update series set state='reserved' where rowid=7",
+            ]:
+                with pilot.ledger(path) as db:
+                    db.execute(sql)
+                with self.assertRaises(ValueError):
+                    asyncio.run(p.unused(self.root, REV))
+                path.write_bytes(original)
+            key.assert_not_called()
+        peers = []
+
+        @asynccontextmanager
+        async def socket(key):
+            peer = Fake("Goodbye." if len(peers) % 2 == 0 else "Hasta luego!", VOICE)
+            peers.append(peer)
+            yield peer
+
+        sleep = asyncio.sleep
+        with (
+            patch.object(w.transport, "socket", socket),
+            patch.object(asyncio, "sleep", lambda delay: sleep(0)),
+            patch.object(pilot, "credential", return_value="fake"),
+            patch.object(
+                w.transport, "exchange", side_effect=lambda *a: result("ok")
+            ) as judge,
+        ):
+            rows = asyncio.run(p.unused(self.root, REV))
+            with self.assertRaises(ValueError):
+                asyncio.run(p.unused(self.root, REV))
+        offset = 18 + int(unknown)
+        self.assertEqual(len(peers), 2 * (37 - offset))
+        self.assertEqual(judge.call_count, len(peers))
+        self.assertEqual(rows[:offset], before[:offset])
+        self.assertTrue(all(x["state"] == "received" for x in rows[offset:]))
+        self.assertEqual(len(rows), 37)
+
     def test_series(self):
         self.simulate(False)
 
