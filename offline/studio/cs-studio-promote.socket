@@ -1,0 +1,13 @@
+[Unit]
+Description=Local synthetic studio promote
+
+[Socket]
+ListenStream=/run/cs-studio-promote.sock
+Accept=yes
+SocketMode=0660
+SocketGroup=cs-studio-fetch
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

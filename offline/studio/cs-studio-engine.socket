@@ -1,0 +1,13 @@
+[Unit]
+Description=Local synthetic studio engine
+
+[Socket]
+ListenStream=/run/cs-studio-engine.sock
+Accept=yes
+SocketMode=0660
+SocketGroup=sg-audit
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

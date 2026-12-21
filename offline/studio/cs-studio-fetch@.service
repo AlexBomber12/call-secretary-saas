@@ -1,0 +1,28 @@
+[Unit]
+Description=Fetch fixed public studio release
+
+[Service]
+User=cs-studio-fetch
+ExecStart=/usr/bin/python3 -IB /opt/cs-studio/control.py fetch
+ReadWritePaths=/var/lib/cs-studio-code
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StandardInput=socket
+StandardOutput=socket
+UMask=0077
+RuntimeMaxSec=60
+MemoryMax=256M
+TasksMax=16
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+StandardError=null

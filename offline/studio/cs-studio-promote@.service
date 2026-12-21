@@ -1,0 +1,31 @@
+[Unit]
+Description=Synthetic studio engine
+
+[Service]
+User=cs-studio
+ReadWritePaths=/var/lib/cs-studio
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+LimitFSIZE=600M
+ExecStart=/usr/bin/python3 -IB /opt/cs-studio/control.py promote
+StandardInput=socket
+StandardOutput=socket
+UMask=0077
+RuntimeMaxSec=75
+MemoryMax=256M
+TasksMax=16
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+StandardError=null

@@ -1,0 +1,13 @@
+[Unit]
+Description=Local synthetic studio worker
+
+[Socket]
+ListenStream=/run/cs-studio-worker.sock
+Accept=yes
+SocketMode=0660
+SocketGroup=cs-studio
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

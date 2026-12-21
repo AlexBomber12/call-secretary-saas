@@ -1,0 +1,32 @@
+[Unit]
+Description=Synthetic studio engine
+
+[Service]
+DynamicUser=yes
+RootDirectory=/opt/cs-studio/jail
+BindReadOnlyPaths=/usr:/usr /var/lib/cs-studio-code:/code
+TemporaryFileSystem=/tmp:rw,noexec,nosuid,nodev,size=24M,mode=1777
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+LimitFSIZE=16M
+ExecStart=/usr/bin/python3 -IB /control.py worker
+StandardInput=socket
+StandardOutput=socket
+UMask=0077
+RuntimeMaxSec=60
+MemoryMax=256M
+TasksMax=16
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+LockPersonality=yes
+StandardError=null

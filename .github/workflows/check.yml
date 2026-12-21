@@ -41,6 +41,10 @@ jobs:
           bash -n checks/spark-screen.sh
           python3 checks/test_recipient.py
           python3 checks/test_audio_match.py
+          python3 -B offline/studio/test_control.py
+          python3 -B offline/studio/test_studio.py
+          bash -n offline/studio/install.sh
+          bash -n offline/studio/smoke.sh
           python3 offline/spark/test_isolation.py
           python3 offline/spark/test_dialogue.py
           python3 offline/spark/test_scenes.py
