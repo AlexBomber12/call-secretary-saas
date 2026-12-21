@@ -1,7 +1,8 @@
 import os, subprocess, sys, shutil
 from pathlib import Path
 
-assert sys.argv[1:] in [["paired"],["quality"],["sip"],["identity"], ["full"], ["faults"], ["quick"], ["browser"], ["limits"], ["mcp"]]
+if sys.argv[1:] not in [["gpt-live-1.1"],["gpt-live-1.2"],["gpt-realtime-2.1"],["gpt-realtime-2.1-mini"],["paired"],["quality"],["sip"],["identity"], ["full"], ["faults"], ["quick"], ["browser"], ["limits"], ["mcp"]]:
+    sys.exit("unknown offline suite")
 D = Path(os.environ["LAB_CACHE"]).resolve()
 for name in ["api", "voice"]:
     p = (

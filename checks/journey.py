@@ -45,7 +45,7 @@ def login(n, invite=""):
     return s
 
 
-if __name__ == "__main__":
+def enroll():
     import time
 
     for _ in range(50):
@@ -142,6 +142,14 @@ if __name__ == "__main__":
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         list(pool.map(setup, [1, 2, 3]))
     print("PASS two DTMF confirmations x3")
+    return owners, op
+
+
+if __name__ == "__main__":
+    from caller import call
+    import time, os
+
+    owners, op = enroll()
     print("return time", call(1, n=8))
     time.sleep(1)
     assert owners[1].get(BASE + "calls").json()[0]["summary"] == "marker-8 / desk1"

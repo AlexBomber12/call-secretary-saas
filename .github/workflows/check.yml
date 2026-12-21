@@ -35,6 +35,7 @@ jobs:
           python3 checks/test_controlled.py
           python3 checks/test_brief.py
           python3 checks/test_voice_regression.py
+          python3 checks/test_openai_voice.py
           python3 checks/test_recipient.py
           python3 checks/test_audio_match.py
           python3 offline/spark/test_isolation.py

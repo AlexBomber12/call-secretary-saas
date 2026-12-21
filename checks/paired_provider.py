@@ -3,12 +3,18 @@
 import asyncio
 import base64
 import struct
+import uuid
 
 from acoustic import classify, references
 from controlled import LINES, action
 
 
-async def session(ws, lang, speak):
+async def session(ws, lang, speak, model=None, receipts=None):
+    live = bool(model and model.startswith("gpt-live-"))
+    token = str(uuid.uuid4())
+    identity = {"id": token, "model": model}
+    index = 0
+    configured = False
     templates = references(lang, False)
     greeting = {
         "it": "Assistente IA, trascrivo.",
@@ -20,12 +26,56 @@ async def session(ws, lang, speak):
     opened = False
     async for msg in ws:
         event = msg.json()
+        if not configured and model:
+            if event["type"] != ("session.start" if live else "session.update"):
+                raise ValueError("wrong handshake")
+            s = event["session"]
+            if (
+                s["audio"]["output"]["voice"] != "marin"
+                or f"Opening language: {lang}." not in s["instructions"]
+            ):
+                raise ValueError("voice or language")
+            if live:
+                if (
+                    s["model"] != model
+                    or s["delegation"] != {"type": "client"}
+                    or "tools" in s
+                ):
+                    raise ValueError("invalid live profile")
+                await ws.send_json({"type": "session.started", "session": identity})
+                await speak(ws, greeting, lang=lang, live=True)
+                opened = True
+            elif (
+                s["tools"] != []
+                or s["audio"]["input"]["transcription"]["model"] != "gpt-transcribe"
+            ):
+                raise ValueError("invalid realtime profile")
+            configured = True
+        if live and event["type"] == "session.close":
+            if index:
+                receipts.append(model)
+            await ws.send_json(
+                {
+                    "type": "session.closed",
+                    "session": identity,
+                    "reason": "close_requested",
+                    "usage": {"seconds": 5, "active_seconds": 5, "paused_seconds": 0},
+                }
+            )
+            return
+        if live and event["type"] not in (
+            "session.start",
+            "session.input_audio.append",
+        ):
+            raise ValueError("invalid live event")
         if event["type"] == "session.update":
-            await ws.send_json({"type": "session.updated"})
+            await ws.send_json({"type": "session.updated", "session": identity})
         if event["type"] == "response.create" and not opened:
             opened = True
             await speak(ws, greeting, lang=lang)
-        if event["type"] != "input_audio_buffer.append":
+        if event["type"] != (
+            "session.input_audio.append" if live else "input_audio_buffer.append"
+        ):
             continue
         audio.extend(base64.b64decode(event["audio"]))
         while len(audio) >= 4800:
@@ -34,7 +84,7 @@ async def session(ws, lang, speak):
             loud = max(map(abs, samples)) > 650
             if not loud and not heard:
                 continue
-            if not heard:
+            if not heard and not live:
                 await ws.send_json({"type": "input_audio_buffer.speech_started"})
             heard.extend(samples)
             if len(heard) > 80000:
@@ -48,15 +98,40 @@ async def session(ws, lang, speak):
             if not key:
                 await ws.send_json({"type": "error"})
                 return
-            await ws.send_json(
-                {
-                    "type": "conversation.item.input_audio_transcription.completed",
-                    "transcript": LINES[lang][key],
-                }
-            )
+            line = LINES[lang][key]
+            if live:
+                for i, chunk in enumerate([line[:3], line[3:]]):
+                    start = index * 2000 + i * 300
+                    await ws.send_json(
+                        {
+                            "type": "session.input_transcript.delta",
+                            "delta": chunk,
+                            "start_ms": start,
+                            "end_ms": start + 300,
+                        }
+                    )
+            else:
+                await ws.send_json(
+                    {
+                        "type": "conversation.item.input_audio_transcription.completed",
+                        "transcript": line,
+                    }
+                )
+                if model and not index:
+                    await ws.send_json(
+                        {
+                            "type": "response.done",
+                            "response": {
+                                "id": token,
+                                "usage": {"input_tokens": 20, "output_tokens": 7},
+                            },
+                        }
+                    )
+                    receipts.append(model)
+            index += 1
             # Both base-price branches leave the same pause for a remote hang-up.
             if key == "base":
                 await asyncio.sleep(0.8)
                 if ws.closed:
                     return
-            await speak(ws, LINES[lang][action(key)], lang=lang)
+            await speak(ws, LINES[lang][action(key)], lang=lang, live=live)

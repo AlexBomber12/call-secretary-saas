@@ -106,19 +106,21 @@ def exercise(owner, other, lang, case):
     else:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sip:
             sip.bind((IP, 5098))
+            # The generic 700 fixture intentionally carries a Swiss French prefix.
+            destination = {"it": "+39000000000", "ru": "+70000000000"}[lang]
             draft = post(
                 owner,
                 "tasks",
                 title="Ask repair price including labour and taxes. Do not book.",
-                destination="700",
+                destination=destination,
                 idempotency_key=str(uuid.uuid4()),
             )
             draft.raise_for_status()
             task = draft.json()["id"]
             post(
-                owner, "tasks/" + task + "/confirm", version=1, destination="700"
+                owner, "tasks/" + task + "/confirm", version=1, destination=destination
             ).raise_for_status()
-            answer(sip, phone)
+            answer(sip, phone, destination)
     for _ in range(80):
         new = [r for r in owner.get(BASE + "calls").json() if r["id"] not in before]
         if len(new) == 1 and new[0]["summary"]:
@@ -127,6 +129,8 @@ def exercise(owner, other, lang, case):
     else:
         raise ValueError("missing or duplicate outcome")
     row = new[0]
+    if row["outcome"] != "complete":
+        raise ValueError("partial result")
     if other.get(BASE + "calls/" + row["id"]).status_code != 404:
         raise ValueError("foreign access")
     if task:
@@ -181,6 +185,10 @@ def run():
         or socket.if_nameindex() != [(1, "lo")]
     ):
         raise SystemExit("requires isolated paired VM")
+    if os.getenv("VOICE_BENCH_MODEL"):
+        from journey import enroll
+
+        enroll()
     owner, other = login(1), login(2)
     sink = "http://peer:8000/capture"
     baseline = len(requests.get(sink, timeout=3).json())
@@ -220,6 +228,14 @@ def run():
     time.sleep(2)
     if len(requests.get(sink, timeout=3).json()) != baseline + 12:
         raise ValueError("late or duplicate delivery")
+    if model := os.getenv("VOICE_BENCH_MODEL"):
+        receipts = requests.get("http://peer:8000/voice-receipts", timeout=3).json()
+        if receipts != [model] * 12:
+            raise ValueError("wrong profile or missing receipt")
+        print(
+            "VQ "
+            + json.dumps({"profile": model, "receipts": len(receipts), "paid": False})
+        )
     print(
         "VQ "
         + json.dumps(

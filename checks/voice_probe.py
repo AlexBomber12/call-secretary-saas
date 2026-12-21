@@ -110,11 +110,11 @@ class Phone:
             raise ValueError("missing audible reply", received, sent, self.remote)
 
 
-def answer(sip, phone):
-    """Single-use PCMU UAS. The VM routes extension 700 only to loopback."""
+def answer(sip, phone, destination="700"):
+    """Single-use PCMU UAS. Only the exact expected loopback request is accepted."""
     sip.settimeout(8)
     packet, source = sip.recvfrom(8192)
-    if source[0] != IP or not packet.startswith(b"INVITE sip:700@"):
+    if source[0] != IP or not packet.startswith(f"INVITE sip:{destination}@".encode("ascii")):
         raise ValueError("unexpected lab route")
     msg = packet.decode()
 
@@ -124,7 +124,7 @@ def answer(sip, phone):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as rtp:
         rtp.bind((IP, 0))
         remote = (IP, int(re.search(r"m=audio (\d+)", msg)[1]))
-        local = f"sip:700@{IP}:5098"
+        local = f"sip:{destination}@{IP}:5098"
         to = header("To") + ";tag=quality"
         body = "\r\n".join(
             [

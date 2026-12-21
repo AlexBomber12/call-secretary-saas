@@ -21,8 +21,9 @@ SUITES = (
     "test_recipient",
     "test_voice_quality",
     "test_voice_regression",
+    "test_openai_voice",
 )
-MODES = ("portable", "audio", "recipient", "vm", "all")
+MODES = ("portable", "audio", "recipient", "vm", "openai", "all")
 
 
 def validate(name, row):
@@ -115,7 +116,7 @@ def jobs(mode):
             [sys.executable, "checks/recipient.py", os.getenv("VQ_READER", "")],
             1200,
         )
-    if mode in ("vm", "all"):
+    if mode in ("vm", "openai", "all"):
         yield (
             "build",
             [
@@ -134,6 +135,12 @@ def jobs(mode):
             ],
             1200,
         )
+        if mode == "openai":
+            from openai_voice import MODELS
+
+            for model in MODELS:
+                yield model, [sys.executable, "offline/vm/run.py", model], 700
+            return
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm") or "npm"
         yield "web", [npm, "--prefix", "web", "--offline", "run", "build"], 240
         for suite in ("quality", "paired", "quick", "mcp", "faults", "full"):
@@ -181,12 +188,17 @@ def run(mode):
         try:
             if (
                 name in ("quality", "paired", "quick", "mcp", "faults", "full")
-                and status["build"]["state"] != "PASS"
-            ):
+                or name.startswith("gpt-")
+            ) and status["build"]["state"] != "PASS":
                 raise ValueError("no valid VM build")
             if name == "full" and status["web"]["state"] != "PASS":
                 raise ValueError("no web build")
             proc = execute(cmd, timeout)
+            if name.startswith("gpt-") and not proc.returncode:
+                from openai_voice import validate_vm
+
+                counts_info["attempts"] = validate_vm(name, proc.stdout.decode())
+                counts_info["paid"] = False
             if name == "paired" and not proc.returncode:
                 counts_info["attempts"] = paired_counts(proc.stdout.decode())
             if name in ("recipient", "controlled"):

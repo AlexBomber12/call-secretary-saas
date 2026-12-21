@@ -33,7 +33,10 @@ createdb family_test
 export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
-if [ '@MODE@' = quality ] || [ '@MODE@' = paired ]; then
+case '@MODE@' in
+ gpt-live-1.1|gpt-live-1.2|gpt-realtime-2.1|gpt-realtime-2.1-mini) export VOICE_BENCH_MODEL='@MODE@';;
+esac
+if [ '@MODE@' = quality ] || [ '@MODE@' = paired ] || [ -n "${VOICE_BENCH_MODEL:-}" ]; then
  export VOICE_PROBE=1
  sed -i 's/^contact=sip:127.0.0.1:5060$/contact=sip:127.0.0.1:5098/' /gateway/lab-endpoint.inc
 fi
@@ -52,7 +55,9 @@ sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -t
 echo PASS SIPp denied conflicting destination
 export FULL=no
 if [ '@MODE@' = full ];then export FULL=yes; fi
-if [ '@MODE@' = sip ]; then
+if [ -n "${VOICE_BENCH_MODEL:-}" ]; then
+ python3 -u /checks/paired_phone.py
+elif [ '@MODE@' = sip ]; then
  PBX_KEY=$pbx_key python3 -u /checks/sip.py
 elif [ '@MODE@' = identity ]; then
  python3 -u /checks/mail_flow.py

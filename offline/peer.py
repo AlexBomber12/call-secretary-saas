@@ -184,7 +184,7 @@ async def scenario(r):
     return web.json_response({})
 
 
-async def probe_speech(ws, text, pace=False, lang="it"):
+async def probe_speech(ws, text, pace=False, lang="it",live=False):
     # Isolated VM only. Raw synthetic audio stays in process memory.
     proc = await asyncio.create_subprocess_exec(
         "espeak-ng", "--stdout", "-v", lang, "-s", "240", text,
@@ -198,10 +198,20 @@ async def probe_speech(ws, text, pace=False, lang="it"):
     for i in range(0,len(data),9600):
         if pace and i >= 38400:
             await asyncio.sleep(.2)
-        await ws.send_json({"type":"response.output_audio.delta",
+        await ws.send_json({"type":"session.output_audio.delta" if live else "response.output_audio.delta",
                             "delta":base64.b64encode(data[i:i+9600]).decode()})
 
 
+voice_receipts = []
+
+
+@routes.get("/voice-receipts")
+async def receipts(r):
+    return web.json_response(voice_receipts)
+
+
+@routes.get("/v1/live/sessions")
+@routes.get("/v1/realtime")
 @routes.get("/realtime")
 async def audio(r):
     record_slot(r.headers.get("x-lab-slot", "missing"))
@@ -220,7 +230,12 @@ async def audio(r):
             sys.path.insert(0,"/checks")
         from paired_provider import session
         try:
-            await session(ws,mode[-2:],probe_speech)
+            model = os.getenv("VOICE_BENCH_MODEL")
+            if model:
+                expected = "/v1/live/sessions" if model.startswith("gpt-live-") else "/v1/realtime?model="+model
+                if r.path_qs != expected:
+                    raise ValueError("unexpected route")
+            await session(ws,mode[-2:],probe_speech,model,voice_receipts)
         finally:
             connections.discard(ws)
         return ws
