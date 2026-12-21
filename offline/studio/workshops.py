@@ -318,12 +318,12 @@ async def transfer_unused(root, revision, history):
     return await run_series(root, revision, FIELD_FILE, jobs)
 
 
-async def run_series(root, revision, file, jobs):
+async def run_series(root, revision, file, jobs, *, progress=False):
     archive = root / "synthetic.sqlite"
     credential = pilot.credential()
     for case, language in jobs:
         change(root, case, "reserved", "started", file=file)
-        if __name__ == "__main__":
+        if progress or __name__ == "__main__":
             print(f"Starting {case} ({language})", flush=True)
 
         def link(recording, case=case):

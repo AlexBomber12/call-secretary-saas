@@ -207,6 +207,36 @@ bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-sample "$REV" approved-s
 
 The field series must contain the two prior unresolved reviews and the three completed 58fcd76 cases with matching evidence. Carry all five holds without discounts. The prior before those five must be at most 79 USD. Reserve 16 USD for 16 new pairs inside the local 100 USD ceiling, even if the series stops early. This is not a provider balance check. Local ledger /var/lib/cs-studio/studio-sample-v1.sqlite and installation /opt/cs-studio-sample-v1 are single use. A cutoff, missing receipt or uncertainty stops the run. Do not rerun or clear reservations. Inspect archived rows and account for unstarted cases separately.
 
+### Six languages, three peer styles, one secretary policy
+
+The 36-case series runs each of 12 situations three times. The three peers are reserved and concise, distracted and in a hurry, or friendly and talkative. Every permutation of these styles appears twice. The language, hidden facts, voice settings and entire secretary session start message stay identical within a triple. Only the peer style changes. Language is assigned by the lab. No automatic language detection is tested.
+
+| Language | Outbound decision | Incoming message |
+| --- | --- | --- |
+| Italian | Step-free route into a quiet courtyard | Reassigned concert seats and refund instructions |
+| Russian | Expiring replacement parcel label | Boot collection after shop closure |
+| English | Airport coach with an oversized bike box | Corrected repair estimate and approval deadline |
+| Spanish | Pool lift staff availability | School pickup location and corrected time |
+| French | Laptop ready at depot but not in store | Neighbour holding a parcel |
+| German | Study room after regular hours | Cancelled choir rehearsal |
+
+For each case record whether the intended style was audible, who supplied decisive facts, which follow-up elicited them, whether the next action is usable, and whether a further question would have helped or merely prolonged the call. Mark role deviations separately. The German cases are controls with sufficient information up front. Compare styles within a scenario only. There is one attempt per combination, language is confounded with task, and the two Astra requests share a model. The secretary prompt and review rules are unchanged. The archive retains the exact roles, language and timing. Use the original reviews in show. An older inspect command may classify endings in the new languages differently.
+
+Only the owner can start this paid series. From the Spark checkout set REV to the reviewed commit and run once.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-profiles "$REV" approved-profiles
+```
+
+The previous 16 archived recordings and ledger entries from 8713144 must match. Carry all 16 holds plus their prior total, including the unresolved older holds. Reserve 36 USD up front inside the cumulative 100 USD ceiling. The previous sample's prior must be at most 48 USD. This local guard cannot see unrelated provider usage. No retries. A cutoff, missing receipt or uncertainty stops the series. Do not remove the ledger or install directory. No SIP or Speakr services are used.
+
+Only this process allows up to 896 MiB of synthetic payload. Before admission, verify worst-case stereo PCM plus metadata for all 36 sessions, row count and free disk space. The regular reader and 30-day expiry stay in place. If payload exceeds 512 MiB the old demo writer will refuse new recordings until enough data expires. The service runs for at most 13680 seconds. It sends fixed progress labels to the journal. If SSH disconnects, check status and the archive without restarting it.
+
+```bash
+sudo journalctl -u cs-studio-profiles.service -n 12 --no-pager
+cs-studio list
+```
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
@@ -234,6 +264,7 @@ python3 -B offline/studio/test_pilot.py
 python3 -B offline/studio/test_workshops.py
 python3 -B offline/studio/test_field.py
 python3 -B offline/studio/test_sample.py
+python3 -B offline/studio/test_profiles.py
 bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh

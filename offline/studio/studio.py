@@ -334,8 +334,17 @@ def frame_limit(case):
     return MAX_FRAMES if case in LONG_ROLES else 1750
 
 
+LANGUAGES = {
+    "it": "Italian",
+    "ru": "Russian",
+    "en": "English",
+    "es": "Spanish",
+    "de": "German",
+    "fr": "French",
+}
+
 FAREWELL = re.compile(
-    r"\b(?:arrivederci|buona giornata|buona serata|до свидания|всего доброго|хорошего дня)[.!…\s]*$",
+    r"\b(?:arrivederci|buona giornata|buona serata|до свидания|всего доброго|хорошего дня|goodbye|bye|have a nice day|adiós|hasta luego|buen día|au revoir|bonne journée|bonne soirée|auf wiedersehen|auf wiederhören|tschüss|schönen tag)\s*[.!…\s]*$",
     re.IGNORECASE,
 )
 
@@ -372,7 +381,7 @@ def check(ok):
 class Trace:
     def __init__(self, revision, case, language, models):
         check(len(revision) == 40 and all(c in "0123456789abcdef" for c in revision))
-        check(case in ROLES and language in ("it", "ru"))
+        check(case in ROLES and language in LANGUAGES)
         check(
             len(models) == 2
             and (models == ["fixture"] * 2 or all(m in MODELS for m in models))
@@ -508,7 +517,7 @@ def get(path, key, now):
 
 
 def start(trace, side):
-    language = {"it": "Italian", "ru": "Russian"}[trace.language]
+    language = LANGUAGES[trace.language]
     prompt = ROLES[trace.case][side]
     if side == 1:
         prompt = (
@@ -722,7 +731,7 @@ if __name__ == "__main__":
         description="Preview synthetic instructions locally, without connecting."
     )
     parser.add_argument("case", nargs="?", choices=sorted(ROLES))
-    parser.add_argument("language", nargs="?", choices=("it", "ru"), default="it")
+    parser.add_argument("language", nargs="?", choices=tuple(LANGUAGES), default="it")
     args = parser.parse_args()
     if args.case:
         trace = Trace("0" * 40, args.case, args.language, [MODELS[-1]] * 2)
@@ -738,5 +747,9 @@ if __name__ == "__main__":
     else:
         for name in sorted(ROLES):
             print(
-                name, direction(name), "it ru", frame_limit(name) // 25, "seconds max"
+                name,
+                direction(name),
+                " ".join(LANGUAGES),
+                frame_limit(name) // 25,
+                "seconds max",
             )

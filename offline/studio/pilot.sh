@@ -9,6 +9,9 @@ case "$2" in
         [[ $# == 3 && $3 =~ ^[0-9]{8}$ ]]
         (( 10#$3 >= 33198358 && 10#$3 <= 99000000 ))
         entry=pilot.py; name=pilot; timeout=260 ;;
+    approved-profiles)
+        [[ $# == 2 ]]
+        entry=profiles.py; name=profiles; timeout=13680 ;;
     approved-sample)
         [[ $# == 2 ]]
         entry=workshops.py; name=sample; timeout=6080 ;;
@@ -30,7 +33,7 @@ case "$2" in
         entry=workshops.py; name=workshops; timeout=750 ;;
     *) exit 1 ;;
 esac
-files=(studio.py pilot.py workshops.py review.py transport.py)
+files=(profiles.py studio.py pilot.py workshops.py review.py transport.py)
 if (( EUID != 0 )); then
     [[ $(id -un) != sg-audit ]]
     cd "$(git rev-parse --show-toplevel)"
@@ -44,7 +47,8 @@ cd "$(dirname "$0")"
 exec 9>/run/cs-screen-install.lock
 flock -n 9
 [[ $(uname -m) == aarch64 && -d /var/lib/cs-studio && -s /etc/credstore.encrypted/cs-lab-openai ]]
-if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service cs-studio-tail.service cs-studio-remaining.service cs-studio-sample.service; then exit 1; fi
+if systemctl is-active --quiet cs-screen.service cs-studio-pilot.service cs-studio-workshops.service cs-studio-field.service cs-studio-tail.service cs-studio-remaining.service cs-studio-sample.service cs-studio-profiles.service; then exit 1; fi
+if [[ $name == profiles ]]; then test -s /var/lib/cs-studio/studio-sample-v1.sqlite; fi
 if [[ $name == sample || $name == tail || $name == remaining ]]; then test -s /var/lib/cs-studio/studio-field-v1.sqlite; fi
 if [[ $name == field ]]; then test -s /var/lib/cs-studio/studio-workshops-v1.sqlite; fi
 if [[ $name == workshops ]]; then test -s /var/lib/cs-studio/studio-pilot-v1.sqlite; fi
@@ -64,7 +68,13 @@ chmod 755 "$stage"
 [[ ! -e $dest && ! -L $dest ]]
 mv -T "$stage" "$dest"
 trap - EXIT
-systemd-run --unit="cs-studio-$name" --wait --pipe --collect --service-type=exec \
+stdio=(--pipe)
+if [[ $name == profiles ]]; then
+    # Long run: avoid coupling service stdout to the lifetime of an SSH client.
+    stdio=(-p StandardOutput=journal -p StandardError=journal)
+    echo "Following the service until it exits. Progress: sudo journalctl -fu cs-studio-profiles.service"
+fi
+systemd-run --unit="cs-studio-$name" --wait "${stdio[@]}" --collect --service-type=exec \
     -p User=cs-studio -p ReadWritePaths=/var/lib/cs-studio \
     -p LoadCredentialEncrypted=cs-lab-openai:/etc/credstore.encrypted/cs-lab-openai \
     -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
