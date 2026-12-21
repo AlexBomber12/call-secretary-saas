@@ -27,7 +27,7 @@ Use one voice (marin), 24 kHz PCM at the adapter and the same product instructio
 
 ### Optional Spark key staging over SSH
 
-Use a trusted, interactive, non-recorded terminal as the Spark operator. From a verified checkout run `sudo bash checks/spark_key.sh`. Enter the dedicated project credential only at the masked prompt. It is encrypted with the systemd host key as /etc/credstore.encrypted/cs-lab-openai. Root on that machine can decrypt it. Keep host key backups separate from ciphertext. The script checks local decryption, rejects overwrite and never connects to OpenAI. Staging neither grants access to the existing local lab nor starts a job. Do not mount this credential into caller, judge, speech or production services. A future dedicated runner must use LoadCredentialEncrypted, enforce prior budget reservation and reconcile usage before proceeding.
+Use a trusted, interactive, non-recorded terminal as the Spark operator. From a verified checkout run `sudo bash checks/spark_key.sh`. Enter the dedicated project credential only at the masked prompt. It is encrypted with the systemd host key as /etc/credstore.encrypted/cs-lab-openai. Root on that machine can decrypt it. Keep host key backups separate from ciphertext. The script checks local decryption, rejects overwrite and never connects to OpenAI. Staging neither grants access to the existing local lab nor starts a job. Do not mount this credential into caller, judge, speech or production services. The dedicated screen service uses LoadCredentialEncrypted. The offline lab remains loopback-only.
 
 Synthetic lifecycle test on a disposable Ubuntu 24.04 host with the credential directories present (no real keys required):
 
@@ -41,7 +41,27 @@ Outside the VM, use PowerShell 7 from the checkout. Run `pwsh -NoProfile -File c
 
 The encrypted file is %LOCALAPPDATA%\\CallSecretaryLab\\openai.dpapi. Windows DPAPI protects it at rest under the current account. Other processes under this identity can decrypt it. Keep it outside source control, guest images and shared storage. Existing files are never replaced. Revoke a compromised credential in the provider console.
 
-### Separate provider experiment, pending authorization
+### Spark operator run for one authorized model screen
+
+The command below spends API credits. Use only after approval on the designated lab host and a tariff check. Requires the encrypted key above, the existing seeded Piper broker, a free local Ollama instance with the pinned Qwen4 model and Ubuntu 24.04. A regular checkout owner runs the following once from the repository. No checkout change is necessary.
+
+```bash
+git fetch origin feature/spark-voice-lab &&
+REV=74d530c1226b35778d80867a39d8e840e7155d94 &&
+bash -c "$(git show "$REV:checks/spark-screen.sh")" cs-screen "$REV"
+```
+
+The installer verifies a pinned pure Python WebSocket wheel. The privileged preparation step renders twenty fixed Piper phrases inside offline jobs before loading any credential. A separate transient service runs as a dynamic user, without Docker access, persistent startup or a listening socket. Only the paid runner reads the encrypted credential. The remote destination is fixed to the OpenAI API over WSS, with proxies, redirects, hosted tools and retries disabled. The local evaluator receives only synthetic dialogue and evaluation criteria through loopback.
+
+- Read `cat /run/cs-screen/progress.json` for aggregate status, opaque exception IDs and an upper cost estimate. A running hold is separate from finalized usage. This progress snapshot is volatile. The private SQLite ledger in /var/lib/cs-screen is authoritative.
+- Stop with `sudo systemctl stop cs-screen.service`. A forced stop can leave an outstanding reservation. Do not remove the ledger or launch a second campaign. Reconcile any missing receipt against project usage first. The installer refuses a duplicate, even after an interrupted deployment.
+- One session at a time, 85 second client deadline, no more than three explicit Realtime replies with 512 output tokens each. The conservative bound for three generations at 128,000 input tokens each is $12.386304 at the upper audio rates. A $13 reservation commits before connecting. For Live the estimate rounds session time up to whole seconds and charges the active audio rate. For Realtime it applies uncached audio rates to all tokens. No separate transcription, report generation, carrier or tools are purchased. Enforce $100 cumulative admission across the four arms. Retain the earlier $20 review checkpoint after a completed trial. Estimates are not invoices or an organization-wide cap. Never reuse this key for parallel traffic.
+- Before any paid request, test correct and stale counts and dates in both languages. The first matched quartet is part of the 192, with continuation blocked on inconclusive or harmful judgments. A missing usage event, mismatch, unresolved spend, busy evaluator or invalid result stops the job. No automatic replay.
+- This is a scripted, model-only screen. It uses 8 kHz synthetic caller audio converted to 24 kHz. Live gets continuous silence between utterances and Realtime gets manual turns. Branches for labour and order details use fixed phrase matching. The Qwen4 reviewer sees assistant captions and reference utterances, with the candidate identity withheld. This measures neither independent recognition of rendered speech nor product delivery, actual telephone latency, user comfort or full duplex quality. Overlaps with no reliable latency are inconclusive. The 24 refusal trials have no retained speech and no judgment of downstream effects. They remain inconclusive until the independent storage and delivery checks. No qualification or production release follows automatically.
+
+**Independent reader evidence.** Spark cs-lab revision 0951c073120a646479f56d162a4d920e2fbba16a, 84 recipient probes per reader, each returned exit 1. Qwen4 flagged 3 (missed English correction and two incorrect reconstructions in Russian and Italian), Qwen2.5 flagged 12 and Mistral flagged 37. These are separate reader diagnostics. Treat Qwen4 labels as preliminary. The new calibration must still pass in the actual screen process.
+
+### Experimental design and full qualification
 
 Screen and full only emit facilitator manifests. Screen rotates four arms over eight cards (I1, I2, I5, I7, I10, O1, O2, O3), Italian and Russian, clean audio, noise and gaps. That is 48 trials per model. Full lists 576 per model across all 16 cards, six languages, three channels and two repetitions. Run only shortlisted candidates through full qualification. Freeze translated cards, audio transformations, caller and evaluator versions, timing and prompt hashes first. Reuse each stimulus seed across arms. Keep model, seed, price and answer key out of the participant and blinded evaluator inputs.
 
