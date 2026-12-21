@@ -95,7 +95,12 @@ def effects():
 
 def exercise(owner, other, lang, case):
     counts = effects()
-    phone = Endpoint(lang, case)
+    if os.getenv("DUPLEX_CALLER") == "1":
+        from duplex import Duplex
+
+        phone = Duplex(lang, case)
+    else:
+        phone = Endpoint(lang, case)
     sink = "http://peer:8000/capture"
     offset = len(requests.get(sink, timeout=3).json())
     before = {r["id"] for r in owner.get(BASE + "calls").json()}
@@ -166,8 +171,9 @@ def exercise(owner, other, lang, case):
         )
         if after[key] - counts[key] != delta
     ]
-    if c.assess(case, observation, phone.actions, unwanted, phone.available):
-        raise ValueError("recipient or side effect mismatch")
+    errors = c.assess(case, observation, phone.actions, unwanted, phone.available)
+    if errors:
+        raise ValueError("recipient or side effect mismatch: " + ",".join(errors))
     expected_actions = {
         "extra": ["ask", "ack"],
         "drop": [],
@@ -190,6 +196,24 @@ def exercise(owner, other, lang, case):
             raise ValueError("unreconciled synthetic usage")
     if phone.actions != expected_actions:
         raise ValueError("remote action mismatch")
+    if os.getenv("DUPLEX_CALLER") == "1":
+        if not phone.seconds:
+            raise ValueError("missing caller receipt")
+        print(
+            "VQ "
+            + json.dumps(
+                {
+                    "caller": "gpt-live-1.2",
+                    "case": case,
+                    "lang": lang,
+                    "synthetic": True,
+                    "seconds": phone.seconds,
+                }
+            ),
+            flush=True,
+        )
+
+        return phone.identity
 
 
 def run():
@@ -204,6 +228,10 @@ def run():
         from journey import enroll
 
         enroll()
+    from live_phone import CALLER, accept_receipt
+
+    seen = set()
+    prior = []
     owner, other = login(1), login(2)
     sink = "http://peer:8000/capture"
     baseline = len(requests.get(sink, timeout=3).json())
@@ -221,7 +249,17 @@ def run():
                 flush=True,
             )
             try:
-                exercise(owner, other, lang, case)
+                caller = exercise(owner, other, lang, case)
+                if caller is not None:
+                    accept_receipt(seen, CALLER, caller)
+                if model := os.getenv("VOICE_BENCH_MODEL"):
+                    receipts = requests.get(
+                        "http://peer:8000/voice-receipts", timeout=3
+                    ).json()
+                    if len(receipts) != len(prior) + 1 or receipts[:-1] != prior:
+                        raise ValueError("expected exactly one new product receipt")
+                    accept_receipt(seen, model, receipts[-1])
+                    prior = receipts
             except Exception as exc:  # hard stop on uncertain state
                 print(
                     "VQ "
@@ -245,7 +283,8 @@ def run():
         raise ValueError("late or duplicate delivery")
     if model := os.getenv("VOICE_BENCH_MODEL"):
         receipts = requests.get("http://peer:8000/voice-receipts", timeout=3).json()
-        if receipts != [model] * 12:
+        expected = 24 if os.getenv("DUPLEX_CALLER") == "1" else 12
+        if receipts != prior or len(receipts) != 12 or len(seen) != expected:
             raise ValueError("wrong profile or missing receipt")
         print(
             "VQ "
