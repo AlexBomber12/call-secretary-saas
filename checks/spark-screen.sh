@@ -11,7 +11,7 @@ if (( EUID != 0 )); then
     cd "$(git rev-parse --show-toplevel)"
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT
-    git archive "$1:checks" spark-screen.sh "${files[@]}" | tar -xf - -C "$tmp"
+    git -c core.autocrlf=false archive "$1:checks" spark-screen.sh "${files[@]}" | tar -xf - -C "$tmp"
     curl -q --proto '=https' -fsS --max-time 60 "$url" -o "$tmp/ws.whl"
     cd "$tmp"
     echo "$sha  ws.whl" | sha256sum -c -
