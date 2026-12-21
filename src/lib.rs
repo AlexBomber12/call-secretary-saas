@@ -11,6 +11,7 @@ pub mod language;
 pub mod profiles;
 pub mod providers;
 pub mod vault;
+pub mod voice_profile;
 pub type Tx = Transaction<'static, Postgres>;
 pub fn env(k: &str) -> String {
     std::env::var(k).expect("missing configuration")

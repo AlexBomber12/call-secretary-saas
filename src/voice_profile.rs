@@ -1,0 +1,142 @@
+//! OpenAI wire profiles. Selection is restricted to the isolated voice probe.
+use anyhow::{Result, bail, ensure};
+use serde_json::{Value as V, json};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    Live11,
+    Live12,
+    Realtime,
+    Mini,
+}
+
+impl Profile {
+    pub fn parse(name: &str) -> Result<Self> {
+        Ok(match name {
+            "gpt-live-1.1" => Self::Live11,
+            "gpt-live-1.2" => Self::Live12,
+            "gpt-realtime-2.1" => Self::Realtime,
+            "gpt-realtime-2.1-mini" => Self::Mini,
+            _ => bail!("unknown voice profile"),
+        })
+    }
+    pub fn probe() -> Result<Option<Self>> {
+        let Some(name) = std::env::var_os("VOICE_BENCH_MODEL") else {
+            return Ok(None);
+        };
+        ensure!(
+            crate::sandbox()
+                && std::env::var("VOICE_PROBE").as_deref() == Ok("1")
+                && std::env::var("MODE").as_deref() == Ok("synthetic")
+        );
+        Ok(Some(Self::parse(name.to_str().unwrap_or_default())?))
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Live11 => "gpt-live-1.1",
+            Self::Live12 => "gpt-live-1.2",
+            Self::Realtime => "gpt-realtime-2.1",
+            Self::Mini => "gpt-realtime-2.1-mini",
+        }
+    }
+    pub fn live(self) -> bool {
+        matches!(self, Self::Live11 | Self::Live12)
+    }
+    pub fn identity(self, event: &V) -> Result<&str> {
+        let session = &event["session"];
+        let id = session["id"].as_str().unwrap_or_default();
+        ensure!(!id.is_empty() && id.len() <= 256 && session["model"] == self.name());
+        Ok(id)
+    }
+    pub fn path(self) -> String {
+        if self.live() {
+            "/v1/live/sessions".into()
+        } else {
+            format!("/v1/realtime?model={}", self.name())
+        }
+    }
+    pub fn start(self, settings: &V, approved: Option<&str>) -> V {
+        let mut config = crate::providers::session(settings, approved);
+        // Keep the comparison voice constant across candidates.
+        config["session"]["audio"]["output"]["voice"] = json!("marin");
+        if !self.live() {
+            return config;
+        }
+        json!({"type":"session.start","session":{"model":self.name(),
+   "instructions":config["session"]["instructions"],
+   "audio":{"format":{"type":"audio/pcm","rate":24000},"output":{"voice":"marin"}},
+   "delegation":{"type":"client"}}})
+    }
+    pub fn append(self) -> &'static str {
+        if self.live() {
+            "session.input_audio.append"
+        } else {
+            "input_audio_buffer.append"
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Fragments {
+    id: String,
+    model: String,
+    text: String,
+    end: u64,
+}
+impl Fragments {
+    pub fn started(&mut self, profile: Profile, event: &V) -> Result<()> {
+        ensure!(profile.live() && self.id.is_empty());
+        self.id = profile.identity(event)?.to_owned();
+        self.model = profile.name().into();
+        Ok(())
+    }
+    pub fn push(&mut self, event: &V) -> Result<Option<String>> {
+        let (Some(a), Some(b), Some(delta)) = (
+            event["start_ms"].as_u64(),
+            event["end_ms"].as_u64(),
+            event["delta"].as_str(),
+        ) else {
+            bail!("invalid transcript")
+        };
+        ensure!(
+            !self.id.is_empty() && a <= b && b <= 305000 && b >= self.end && delta.len() <= 4096
+        );
+        // Live has no turn IDs. Preserve fragments and split only on a timeline gap.
+        let previous = if a > self.end + 700 {
+            self.flush()
+        } else {
+            None
+        };
+        ensure!(self.text.len() + delta.len() <= 4096);
+        self.text.push_str(delta);
+        self.end = b;
+        Ok(previous)
+    }
+    pub fn flush(&mut self) -> Option<String> {
+        let text = std::mem::take(&mut self.text);
+        (!text.trim().is_empty()).then_some(text)
+    }
+    pub fn closed(&self, event: &V) -> Result<f64> {
+        ensure!(
+            !self.id.is_empty()
+                && event["session"]["id"] == self.id
+                && event["session"]["model"] == self.model
+                && event["reason"] == "close_requested"
+        );
+        let usage = &event["usage"];
+        let (Some(total), Some(active), Some(paused)) = (
+            usage["seconds"].as_f64(),
+            usage["active_seconds"].as_f64(),
+            usage["paused_seconds"].as_f64(),
+        ) else {
+            bail!("missing duration")
+        };
+        ensure!(
+            total <= 305.0
+                && active > 0.0
+                && paused >= 0.0
+                && (total - active - paused).abs() < 0.01
+        );
+        Ok(active)
+    }
+}

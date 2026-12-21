@@ -301,14 +301,31 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
     }
     frame(r).await
 }
+async fn utterance(p: &PgPool, c: &Call, seq: &mut i32, text: &str) -> Result<()> {
+    *seq += 1;
+    ensure!(*seq <= 32 && !text.trim().is_empty() && text.len() <= 4096);
+    let mut t = p.begin().await?;
+    scope(&mut t, c.w).await?;
+    ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(*seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
+    t.commit().await?;
+    Ok(())
+}
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
-    let mut ws = timeout(sec(3), realtime(p)).await??;
-    ws.send(Message::text(
-        session(&c.settings, c.approved.as_deref()).to_string(),
-    ))
-    .await?;
-    ws.send(Message::text(r#"{"type":"response.create"}"#))
-        .await?;
+    let probe = voice_profile::Profile::probe()?;
+    let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
+    let mut fragments = voice_profile::Fragments::default();
+    let mut closing = false;
+    let mut final_by = Instant::now() + sec(305);
+    let mut ws = timeout(sec(3), realtime(p, probe)).await??;
+    let start = match probe {
+        Some(model) => model.start(&c.settings, c.approved.as_deref()),
+        None => session(&c.settings, c.approved.as_deref()),
+    };
+    ws.send(Message::text(start.to_string())).await?;
+    if probe.is_none() {
+        ws.send(Message::text(r#"{"type":"response.create"}"#))
+            .await?;
+    }
     let (mut r, mut w) = s.into_split();
     let mut read = Box::pin(next_frame(&mut r));
     let mut audio = VecDeque::new();
@@ -321,17 +338,26 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
     loop {
         tokio::select! {
         _=sleep_until(idle+sec(20))=>bail!("idle"),
-        _=clock.tick(),if audio.len()>=320=>{
+        _=clock.tick(),if !closing && audio.len()>=320=>{
         let mut packet=vec![16,1,64];packet.extend(audio.drain(..320));
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
         }
-        next=&mut read=>{
+        _=sleep_until(final_by),if closing=>bail!("missing final usage"),
+        next=&mut read,if !closing=>{
         drop(read);
         let (k,b)=match next{Ok(x)=>x,Err(e)=>return Err(e)};
         read=Box::pin(next_frame(&mut r));
-        if k==0{return Ok(seq>0 && !speaking)}
+        if k==0{
+            if !profile.live(){return Ok(seq>0 && !speaking)}
+            ensure!(ready);
+            timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
+            closing=true;
+            audio.clear();
+            final_by=Instant::now()+sec(3);
+            continue;
+        }
         if k==16 && ready{
-        let msg=json!({"type":"input_audio_buffer.append","audio":STANDARD.encode(resample(&b,true))});
+        let msg=json!({"type":profile.append(),"audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
         }
         }
@@ -340,26 +366,43 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         ensure!(m.len()<131072);
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
-        "session.updated"=>ready=true,
+        "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
+        "session.updated" if !profile.live()=>{
+           if probe.is_some(){ensure!(!ready);profile.identity(&v)?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
+           ready=true;
+        },
         "input_audio_buffer.speech_started"=>{speaking=true;audio.clear();idle=Instant::now()},
         "response.done"=>{
+        ensure!(!profile.live() && (probe.is_none() || ready));
         let mut t=p.begin().await?;
         sqlx::query("select id from slots where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() for update").bind(c.id).bind(c.f).fetch_one(&mut *t).await?;
         costs::meter(&mut t,c.id,"realtime",&v["response"]).await?;
         t.commit().await?;
         }
-        "response.output_audio.delta"=>{
+        kind @ ("response.output_audio.delta"|"session.output_audio.delta")=>{
+        ensure!(profile.live()==kind.starts_with("session.") && (probe.is_none()||ready));
+        if closing {continue;}
+
         let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
         ensure!(audio.len()+pcm.len()/3<=48000);
         audio.extend(resample(&pcm,false));
         }
         "conversation.item.input_audio_transcription.completed"=>{
-        idle=Instant::now();speaking=false;seq+=1;ensure!(seq<=32);
-        let text=v["transcript"].as_str().unwrap_or_default();ensure!(!text.is_empty()&&text.len()<=4096);
-        let mut t=p.begin().await?;scope(&mut t,c.w).await?;
-        ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
-        t.commit().await?;
+        ensure!(!profile.live());
+        idle=Instant::now();speaking=false;
+        utterance(p,c,&mut seq,v["transcript"].as_str().unwrap_or_default()).await?;
         }
+        "session.input_transcript.delta" if profile.live() && ready=>{
+          idle=Instant::now();
+          if let Some(text)=fragments.push(&v)? {utterance(p,c,&mut seq,&text).await?;}
+        }
+        "session.closed"=>{
+          ensure!(closing);
+          fragments.closed(&v)?;
+          if let Some(text)=fragments.flush(){utterance(p,c,&mut seq,&text).await?;}
+          return Ok(seq>0)
+        }
+        kind if profile.live() && (kind.starts_with("session.delegation") || kind.starts_with("response."))=>bail!("unexpected delegation"),
         "error"=>bail!("upstream"),_=>{}
         }
         }
