@@ -125,6 +125,7 @@ def read(response, duration):
     check(response["model"] == MODEL and response["status"] == "completed")
     usage = {k: response["usage"][k] for k in ("input_tokens", "output_tokens")}
     check(all(type(n) is int and n > 0 for n in usage.values()))
+    check(usage["input_tokens"] <= 16000 and usage["output_tokens"] <= 2000)
     messages = [x for x in response["output"] if x["type"] != "reasoning"]
     check(
         len(messages) == 1

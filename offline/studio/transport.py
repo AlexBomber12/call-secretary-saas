@@ -56,7 +56,9 @@ def exchange(key, body):
         conn.close()
 
 
-async def run(db, revision, case, language, models, key, frames=1000):
+async def run(
+    db, revision, case, language, models, key, frames=1000, *, on_capture=None
+):
     """The owner must reserve for both sockets and both reviews before entry.
     Never retry after an error. Read the archive and reconcile the reservation.
     """
@@ -65,6 +67,8 @@ async def run(db, revision, case, language, models, key, frames=1000):
         recording = await review.capture(
             db, revision, case, language, peers, models, frames
         )
+        if on_capture is not None:
+            on_capture(recording)
     await asyncio.to_thread(
         review.assess, db, recording, int(time.time()), lambda body: exchange(key, body)
     )

@@ -42,7 +42,21 @@ The 40 ms activity estimate uses a peak-to-peak threshold of 600 PCM units. Nois
 
 `review.capture` accepts a pair of connected Live sockets. `review.assess` reuses the saved stereo WAV with an injected Responses exchange. It snapshots the outcome on first assessment, saves each result independently, and caps history at eight pairs under the original record expiry and payload cap. Unfinished reviews block further sends for that recording pending manual reconciliation. The original recording is retained if reviewing fails. Review state and model token counts are local evidence, not a billing ledger. Never use exports or real recordings as inputs.
 
-`transport.py` is an operator-side adapter for a separately admitted synthetic experiment. It opens two direct GPT-Live sockets, then sends two standalone Astra requests with inline audio. It is not installed, has no credential loader, and has no CLI. Test it with synthetic transports only until a durable shared budget reservation, explicit authorization, protected key access, and reconciliation are connected. If a call stops after a send, reconcile before any further experiment. Do not retry the pair. The existing screen campaign is unchanged.
+`transport.py` is an operator-side adapter for a separately admitted synthetic experiment. It opens two direct GPT-Live sockets, then sends two standalone Astra requests with inline audio. It is not installed, has no credential loader, and has no CLI. The owner-only pilot below wraps it with a durable one-shot reservation and systemd credential. The update worker cannot invoke this adapter. If a call stops after a send, reconcile before any further experiment. Do not retry the pair. The existing screen campaign is unchanged.
+
+## Optional owner pilot (paid, separate from installation)
+
+This is one synthetic Italian garage negotiation with two GPT-Live 1.2 sessions on a 40-second playback clock, followed by two independent GPT-6.3 Astra requests. No SIP, user account, product report or actual order. A successful response proves neither delivery nor product quality.
+
+Run only after authorizing this additional use of the lab project, with other project spending stopped. Confirm the full project spend including pending charges. Enter a conservative prior in integer micro-USD, rounded up to at least 33,198,358 (the previous lab's reported ceiling, including earlier holds). Above 99,000,000 do not launch. This is a local reservation against the original 100 USD ceiling, not a provider spending limit or live balance query. If the total is uncertain, defer. Review [provider prices](https://developers.openai.com/api/docs/pricing) before admission. The estimate uses 0.05 USD/min per audio session rounded to whole seconds and conservatively counts all Astra input twice at 8 USD/M plus output at 40 USD/M, standard processing, no discounts. Accounting excludes taxes. Admission reserves one full dollar even if receipts are lower.
+
+The owner checks out the reviewed SHA as REV and supplies PRIOR in micro-USD. The following **spends API credit** and must never be attached to a smoke test or an automatic retry.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-pilot "$REV" approved-one-pair "$PRIOR"
+```
+
+The installer pins the existing wheel from /opt/cs-screen-v3, refuses replacement of /opt/cs-studio-pilot-v1 and passes the existing encrypted credential only to a transient systemd unit. No permanent credential access for sg-audit. The SQLite reservation at /var/lib/cs-studio/studio-pilot-v1.sqlite precedes credential loading by Python. The operator must prevent concurrent project use. Service termination, ambiguous acknowledgements, unexpected usage or invalid responses leave the reservation in place. Do not remove the ledger or stage directory, restart the service or replay the pair. Reconcile against provider usage first. A completed recording can be found with cs-studio list and show even when assessment was interrupted. Only synthetic evidence goes into the archive. Keep the receipt and content-free ledger separate from the expiring recording.
 
 ## Optional Astra judge calibration
 
@@ -66,6 +80,8 @@ python3 -B offline/studio/test_control.py
 python3 -B offline/studio/test_exam.py
 python3 -B offline/studio/test_review.py
 python3 -B offline/studio/test_transport.py
+python3 -B offline/studio/test_pilot.py
+bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh
 ```
