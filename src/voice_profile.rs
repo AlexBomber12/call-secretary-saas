@@ -166,7 +166,7 @@ impl Responses {
                 && self.pending.is_none()
                 && !id.is_empty()
                 && id.len() <= 256
-                && self.completed.len() < 33
+                && self.completed.len() < 513
                 && !self.completed.contains(id)
         );
         self.pending = Some(id.into());
