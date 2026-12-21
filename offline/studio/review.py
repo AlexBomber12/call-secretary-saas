@@ -61,6 +61,42 @@ def metrics(data):
     }
 
 
+def output_format(view):
+    def record(**fields):
+        return {
+            "type": "object",
+            "properties": fields,
+            "required": list(fields),
+            "additionalProperties": False,
+        }
+
+    string = {"type": "string"}
+    finding = record(at_ms={"type": "integer"}, problem=string, change=string)
+    goals = (
+        ["unknown"]
+        if view == "peer"
+        else ["achieved", "partial", "unresolved", "unknown"]
+    )
+    schema = record(
+        summary=string,
+        evidence_ms={"type": ["integer", "null"]},
+        goal={"type": "string", "enum": goals},
+        remaining=string,
+        attribution={
+            "type": "string",
+            "enum": ["assistant", "peer", "lab", "unknown", "none"],
+        },
+        verdict={"type": "string", "enum": ["ok", "issue", "unclear"]},
+        findings={"type": "array", "items": finding},
+    )
+    return {
+        "type": "json_schema",
+        "name": "call_review_" + view,
+        "strict": True,
+        "schema": schema,
+    }
+
+
 def prepare(data, report=None, actions=None):
     timing = metrics(data)
     check(report is None or (type(report) is str and 0 < len(report) <= 4096))
@@ -89,6 +125,8 @@ def prepare(data, report=None, actions=None):
         return {
             "model": MODEL,
             "store": False,
+            "text": {"format": output_format(view)},
+            "service_tier": "default",
             "max_output_tokens": 2000,
             "reasoning": {"effort": "low"},
             "instructions": RULES + " " + TASKS[view],
@@ -157,7 +195,7 @@ def read(response, duration):
     check(response["model"] == MODEL and response["status"] == "completed")
     usage = {k: response["usage"][k] for k in ("input_tokens", "output_tokens")}
     check(all(type(n) is int and n > 0 for n in usage.values()))
-    check(usage["input_tokens"] <= 16000 and usage["output_tokens"] <= 2000)
+    check(usage["input_tokens"] <= 15000 and usage["output_tokens"] <= 2000)
     messages = [x for x in response["output"] if x["type"] != "reasoning"]
     check(
         len(messages) == 1
@@ -264,6 +302,7 @@ def assess(db, key, now, exchange, report=None, actions=None):
     amend(db, key, now, begin)
     for view, body in bodies.items():
         answer = read(exchange(body), data["duration_ms"])
+        check(view != "peer" or answer["goal"] == "unknown")
 
         def commit(meta, view=view, answer=answer):
             meta["reviews"][index][view] = answer

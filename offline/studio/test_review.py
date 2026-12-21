@@ -139,6 +139,31 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.metrics(self.data)
 
+    def test_strict_output(self):
+        bodies = r.prepare(self.data)
+        for view, body in bodies.items():
+            fmt = body["text"]["format"]
+            self.assertTrue(fmt["strict"])
+            self.assertEqual(fmt["type"], "json_schema")
+            schema = fmt["schema"]
+            self.assertFalse(schema["additionalProperties"])
+            self.assertEqual(
+                set(schema["required"]),
+                {
+                    "summary",
+                    "remaining",
+                    "attribution",
+                    "goal",
+                    "verdict",
+                    "findings",
+                    "evidence_ms",
+                },
+            )
+            if view == "peer":
+                self.assertEqual(schema["properties"]["goal"]["enum"], ["unknown"])
+            else:
+                self.assertIn("partial", schema["properties"]["goal"]["enum"])
+
     def test_blind_replay(self):
         with patch.dict(s.ROLES, garage=("changed", "changed")):
             pair = r.prepare(self.data, report="PRIVATE_REPORT", actions=["NO_BOOKING"])
