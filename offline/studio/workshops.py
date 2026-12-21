@@ -33,19 +33,33 @@ def dollars(value):
     return amount
 
 
-def reserve(root, revision, reconciled):
+def reserve(root, revision, reconciled=None):
     check(re.fullmatch("[a-f0-9]{40}", revision))
-    check(type(reconciled) is int and reconciled > 0)
-    # The operator attests the new all-project total, not a delta against the
-    # historical $99 placeholder. Retain the full old pilot hold in our floor.
+    check(reconciled is None or (type(reconciled) is int and reconciled > 0))
     old = root / pilot.FILE
     check(old.is_file() and not old.is_symlink())
     with contextlib.closing(sqlite3.connect(old.as_uri() + "?mode=ro", uri=True)) as db:
-        rows = db.execute("select reserved,estimate,recording from pilot").fetchall()
+        rows = db.execute(
+            "select reserved,estimate,recording,revision,prior from pilot"
+        ).fetchall()
         check(len(rows) == 1)
-        hold, spent, recording = rows[0]
+        hold, spent, recording, previous_revision, previous_prior = rows[0]
         check(hold == pilot.HOLD and type(spent) is int and 0 < spent <= hold)
         check(isinstance(recording, str) and re.fullmatch("[0-9a-f]{32}", recording))
+    if reconciled is None:
+        # Only the reviewed, settled first experiment used the $99 admission
+        # placeholder. Never discount an unrelated prior total.
+        check(
+            type(previous_prior) is int
+            and pilot.FLOOR <= previous_prior <= pilot.CAP - hold
+        )
+        if (
+            previous_revision == "5bc9765fb83845dafb4e999a30767858a90c0b30"
+            and previous_prior == 99_000_000
+            and spent == 101_256
+        ):
+            previous_prior = pilot.FLOOR
+        reconciled = previous_prior + hold
     prior = max(pilot.FLOOR + hold, reconciled)
     check(prior + len(CASES) * pilot.HOLD <= pilot.CAP)
     check(studio.ROLES[CASES[0]][1] == studio.ROLES[CASES[1]][1])
@@ -82,7 +96,7 @@ def change(root, case, old, new, recording=None, cost=None):
         )
 
 
-async def launch(root, revision, reconciled):
+async def launch(root, revision, reconciled=None):
     reserve(root, revision, reconciled)
     archive = root / "synthetic.sqlite"
     credential = pilot.credential()
@@ -122,14 +136,18 @@ if __name__ == "__main__":
     try:
         check(
             os.getuid() != 0
-            and len(sys.argv) == 3
+            and len(sys.argv) in (2, 3)
             and sys.argv[1] == "approved-workshops"
         )
         revision = (base / "revision").read_text().strip()
         print(
             json.dumps(
                 asyncio.run(
-                    launch(Path("/var/lib/cs-studio"), revision, dollars(sys.argv[2]))
+                    launch(
+                        Path("/var/lib/cs-studio"),
+                        revision,
+                        dollars(sys.argv[2]) if len(sys.argv) == 3 else None,
+                    )
                 )
             )
         )

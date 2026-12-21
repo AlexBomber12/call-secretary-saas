@@ -3,16 +3,18 @@
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
-[[ $# == 3 && $1 =~ ^[0-9a-f]{40}$ ]]
+[[ ( $# == 3 || $# == 2 ) && $1 =~ ^[0-9a-f]{40}$ ]]
 case "$2" in
     approved-one-pair)
-        [[ $3 =~ ^[0-9]{8}$ ]]
+        [[ $# == 3 && $3 =~ ^[0-9]{8}$ ]]
         (( 10#$3 >= 33198358 && 10#$3 <= 99000000 ))
         entry=pilot.py; name=pilot; timeout=260 ;;
     approved-workshops)
-        [[ $3 =~ ^([0-9]{1,2})[.,]([0-9]{2})$ ]] || { echo "Use USD with exactly two decimals." >&2; exit 1; }
-        cents=$(( 10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]} ))
-        (( cents > 0 && cents <= 9800 )) || { echo "No room for both reservations." >&2; exit 1; }
+        if (( $# == 3 )); then
+            [[ $3 =~ ^([0-9]{1,2})[.,]([0-9]{2})$ ]] || { echo "Use USD with exactly two decimals." >&2; exit 1; }
+            cents=$(( 10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]} ))
+            (( cents > 0 && cents <= 9800 )) || { echo "No room for both reservations." >&2; exit 1; }
+        fi
         entry=workshops.py; name=workshops; timeout=750 ;;
     *) exit 1 ;;
 esac
@@ -55,4 +57,4 @@ systemd-run --unit="cs-studio-$name" --wait --pipe --collect --service-type=exec
     -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p UMask=0077 -p LimitCORE=0 \
     -p Restart=no -p RuntimeMaxSec="$timeout" -p MemoryMax=512M -p TasksMax=32 \
     -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' \
-    /usr/bin/python3 -IB "$dest/$entry" "$2" "$3"
+    /usr/bin/python3 -IB "$dest/$entry" "${@:2}"

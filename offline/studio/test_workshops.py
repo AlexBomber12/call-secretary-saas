@@ -23,6 +23,39 @@ class Workshops(unittest.TestCase):
         with pilot.ledger(self.previous) as c:
             c.execute("update pilot set estimate=101256,recording=?", ("c" * 32,))
 
+    def test_automatic_history(self):
+        with pilot.ledger(self.previous) as c:
+            c.execute(
+                "update pilot set revision=?",
+                ("5bc9765fb83845dafb4e999a30767858a90c0b30",),
+            )
+        before = self.previous.read_bytes()
+        w.reserve(self.root, REV)
+        rows = w.status(self.root)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(
+            rows[0]["prior"] + sum(x["reserved"] for x in rows), 36_198_358
+        )
+        self.assertEqual(before, self.previous.read_bytes())
+        with self.assertRaises(ValueError):
+            w.reserve(self.root, REV, 34_199_000)
+
+    def test_never_discount_other_prior(self):
+        with self.assertRaises(ValueError):
+            w.reserve(self.root, REV)
+        with pilot.ledger(self.previous) as c:
+            c.execute(
+                "update pilot set revision=?,prior=98000000",
+                ("5bc9765fb83845dafb4e999a30767858a90c0b30",),
+            )
+        with self.assertRaises(ValueError):
+            w.reserve(self.root, REV)
+        with pilot.ledger(self.previous) as c:
+            c.execute("update pilot set prior=99000000,estimate=null")
+        with self.assertRaises(ValueError):
+            w.reserve(self.root, REV)
+        self.assertFalse((self.root / w.FILE).exists())
+
     def test_dollars(self):
         for value in (
             "99",
