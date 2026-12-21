@@ -60,6 +60,7 @@ impl Profile {
         // Keep the comparison voice constant across candidates.
         config["session"]["audio"]["output"]["voice"] = json!("marin");
         if !self.live() {
+            config["session"]["audio"]["input"]["transcription"]["model"] = json!("gpt-transcribe");
             return config;
         }
         json!({"type":"session.start","session":{"model":self.name(),
@@ -138,5 +139,56 @@ impl Fragments {
                 && (total - active - paused).abs() < 0.01
         );
         Ok(active)
+    }
+}
+
+/// One synthetic Realtime exchange at a time, including the opening greeting.
+#[derive(Default)]
+pub struct Responses {
+    ready: bool,
+    pending: Option<String>,
+    completed: std::collections::HashSet<String>,
+}
+impl Responses {
+    pub fn ready(&mut self) -> Result<()> {
+        ensure!(!self.ready);
+        self.ready = true;
+        Ok(())
+    }
+    pub fn transcript(&self) -> Result<()> {
+        ensure!(self.ready);
+        Ok(())
+    }
+    pub fn created(&mut self, response: &V) -> Result<()> {
+        let id = response["id"].as_str().unwrap_or_default();
+        ensure!(
+            self.ready
+                && self.pending.is_none()
+                && !id.is_empty()
+                && id.len() <= 256
+                && self.completed.len() < 33
+                && !self.completed.contains(id)
+        );
+        self.pending = Some(id.into());
+        Ok(())
+    }
+    pub fn done(&mut self, response: &V) -> Result<()> {
+        let Some(id) = self.pending.as_ref() else {
+            bail!("unexpected usage")
+        };
+        ensure!(response["id"] == *id && response["status"] == "completed");
+        for key in ["input_tokens", "output_tokens"] {
+            ensure!(matches!(
+                response["usage"][key].as_u64(),
+                Some(0..=1_000_000_000)
+            ));
+        }
+        self.completed.insert(id.clone());
+        self.pending = None;
+        Ok(())
+    }
+    pub fn finish(&self) -> Result<()> {
+        ensure!(self.pending.is_none() && !self.completed.is_empty());
+        Ok(())
     }
 }

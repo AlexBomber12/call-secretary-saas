@@ -173,6 +173,21 @@ def exercise(owner, other, lang, case):
         "drop": [],
         "pressure": ["decline"],
     }.get(case, ["ack"])
+    if os.getenv("VOICE_BENCH_MODEL", "").startswith("gpt-realtime-"):
+        call_id = uuid.UUID(row["id"])
+        usage = subprocess.check_output(
+            [
+                "psql",
+                "-XAt",
+                "-c",
+                f"select count(*),sum(input),sum(output) from metering where id='{call_id}' and provider='realtime'",
+            ],
+            text=True,
+            timeout=3,
+        ).strip()
+        n = len(expected_actions) + 1
+        if usage != f"{n}|{20 * n}|{7 * n}":
+            raise ValueError("unreconciled synthetic usage")
     if phone.actions != expected_actions:
         raise ValueError("remote action mismatch")
 

@@ -313,6 +313,7 @@ async fn utterance(p: &PgPool, c: &Call, seq: &mut i32, text: &str) -> Result<()
 async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
     let probe = voice_profile::Profile::probe()?;
     let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
+    let mut responses = voice_profile::Responses::default();
     let mut fragments = voice_profile::Fragments::default();
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
@@ -348,7 +349,7 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         let (k,b)=match next{Ok(x)=>x,Err(e)=>return Err(e)};
         read=Box::pin(next_frame(&mut r));
         if k==0{
-            if !profile.live(){return Ok(seq>0 && !speaking)}
+            if !profile.live(){if probe.is_some(){responses.finish()?;} return Ok(seq>0 && !speaking)}
             ensure!(ready);
             timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
             closing=true;
@@ -368,12 +369,14 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         match v["type"].as_str().unwrap_or_default(){
         "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
         "session.updated" if !profile.live()=>{
-           if probe.is_some(){ensure!(!ready);profile.identity(&v)?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
+           if probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
            ready=true;
         },
         "input_audio_buffer.speech_started"=>{speaking=true;audio.clear();idle=Instant::now()},
+        "response.created" if probe.is_some() && !profile.live()=>responses.created(&v["response"])?,
         "response.done"=>{
-        ensure!(!profile.live() && (probe.is_none() || ready));
+        ensure!(!profile.live());
+        if probe.is_some(){responses.done(&v["response"])?;}
         let mut t=p.begin().await?;
         sqlx::query("select id from slots where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() for update").bind(c.id).bind(c.f).fetch_one(&mut *t).await?;
         costs::meter(&mut t,c.id,"realtime",&v["response"]).await?;
@@ -389,6 +392,7 @@ async fn media(s: TcpStream, p: &PgPool, c: &Call) -> Result<bool> {
         }
         "conversation.item.input_audio_transcription.completed"=>{
         ensure!(!profile.live());
+        if probe.is_some(){responses.transcript()?;}
         idle=Instant::now();speaking=false;
         utterance(p,c,&mut seq,v["transcript"].as_str().unwrap_or_default()).await?;
         }

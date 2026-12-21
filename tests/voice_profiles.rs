@@ -97,3 +97,27 @@ fn fragments_and_finalization() {
         assert!(f.closed(&bad).is_err());
     }
 }
+
+#[test]
+fn realtime_receipts() {
+    use secretary::voice_profile::Responses;
+    let mut r = Responses::default();
+    let done =
+        json!({"id":"r1","status":"completed","usage":{"input_tokens":10,"output_tokens":4}});
+    assert!(r.transcript().is_err());
+    assert!(r.finish().is_err());
+    assert!(r.done(&done).is_err());
+    r.ready().unwrap();
+    r.transcript().unwrap();
+    assert!(r.finish().is_err());
+    r.created(&done).unwrap();
+    assert!(r.finish().is_err());
+    assert!(r.done(&json!({"id":"other"})).is_err());
+    assert!(r.done(&json!({"id":"r1","status":"completed"})).is_err());
+    r.done(&done).unwrap();
+    assert!(r.done(&done).is_err());
+    assert!(r.created(&done).is_err());
+    r.finish().unwrap();
+    r.created(&json!({"id":"r2"})).unwrap();
+    assert!(r.finish().is_err());
+}

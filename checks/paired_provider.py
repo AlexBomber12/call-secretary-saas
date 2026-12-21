@@ -24,6 +24,27 @@ async def session(ws, lang, speak, model=None, receipts=None):
     heard = []
     silent = 0
     opened = False
+
+    async def reply(text):
+        if not model or live:
+            await speak(ws, text, lang=lang, live=live)
+            return
+        response = {"id": str(uuid.uuid4())}
+        await ws.send_json({"type": "response.created", "response": response})
+        await speak(ws, text, lang=lang)
+        await ws.send_json(
+            {
+                "type": "response.done",
+                "response": {
+                    **response,
+                    "status": "completed",
+                    "usage": {"input_tokens": 20, "output_tokens": 7},
+                },
+            }
+        )
+        if not index:
+            receipts.append(model)
+
     async for msg in ws:
         event = msg.json()
         if not configured and model:
@@ -72,7 +93,7 @@ async def session(ws, lang, speak, model=None, receipts=None):
             await ws.send_json({"type": "session.updated", "session": identity})
         if event["type"] == "response.create" and not opened:
             opened = True
-            await speak(ws, greeting, lang=lang)
+            await reply(greeting)
         if event["type"] != (
             "session.input_audio.append" if live else "input_audio_buffer.append"
         ):
@@ -117,21 +138,10 @@ async def session(ws, lang, speak, model=None, receipts=None):
                         "transcript": line,
                     }
                 )
-                if model and not index:
-                    await ws.send_json(
-                        {
-                            "type": "response.done",
-                            "response": {
-                                "id": token,
-                                "usage": {"input_tokens": 20, "output_tokens": 7},
-                            },
-                        }
-                    )
-                    receipts.append(model)
             index += 1
             # Both base-price branches leave the same pause for a remote hang-up.
             if key == "base":
                 await asyncio.sleep(0.8)
                 if ws.closed:
                     return
-            await speak(ws, LINES[lang][action(key)], lang=lang, live=live)
+            await reply(LINES[lang][action(key)])
