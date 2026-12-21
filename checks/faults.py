@@ -316,6 +316,53 @@ sock.sendall(bytes(3))
 sock.close()
 check(lambda: count("utterances where id='%s' and body='monologue-finished'" % meta["id"]) == 1)
 check(lambda: count("slots where state='active'") == 0)
+for mode in ("asr-commit", "asr-delayed", "asr-late-start"):
+    inject(mode)
+    sock, meta = connect(1)
+    sock.settimeout(4)
+    assert len(sock.recv(323, socket.MSG_WAITALL)) == 323
+    if mode == "asr-late-start":
+        sock.sendall(bytes([16,1,64])+bytes([0,8])*160)
+    if mode == "asr-commit":
+        sock.sendall(bytes(3))
+    sock.close()
+    check(lambda: count("calls where id='%s' and outcome='complete'" % meta["id"]) == 1)
+    assert sql("select string_agg(body,',' order by seq) from utterances where id='%s'" % meta["id"]) == "turn-0,callback at five"
+print("PASS hangup preserves last words after commit and delayed ASR")
+inject("many-turns")
+sock, meta = connect(1)
+check(lambda: count("utterances where id='%s'" % meta["id"]) == 40, 8)
+sock.close()
+check(lambda: count("calls where id='%s' and outcome='complete'" % meta["id"]) == 1)
+print("PASS forty short turns")
+inject("idle-success")
+sock, meta = connect(1)
+sock.settimeout(36)
+notice = bytearray()
+while frame:=sock.recv(323, socket.MSG_WAITALL):
+    assert len(frame)==323 and frame[:3]==bytes([16,1,64])
+    notice.extend(frame[3:])
+sock.close()
+lang = sql("select settings->>'language' from calls where id='%s'" % meta["id"])
+lang = lang if lang in ("it", "ru") else "en"
+def padded(kind):
+    pcm = Path(f"/checks/{kind}-{lang}.sln").read_bytes()
+    assert 16000 < len(pcm) <= 64000 and any(pcm)
+    return pcm + bytes(-len(pcm) % 320)
+assert notice == padded("ask") + padded("bye")
+check(lambda: count("calls where id='%s' and outcome='complete'" % meta["id"]) == 1)
+print("PASS idle after message closes normally")
+inject("idle-resume")
+sock, meta = connect(1)
+sock.settimeout(36)
+for _ in range(len(padded("ask"))//320+1):
+    assert len(sock.recv(323, socket.MSG_WAITALL)) == 323
+sock.sendall(bytes([16,1,64])+bytes([0,8])*160)
+check(lambda: count("utterances where id='%s' and body='one more thing'" % meta["id"]) == 1)
+sock.sendall(bytes(3))
+sock.close()
+check(lambda: count("calls where id='%s' and outcome='complete'" % meta["id"]) == 1)
+print("PASS caller can interrupt the goodbye")
 inject("asr-pending")
 sock, meta = connect(1)
 check(lambda: count("utterances where id='%s' and body='previous-turn'"%meta["id"]) == 1)

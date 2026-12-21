@@ -301,6 +301,19 @@ async def audio(r):
                 )
             if mode=="upstream-error":
                 await ws.send_json({"type":"error"})
+            if mode in ("asr-commit", "asr-delayed", "asr-late-start", "idle-success", "idle-resume", "many-turns"):
+                for n in range(40 if mode == "many-turns" else 1):
+                    await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":str(n),"transcript":f"turn-{n}"})
+                if mode == "asr-late-start":
+                    await ws.send_json({"type":"response.output_audio.delta","item_id":"sync","content_index":0,"delta":base64.b64encode(bytes(960)).decode()})
+                elif mode.startswith("asr-"):
+                    await ws.send_json({"type":"input_audio_buffer.speech_started","item_id":"last"})
+                    if mode == "asr-delayed":
+                        await ws.send_json({"type":"input_audio_buffer.speech_stopped","item_id":"last"})
+                    await ws.send_json({"type":"response.output_audio.delta","item_id":"sync","content_index":0,"delta":base64.b64encode(bytes(960)).decode()})
+                    if mode == "asr-delayed":
+                        await asyncio.sleep(.8)
+                        await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":"last","transcript":"callback at five"})
             if mode=="asr-pending":
                 for item in ["first","second"]:
                     for edge in ["started","stopped"]:
@@ -325,6 +338,14 @@ async def audio(r):
                 else:
                     for _ in range(40):
                         await ws.send_json(chunk)
+        if mode in ("asr-late-start", "idle-resume") and event["type"]=="input_audio_buffer.append":
+            await asyncio.sleep(.1)
+            await ws.send_json({"type":"input_audio_buffer.speech_started","item_id":"last"})
+            if mode=="idle-resume":
+                await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":"last","transcript":"one more thing"})
+        if mode in ("asr-commit","asr-late-start") and event["type"]=="input_audio_buffer.commit":
+            await asyncio.sleep(.3)
+            await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":"last","transcript":"callback at five"})
         if mode=="barge" and event["type"]=="conversation.item.truncate":
             assert event["item_id"]=="cut-me" and event["content_index"]==0 and 0<=event["audio_end_ms"]<=60
             await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","transcript":"truncate-received"})

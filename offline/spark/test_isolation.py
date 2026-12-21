@@ -43,6 +43,18 @@ class Isolation(unittest.TestCase):
     def test_isolation(self):
         rendered = config()
         validate(rendered)
+        omitted = copy.deepcopy(rendered)
+        bind = omitted["services"]["tts"]["volumes"][0]["bind"]
+        bind.pop("create_host_path", None)
+        validate(omitted)
+        for enabled in (True, "false", None, 0):
+            bind["create_host_path"] = enabled
+            with self.assertRaises(ValueError):
+                validate(omitted)
+        bind.pop("create_host_path")
+        with patch("run.Path.read_bytes", return_value=b"unreviewed"):
+            with self.assertRaises(ValueError):
+                validate(omitted)
         for key, value in (
             ("network_mode", "host"),
             ("ports", [8080]),

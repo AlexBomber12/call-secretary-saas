@@ -16,18 +16,22 @@ def send(v):
             raise ValueError()
 
 
-def presented_number(number, presentation):
+def presented_number(number, presentation, did=None):
     # Asterisk presentation bits 0..3 mean allowed. Unknown or restricted
     # identities must not influence the greeting, even if digits are present.
     import re
     if presentation not in ("0", "1", "2", "3"):
         return None
+    # National format is meaningful only on a verified Italian route.
+    # Preserve the geographic zero. Never interpret 00 as a local prefix.
+    if did and did.startswith("+39") and re.fullmatch(r"(?:3[0-9]{9}|0[1-9][0-9]{4,9})", number):
+        return "+39" + number
     match = re.fullmatch(r"(?:[+]|00)([1-9][0-9]{3})[0-9]{3,11}", number)
     return "+"+number.lstrip("+").removeprefix("00") if match else None
 
 
-def language_prefix(number, presentation):
-    caller=presented_number(number,presentation)
+def language_prefix(number, presentation, did=None):
+    caller=presented_number(number,presentation,did)
     return caller[1:5] if caller else None
 
 
@@ -94,9 +98,9 @@ elif __name__ == "__main__":
         if not all(re.match(r"^<?sip:" + re.escape(did) + "@", x) for x in pair):
             sys.exit(1)
         send(dict(id=cid, time=int(time.time() * 1000), ingress=route, did=did,
-                  caller=presented_number(env.get("agi_callerid",""),env.get("agi_callingpres")),
+                  caller=presented_number(env.get("agi_callerid",""),env.get("agi_callingpres"), did),
                   language_prefix=language_prefix(env.get("agi_callerid", ""),
-                                                  env.get("agi_callingpres"))))
+                                                  env.get("agi_callingpres"), did)))
         path.unlink(missing_ok=True)
         print("SET VARIABLE CALL_UUID " + cid, flush=True)
         input()

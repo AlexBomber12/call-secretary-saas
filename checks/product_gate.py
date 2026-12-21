@@ -15,6 +15,10 @@ SUITES = {
     "faults": (
         "phone heard local fallback",
         "neutral fallback frames",
+        "hangup preserves last words",
+        "caller can interrupt the goodbye",
+        "forty short turns",
+        "idle after message closes normally",
         "hangup with outstanding transcription",
         "upstream timeout, barge-in",
         "graceful voice drain",

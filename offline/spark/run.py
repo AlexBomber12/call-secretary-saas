@@ -1,5 +1,6 @@
 """Local only. Never accept a target, URL, filename or external caller audio."""
 
+import hashlib
 import io
 import json
 import os
@@ -36,6 +37,19 @@ def config():
             cwd=ROOT,
             timeout=20,
         )
+    )
+
+
+def denies_creation(bind):
+    if not isinstance(bind, dict):
+        return False
+    if "create_host_path" in bind:
+        return bind["create_host_path"] is False
+    # Some Compose encoders omit false. Only accept that encoding for the
+    # reviewed file with all three bind mounts explicitly set to false.
+    source = (ROOT / "compose.yaml").read_bytes()
+    return hashlib.sha256(source).hexdigest() == (
+        "b7f1a7268a8be4e2cca5f9f61d9176b948af983b49497aeb3631df0b994b8c33"
     )
 
 
@@ -111,7 +125,7 @@ def validate(manifest):
                 not rel
                 or mount["type"] != "bind"
                 or not mount["read_only"]
-                or mount["bind"]["create_host_path"]
+                or not denies_creation(mount.get("bind"))
                 or Path(mount["source"]) != ROOT / rel
                 or (ROOT / rel).resolve() != ROOT / rel
             ):
