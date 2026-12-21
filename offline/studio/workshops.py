@@ -151,13 +151,15 @@ def estimate(data):
     return pilot.estimate(data, max_seconds=200)
 
 
-def change(root, case, old, new, recording=None, cost=None, *, file=FILE):
+def change(
+    root, case, old, new, recording=None, cost=None, *, file=FILE, revision=None
+):
     with pilot.ledger(root / file) as db:
         check(
             db.execute(
-                """update series set state=?,recording=coalesce(recording,?),estimate=?
+                """update series set state=?,recording=coalesce(recording,?),estimate=?,revision=coalesce(?,revision)
             where scenario=? and state=? and (recording is null or recording=?)""",
-                (new, recording, cost, case, old, recording),
+                (new, recording, cost, revision, case, old, recording),
             ).rowcount
             == 1
         )
@@ -318,11 +320,13 @@ async def transfer_unused(root, revision, history):
     return await run_series(root, revision, FIELD_FILE, jobs)
 
 
-async def run_series(root, revision, file, jobs, *, progress=False):
+async def run_series(root, revision, file, jobs, *, progress=False, checkpoint=None):
     archive = root / "synthetic.sqlite"
     credential = pilot.credential()
     for case, language in jobs:
-        change(root, case, "reserved", "started", file=file)
+        if checkpoint:
+            checkpoint("claim")
+        change(root, case, "reserved", "started", file=file, revision=revision)
         if progress or __name__ == "__main__":
             print(f"Starting {case} ({language})", flush=True)
 
@@ -332,8 +336,17 @@ async def run_series(root, revision, file, jobs, *, progress=False):
             check(signal["caller_active_ms"] and signal["secretary_active_ms"])
 
         recording = await transport.run(
-            archive, revision, case, language, MODELS, credential, on_capture=link
+            archive,
+            revision,
+            case,
+            language,
+            MODELS,
+            credential,
+            on_capture=link,
+            **({"checkpoint": checkpoint} if checkpoint else {}),
         )
+        if checkpoint:
+            checkpoint("settle")
         data = studio.get(archive, recording, int(time.time()))
         check(
             data["source"] == "live_pair"

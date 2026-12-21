@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import uuid
 import wave
@@ -564,7 +565,7 @@ def start(trace, side):
     return json.dumps({"type": "session.start", "session": config})
 
 
-async def bridge(peers, trace, frames=None):
+async def bridge(peers, trace, frames=None, *, checkpoint=None):
     """Two already authorized, fresh WebSockets. The caller owns transport and budget."""
     if frames is None:
         frames = frame_limit(trace.case)
@@ -581,6 +582,9 @@ async def bridge(peers, trace, frames=None):
     queues = [bytearray(), bytearray()]
     ids = [None, None]
     closing = False
+
+    mark = checkpoint or (lambda phase: None)
+    mark("handshake")
 
     async def session(i):
         peer = peers[i]
@@ -599,7 +603,9 @@ async def bridge(peers, trace, frames=None):
             kind = e["type"]
             if kind == "session.output_audio.delta":
                 data = base64.b64decode(e["delta"], validate=True)
-                check(len(data) % 2 == 0 and len(data) + len(queues[i]) <= 240000)
+                check(len(data) % 2 == 0)
+                if len(data) + len(queues[i]) > 240000:
+                    raise ValueError("audio backlog")
                 if not closing:
                     queues[i].extend(data)
             elif kind == "session.output_transcript.delta":
@@ -624,9 +630,9 @@ async def bridge(peers, trace, frames=None):
                 )
                 trace.receipts[i] = seconds
                 return
-            elif kind == "error" or kind.startswith(
-                ("session.delegation", "response.")
-            ):
+            elif kind == "error":
+                raise ValueError("provider event")
+            elif kind.startswith(("session.delegation", "response.")):
                 raise ValueError("forbidden event")
         raise ValueError("event cap")
 
@@ -648,6 +654,7 @@ async def bridge(peers, trace, frames=None):
                     group.create_task(session(i))
             check(ids[0] != ids[1])
             tasks = [asyncio.create_task(reader(i)) for i in range(2)]
+            mark("media")
             start_time = time.monotonic()
             idle = 0
             for n in range(frames):
@@ -680,6 +687,9 @@ async def bridge(peers, trace, frames=None):
             else:
                 trace.termination = "time_limit"
         finally:
+            failed = sys.exc_info()[0] is not None
+            if not failed:
+                mark("live_receipts")
             closing = True
             try:
                 async with asyncio.timeout(5):
@@ -689,6 +699,10 @@ async def bridge(peers, trace, frames=None):
                     )
                     if tasks:
                         await asyncio.gather(*tasks)
+            except Exception:
+                # A secondary failure while closing must not mask the original fault.
+                if not failed:
+                    raise
             finally:
                 for task in tasks:
                     task.cancel()

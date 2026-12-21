@@ -51,7 +51,11 @@ jobs:
           python3 -B offline/studio/test_field.py
           python3 -B offline/studio/test_sample.py
           python3 -B offline/studio/test_profiles.py
+          python3 -B offline/studio/test_campaign.py
+          python3 -B offline/studio/test_ab.py
+          python3 -IB offline/studio/ab.py preview
           bash -n offline/studio/pilot.sh
+          bash offline/studio/test_launcher.sh
           python3 -B offline/studio/test_studio.py
           bash -n offline/studio/install.sh
           bash -n offline/studio/smoke.sh

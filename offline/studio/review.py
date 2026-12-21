@@ -20,9 +20,13 @@ TASKS = {
 }
 
 
-async def capture(db, revision, case, language, peers, models, frames=None):
+async def capture(
+    db, revision, case, language, peers, models, frames=None, *, checkpoint=None
+):
     trace = studio.Trace(revision, case, language, models)
-    await studio.bridge(peers, trace, frames)
+    await studio.bridge(peers, trace, frames, checkpoint=checkpoint)
+    if checkpoint:
+        checkpoint("archive")
     return studio.save(db, trace, int(time.time()))
 
 

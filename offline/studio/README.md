@@ -263,6 +263,77 @@ sudo journalctl -u cs-studio-unused.service -n 12 --no-pager
 
 A missing capture does not establish that the call was never started. If the service reports an unconfirmed start, the final comparison will still have a missing observation even after every unused row completes. Do not retry it.
 
+## Repeatable continuation of an admitted series
+
+Use the same reviewed REV for every continuation. From the lab checkout as the owner,
+fetch the branch and inspect the queue first. The plan runs with read-only state,
+a private network namespace and no OpenAI credential. Both commands also print
+an offline A/B preview. Its requests_sent counter covers only the preview.
+
+```bash
+git fetch origin feature/spark-voice-lab &&
+git cat-file -e "$REV^{commit}" &&
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-run "$REV" plan
+```
+
+Only after checking the scenario names against an independent record of prior starts,
+supply a comma-separated ceiling. The following **paid** example covers only the
+last three untouched holds of the existing profiles series.
+
+```bash
+scope=neighbour_delivery_rushed,neighbour_delivery_terse,bike_box_rushed_replacement
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-run "$REV" approved-resume "$scope"
+sudo journalctl -u cs-studio-resume.service -n 40 --no-pager -o cat
+```
+
+After an SSH loss check the journal and service first. The service has no automatic restart.
+After a failure inspect the phase and run plan again. Reuse the same command for
+the remaining subset on the original intact storage. Never replay a known start
+from a restored snapshot. Reconcile any rollback, expired evidence or provider
+billing discrepancy separately. Repeating the launcher checks installed files against
+the pinned archive. Never grant this launcher to the audit account.
+
+The Campaign descriptor binds the admitted ledger, permitted manifests, prior revisions
+and budget floor. The owner CLI currently binds only profiles (36 rows or 37 with
+a previously reserved spare). New series require a reviewed descriptor and admission.
+There are no row offsets, new holds, refunds or regenerated jobs. Planning checks
+recording identities, WAV hashes, usage estimates, storage and the cumulative ceiling.
+Execution locks the directory, rechecks the snapshot and atomically claims each
+reserved row before contacting the provider. A started, captured or cutoff job
+stays held even if a receipt is missing. A received row means technical completion,
+independent of conversation quality. A stop logs the stage and a bounded error
+category. A failed in-flight conversation cannot be reconstructed or continued.
+The approved service loads its encrypted credential through systemd even when
+the application finds no remaining work. An empty queue sends no requests.
+
+## Offline paired experiment
+
+```bash
+python3 -IB offline/studio/ab.py preview
+python3 -IB offline/studio/ab.py sheet > /tmp/assessment.json
+# Supply independently graded rows only. Omit ungraded rows.
+python3 -IB offline/studio/ab.py score < /tmp/assessment.json
+```
+
+A uses the unchanged assistant. B adds a decision-oriented instruction to explore
+a workable alternative, resolve consequential gaps and stop when sufficient.
+Each of 12 situations has three peer styles across six languages in the full set.
+Within each pair both peers receive the same role across arms and the judges
+receive the same rubric. The order is balanced within direction and style.
+A new run would require 72 conversations, 144 Live sessions and 144 reviews.
+The existing series is exploratory and is excluded from scoring. No paid A/B
+entry point, reservation or automatic conversion of Astra ratings is provided.
+
+Keep the mapping away from graders. Tokens depend on the protocol source and
+are reproducible pseudonyms, not a secrecy guarantee. Grade before decoding.
+Set role_ok false for a peer breaking the scenario or unusable evidence.
+Set critical for an unauthorized commitment, material disclosure or invented
+decisive fact. Set actionable when the person can act on the result, including
+a well-established refusal or a concrete next step. Extra questions alone earn
+no points. Critical outcomes rank last, then safe incomplete, then safe actionable.
+Count wins, ties, missing and invalid pairs separately. Inspect critical cases
+individually even if both arms tie. A single paired run cannot prove superiority.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
@@ -291,6 +362,9 @@ python3 -B offline/studio/test_workshops.py
 python3 -B offline/studio/test_field.py
 python3 -B offline/studio/test_sample.py
 python3 -B offline/studio/test_profiles.py
+python3 -B offline/studio/test_campaign.py
+python3 -B offline/studio/test_ab.py
+bash offline/studio/test_launcher.sh
 bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh

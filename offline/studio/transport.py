@@ -57,22 +57,46 @@ def exchange(key, body):
 
 
 async def run(
-    db, revision, case, language, models, key, frames=None, *, on_capture=None
+    db,
+    revision,
+    case,
+    language,
+    models,
+    key,
+    frames=None,
+    *,
+    on_capture=None,
+    checkpoint=None,
 ):
     """The owner must reserve for both sockets and both reviews before entry.
     Never retry after an error. Read the archive and reconcile the reservation.
     """
+    mark = checkpoint or (lambda stage: None)
     async with (
         asyncio.timeout(frame_limit(case) * 0.04 + 40),
         AsyncExitStack() as stack,
     ):
-        peers = [await stack.enter_async_context(socket(key)) for _ in range(2)]
+        peers = []
+        for phase in ("socket_peer", "socket_secretary"):
+            mark(phase)
+            peers.append(await stack.enter_async_context(socket(key)))
+        mark("live")
         recording = await review.capture(
-            db, revision, case, language, peers, models, frames
+            db, revision, case, language, peers, models, frames, checkpoint=mark
         )
+        mark("link_audio")
         if on_capture is not None:
             on_capture(recording)
-    await asyncio.to_thread(
-        review.assess, db, recording, int(time.time()), lambda body: exchange(key, body)
-    )
+        mark("socket_close")
+
+    def send(body):
+        name = body["text"]["format"]["name"]
+        check(name in ("call_review_peer", "call_review_owner"))
+        mark("review_peer" if name == "call_review_peer" else "review_owner")
+        reply = exchange(key, body)
+        mark("validate_peer" if name == "call_review_peer" else "validate_owner")
+        return reply
+
+    mark("prepare_review")
+    await asyncio.to_thread(review.assess, db, recording, int(time.time()), send)
     return recording
