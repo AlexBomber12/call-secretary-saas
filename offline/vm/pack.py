@@ -78,6 +78,9 @@ with (D / ("app-" + sys.argv[1])).open("wb") as f:
         for p in Path(folder).glob("*"):
             if p.is_file():
                 entry(p.as_posix(), data=p.read_bytes().replace(b"\r\n", b"\n"))
+    if sys.argv[1] == "faults":
+        for notice in Path("src/fallback").glob("*-*.sln"):
+            entry("checks/" + notice.name, data=notice.read_bytes())
     if sys.argv[1] in ("browser", "full"):
         root = Path("web/build")
         assert (root / "index.html").exists()
