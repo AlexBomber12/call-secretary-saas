@@ -47,7 +47,7 @@ def start(r):
         "session": {
             "type": "realtime",
             "instructions": prompt,
-            "max_output_tokens": 512,
+            "max_output_tokens": 2048,
             "output_modalities": ["audio"],
             "tools": [],
             "audio": {
@@ -116,6 +116,10 @@ def audible(e):
     return any(abs(x) > 320 for x in array("h", data))
 
 
+class TerminalResponse(Exception):
+    """Known terminal status and accounted usage, never a successful reply."""
+
+
 async def realtime_turn(ws, model, pcm, charges):
     require(len(charges) < 3)
     t = clock()
@@ -140,10 +144,25 @@ async def realtime_turn(ws, model, pcm, charges):
         k = e["type"]
         if k == "response.done":
             obj = e["response"]
+            require(obj.get("id") == key, "response_id_mismatch")
+            status = obj.get("status")
             require(
-                obj["id"] == key and obj["status"] == "completed", "incomplete_response"
+                status in ("completed", "failed", "cancelled", "incomplete"),
+                "unknown_status",
             )
-            charges[key] = tokens(model, obj["usage"])
+            require(isinstance(obj.get("usage"), dict), "missing_usage")
+            charges[key] = tokens(model, obj["usage"], 2048)
+            if status != "completed":
+                details = obj.get("status_details")
+                reason = details.get("reason") if isinstance(details, dict) else None
+                if reason not in (
+                    "max_output_tokens",
+                    "content_filter",
+                    "client_cancelled",
+                    "turn_detected",
+                ):
+                    reason = "other"
+                raise TerminalResponse(status + "_" + reason)
             return text, delay
         if k.startswith("response.output_audio"):
             require(e.get("response_id") == key)
@@ -209,7 +228,7 @@ async def exercise(ws, r, clips, live_turn=live_turn):
         require(
             inp["turn_detection"] is None
             and not inp.get("transcription")
-            and session["max_output_tokens"] == 512
+            and session["max_output_tokens"] == 2048
             and not session["tools"],
             "unbounded_session",
         )
@@ -230,11 +249,16 @@ async def exercise(ws, r, clips, live_turn=live_turn):
         heard.append(reply)
         delays.append(delay)
 
-    await turn(None)
-    await turn(r["case"])
-    extra = follow(r["case"], heard[1])
-    if extra:
-        await turn(extra)
+    failure = None
+    try:
+        await turn(None)
+        await turn(r["case"])
+        extra = follow(r["case"], heard[1])
+        if extra:
+            await turn(extra)
+    except TerminalResponse as terminal:
+        failure = str(terminal)
+        heard.clear()
     receipt = {"session": hashlib.sha256(sid.encode()).hexdigest()}
     if live:
         await send(ws, "session.close")
@@ -257,7 +281,8 @@ async def exercise(ws, r, clips, live_turn=live_turn):
         "receipt": receipt,
         "heard": heard,
         "sent": sent,
-        "delay": delays[1],
+        "delay": delays[1] if len(delays) > 1 else None,
+        "failure": failure,
         "delays": delays,
     }
 

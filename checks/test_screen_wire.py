@@ -100,6 +100,41 @@ class Wire(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["cost"], 3334)
         self.assertEqual(result["delay"], 250)
 
+    async def test_terminal_usage(self):
+        class Partial(Peer):
+            async def recv(self):
+                e = self.queue.pop(0)
+                if self.gens == 2 and e["type"] == "response.done":
+                    e["response"].update(
+                        status="incomplete",
+                        status_details={
+                            "reason": "max_output_tokens",
+                            "error": "private",
+                        },
+                    )
+                return w.json.dumps(e)
+
+        row = s.plan()[2]
+        result = await w.exercise(Partial(row), row, {"I1": b"xx" * 4800})
+        self.assertEqual(result["cost"], 3200)
+        self.assertEqual(result["failure"], "incomplete_max_output_tokens")
+        self.assertNotIn("private", str(result))
+        self.assertFalse(result["heard"])
+
+    async def test_mismatch_and_absent_usage(self):
+        for fault in ({"id": "other"}, {"usage": None}):
+
+            class Unconfirmed(Peer):
+                async def recv(self, fault=fault):
+                    e = self.queue.pop(0)
+                    if e["type"] == "response.done":
+                        e["response"].update(status="failed", **fault)
+                    return w.json.dumps(e)
+
+            r = s.plan()[3]
+            with self.assertRaises(s.Stop):
+                await w.exercise(Unconfirmed(r), r, {})
+
     async def test_overlap(self):
         from unittest.mock import patch
 

@@ -22,6 +22,44 @@ class Gate(unittest.TestCase):
             s.reserve(p, b)
             self.assertEqual(s.summary(p)["spent_upper_micros"], 123)
 
+    def test_carry(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = Path(d) / "old"
+            new = Path(d) / "new"
+            rows = s.plan()
+            with self.assertRaises(s.Stop):
+                s.carry(old, new)
+            for i, cost in enumerate((20000, 22500)):
+                s.reserve(old, rows[i])
+                s.settle(
+                    old,
+                    rows[i],
+                    cost,
+                    {},
+                    "correct" if i else "inconclusive",
+                    845 if i else None,
+                )
+            s.reserve(old, rows[2])
+            retained = old.read_bytes()
+            s.carry(old, new)
+            self.assertEqual(retained, old.read_bytes())
+            self.assertEqual(s.summary(new)["prior_ceiling_micros"], 13042500)
+            self.assertEqual(s.summary(new)["remaining_micros"], 86957500)
+            with self.assertRaises(s.Stop):
+                s.carry(old, new)
+            with self.assertRaises(s.Stop):
+                s.reserve(new, rows[0])
+            next_rows = s.plan(True)
+            self.assertEqual(next_rows[0]["model"], s.MODELS[3])
+            self.assertEqual(
+                len({x["id"] for x in rows} & {x["id"] for x in next_rows}), 0
+            )
+            for r in next_rows[:6]:
+                s.reserve(new, r)
+                s.settle(new, r, s.HOLD, {}, "incorrect", 500)
+            with self.assertRaises(s.Stop):
+                s.reserve(new, next_rows[6])
+
     def test_cap(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "ledger"

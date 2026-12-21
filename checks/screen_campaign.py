@@ -20,7 +20,8 @@ import spark_screen as s
 from voice_quality import cards
 
 STATE = Path("/var/lib/cs-screen")
-LEDGER = STATE / "campaign.sqlite"
+SECOND = ROOT == Path("/opt/cs-screen-v2")
+LEDGER = STATE / ("recheck.sqlite" if SECOND else "campaign.sqlite")
 PUBLIC = Path("/run/cs-screen/progress.json")
 JUDGE = "qwen4:35b-a3b"
 DIGEST = "2590105c1e3ff8b0af8a47323af2ad954b1d4d547ff93b56ec765f9967d397cd"
@@ -179,9 +180,13 @@ async def trial(path, r, clips, invoke, review):
     s.reserve(path, r)
     result = await invoke(r, clips)
     # Persist usage before local evaluation. Never retry a paid trial on judge failure.
-    s.settle(
-        path, r, result["cost"], result["receipt"], "inconclusive", result["delay"]
-    )
+    receipt = result["receipt"].copy()
+    failure = result.get("failure")
+    if failure:
+        receipt["failure"] = failure
+    s.settle(path, r, result["cost"], receipt, "inconclusive", result["delay"])
+    if failure:
+        raise s.Stop(failure)
     if r["case"] == "I7":
         # No transcript, judge request or speech persisted on refusal.
         verdict = "inconclusive"
@@ -197,7 +202,7 @@ async def trial(path, r, clips, invoke, review):
 
 def publish(stage):
     counts = s.summary(LEDGER)
-    table = audit.assess(s.plan(), s.observations(LEDGER))
+    table = audit.assess(s.plan(SECOND), s.observations(LEDGER))
     payload = json.dumps(
         dict(
             stage=stage,
@@ -212,6 +217,7 @@ def publish(stage):
     tmp.write_text(payload)
     tmp.chmod(0o644)
     tmp.replace(PUBLIC)
+    print(payload, flush=True)
 
 
 async def run():
@@ -231,7 +237,7 @@ async def run():
     counts = s.summary(LEDGER)
     s.require(counts["held_micros"] == 0, "unconfirmed_spend")
     s.require(counts["completed"] == 0, "already_started")
-    rows = s.plan()
+    rows = s.plan(SECOND)
     s.require(len(rows) == 192 and len({r["id"] for r in rows}) == 192)
     for r in rows[::4]:
         clips_for(r)
@@ -260,15 +266,20 @@ if __name__ == "__main__":
     if (
         os.getuid() == 0
         or sys.argv[1:]
-        or ROOT != Path("/opt/cs-screen")
+        or ROOT not in (Path("/opt/cs-screen"), Path("/opt/cs-screen-v2"))
         or not sys.flags.isolated
     ):
         sys.exit("requires installed isolated service")
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
+            if SECOND:
+                s.carry(STATE / "campaign.sqlite", LEDGER)
             asyncio.run(run())
         except Exception as exc:  # noqa: BLE001 - never expose raw provider or credential errors
             code = str(exc) if isinstance(exc, s.Stop) else type(exc).__name__
-            publish("blocked_" + code)
+            if not SECOND or LEDGER.is_file():
+                publish("blocked_" + code)
+            else:
+                print(json.dumps({"stage": "blocked_" + code}), flush=True)
             sys.exit(1)

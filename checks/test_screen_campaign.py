@@ -8,6 +8,33 @@ import spark_screen as s
 
 
 class Campaign(unittest.TestCase):
+    def test_audit_summary(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "revision").write_text("a" * 40)
+            sink = io.StringIO()
+            db = root / "ledger"
+            with (
+                patch.multiple(c, ROOT=root, LEDGER=db, PUBLIC=root / "private.json"),
+                redirect_stdout(sink),
+            ):
+                r = s.plan()[0]
+                s.reserve(db, r)
+                c.publish("canary")
+                s.settle(db, r, 1024, {"id": "private-marker"}, "inconclusive", 200)
+                c.publish("checked")
+            first, last = map(json.loads, sink.getvalue().splitlines())
+            self.assertEqual(first["held_micros"], s.HOLD)
+            self.assertEqual(last["spent_upper_micros"], 1024)
+            self.assertEqual(last["completed"], 1)
+            self.assertNotIn("private-marker", sink.getvalue())
+            self.assertEqual(json.loads((root / "private.json").read_text()), last)
+
     def test_calibration(self):
         from unittest.mock import patch
 
@@ -57,6 +84,23 @@ class Campaign(unittest.TestCase):
             self.assertEqual(c.audit.assess(s.plan(), observations)["state"], "BLOCKED")
             with self.assertRaises(s.Stop):
                 s.reserve(ledger, s.plan()[0])
+
+    def test_billed_incomplete_stops(self):
+        async def sample(*args):
+            return {
+                "cost": 2500,
+                "receipt": {},
+                "delay": None,
+                "failure": "incomplete_max_output_tokens",
+            }
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ledger"
+            with self.assertRaisesRegex(s.Stop, "incomplete_max_output_tokens"):
+                asyncio.run(c.trial(p, s.plan()[0], {}, sample, None))
+            self.assertEqual(s.summary(p)["spent_upper_micros"], 2500)
+            self.assertEqual(s.summary(p)["held_micros"], 0)
+            self.assertEqual(s.observations(p)[0]["verdict"], "inconclusive")
 
     def test_disconnect(self):
         async def lost(*args):

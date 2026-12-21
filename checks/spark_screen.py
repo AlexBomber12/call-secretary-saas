@@ -1,6 +1,7 @@
 """One fixed synthetic screening campaign. No transport or credential access here."""
 
 import contextlib
+import hashlib
 import json
 import math
 import random
@@ -10,7 +11,7 @@ from array import array
 from openai_voice import MODELS, schedule
 
 CAP = 100_000_000
-# Three explicit generations of up to 128k input and 512 output each.
+# Three explicit generations of up to 128k input and at most 2048 output each.
 # Charge all tokens at the uncached audio rate. Live has no hosted delegation.
 HOLD = 13_000_000
 LINES = {
@@ -68,8 +69,57 @@ def require(ok, code="invalid_evidence"):
         raise Stop(code)
 
 
-def plan():
-    return schedule()
+def plan(second=False):
+    rows = schedule()
+    if not second:
+        return rows
+    # Start with the clean Russian block. Retain all matched seeds, rotate order.
+    result = []
+    rows = rows[12:] + rows[:12]
+    for i in range(0, len(rows), 4):
+        for j in (0, 3, 2, 1):
+            row = rows[i + j]
+            row["id"] = hashlib.sha256(("v2/" + row["id"]).encode()).hexdigest()[:20]
+            result.append(row)
+    return result
+
+
+def carry(old, new):
+    require(old.is_file() and not new.exists(), "unexpected_campaign")
+    with contextlib.closing(
+        sqlite3.connect(old.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as c:
+        history = c.execute(
+            "select id,model,paid,verdict,delay from attempts order by rowid"
+        ).fetchall()
+    require(len(history) == 3, "history_mismatch")
+    ceiling = 0
+    for (key, model, paid, verdict, delay), r in zip(history, plan()[:3], strict=True):
+        require((key, model) == (r["id"], r["model"]), "history_mismatch")
+        if model in MODELS[:2]:
+            require(
+                type(paid) is int
+                and 0 < paid <= HOLD
+                and verdict in ("correct", "incorrect", "inconclusive"),
+                "history_mismatch",
+            )
+            ceiling += paid
+        else:
+            require((paid, verdict, delay) == (None, None, None), "history_mismatch")
+            ceiling += HOLD
+    with db(new) as c:
+        c.execute("create table prior(ceiling integer not null)")
+        c.execute("insert into prior values(?)", (ceiling,))
+
+
+def prior(c):
+    if not c.execute(
+        "select 1 from sqlite_master where type='table' and name='prior'"
+    ).fetchone():
+        return 0
+    values = c.execute("select ceiling from prior").fetchall()
+    require(len(values) == 1 and HOLD < values[0][0] <= 3 * HOLD, "history_mismatch")
+    return values[0][0]
 
 
 def line(r, key=None):
@@ -103,9 +153,10 @@ def channel(pcm, r):
     return array("h", (x for x in samples for _ in range(3))).tobytes()
 
 
-def tokens(model, u):
+def tokens(model, u, limit=512):
+    require(limit in (512, 2048))
     a, b = u.get("input_tokens"), u.get("output_tokens")
-    require(type(a) is int and 0 < a <= 128000 and type(b) is int and 0 < b <= 512)
+    require(type(a) is int and 0 < a <= 128000 and type(b) is int and 0 < b <= limit)
     require(model in MODELS[2:])
     return (a + 2 * b) * (32 if model == MODELS[2] else 10)
 
@@ -138,14 +189,15 @@ def reserve(path, r):
     with db(path) as c:
         applied = c.execute("select id,paid from attempts order by rowid").fetchall()
         require(all(v is not None for _, v in applied), "unconfirmed_spend")
-        rows = plan()
+        previous = prior(c)
+        rows = plan(bool(previous))
         require(
             len(applied) < len(rows)
             and rows[len(applied)] == r
             and [i for i, _ in applied] == [x["id"] for x in rows[: len(applied)]],
             "replay",
         )
-        require(sum(v for _, v in applied) + HOLD <= CAP, "budget")
+        require(previous + sum(v for _, v in applied) + HOLD <= CAP, "budget")
         c.execute("insert into attempts(id,model) values(?,?)", (r["id"], r["model"]))
 
 
@@ -185,6 +237,8 @@ def summary(path):
         ).fetchone()
         return {
             "completed": n,
+            "prior_ceiling_micros": prior(c),
+            "remaining_micros": CAP - prior(c) - total - HOLD * k,
             "spent_upper_micros": total,
             "held_micros": HOLD * k,
             "release": "BLOCKED",
