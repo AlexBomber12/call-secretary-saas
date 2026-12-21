@@ -45,6 +45,24 @@ gpt-transcribe and gpt-6-luna respectively. Further values require contract test
 The closed SERVER rehearsal has no provider egress. Model support, pricing, unit
 bounds and remote session closure still need separate qualification before paid use.
 
+## Final turns and normal silence (PV2, T12)
+
+After phone EOF, allow 300 ms for in-flight Realtime events. Commit open speech
+once if VAD has not committed it. Wait at most two seconds from EOF for pending
+transcription, subject to the existing lease and call limits. Missing completion
+means partial. A VAD start delayed beyond the settle window may still be missed.
+Require the callback phrase in storage for open, stopped and delayed-start cases.
+Keep the unresolved case as a negative control. Test forty short turns with an
+aggregate limit of 128 KiB, 512 turns and 4096 bytes per turn.
+
+After 20 silent seconds without pending work, play a local check-in, allow nine
+more seconds and play a goodbye. Both notices yield to speech. Verify both PCM
+streams and persistence when the caller resumes during goodbye. No success without
+a message. Local notices support Italian, Russian and English fallback.
+On verified +39 ingress, recognize national mobile and geographic presentations,
+retaining the geographic zero. Restrictions still override digits. Actual carrier
+format remains unverified. No schema change. Roll back gateway and voice together.
+
 ## Review trail
 
 Independent review found a late ASR completion race and an accounting race after

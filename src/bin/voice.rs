@@ -400,6 +400,10 @@ async fn conversation(
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut transcript = Transcript::default();
     let mut asked = false;
+    let mut saying_goodbye = false;
+    let mut last_blank = false;
+    let mut settle_by = final_by;
+    let mut flushed = false;
     let mut prompt: &[u8] = &[];
     let (check_in, goodbye): (&[u8], &[u8]) = match c.settings["language"].as_str() {
         Some("it") => (
@@ -429,14 +433,8 @@ async fn conversation(
                 continue;
             }
             // A normal idle close is not an upstream failure.
-            let _=play_notice(w,goodbye).await;
-            if !profile.live() {
-                if probe.is_some(){responses.finish()?;}
-                return Ok(transcript.seq>0);
-            }
-            ws.send(Message::text(r#"{"type":"session.close"}"#)).await?;
-            closing=true;
-            final_by=Instant::now()+sec(3);
+            saying_goodbye=true;
+            prompt=goodbye;
         }
         _=clock.tick(),if !closing && (!prompt.is_empty() || audio.ready())=>{
             if !prompt.is_empty(){
@@ -447,11 +445,31 @@ async fn conversation(
             timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
             prompt=&prompt[n..];
             idle=Instant::now();
+            if saying_goodbye && prompt.is_empty(){
+                closing=true;
+                if profile.live(){
+                    timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
+                    final_by=Instant::now()+sec(3);
+                } else {
+                    settle_by=Instant::now()+Duration::from_millis(300);
+                    final_by=Instant::now()+sec(2);
+                }
+            }
             continue;
             }
         let Some(packet)=audio.packet() else {continue};
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
         if speaking.is_none() { idle=Instant::now(); }
+        }
+        // The last append may still be in flight when the phone closes.
+        // Allow VAD to auto-commit first, then flush open speech exactly once.
+        _=sleep_until(settle_by),if closing && !profile.live() && (pending.is_empty() || (speaking.is_some() && !flushed))=>{
+            if pending.is_empty(){
+                if probe.is_some(){responses.finish()?;}
+                return Ok(transcript.seq>0 && !last_blank && Instant::now()<final_by);
+            }
+            flushed=true;
+            tokio::time::timeout_at(final_by,ws.send(Message::text(r#"{"type":"input_audio_buffer.commit"}"#))).await??;
         }
         _=sleep_until(final_by),if closing=>{
             if profile.live(){bail!("missing final usage");}
@@ -463,16 +481,9 @@ async fn conversation(
         read=Box::pin(next_frame(&mut r));
         if k==0{
             if !profile.live(){
-                if pending.is_empty(){
-                    if probe.is_some(){responses.finish()?;}
-                    return Ok(transcript.seq>0);
-                }
                 closing=true;
+                settle_by=Instant::now()+Duration::from_millis(300);
                 final_by=Instant::now()+sec(2);
-                // VAD already committed stopped turns. Only flush open speech.
-                if speaking.is_some(){
-                    timeout(sec(1),ws.send(Message::text(r#"{"type":"input_audio_buffer.commit"}"#))).await??;
-                }
                 continue;
             }
             ensure!(ready);
@@ -493,7 +504,7 @@ async fn conversation(
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
         "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
-        "session.updated" if !profile.live()=>{
+        "session.updated" if !profile.live() && !closing=>{
            if !ready {
               let remote=v["session"]["id"].as_str().ok_or(anyhow::anyhow!("missing provider session"))?;
               ensure!(!remote.is_empty() && remote.len()<=256);
@@ -503,15 +514,17 @@ async fn conversation(
            if probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
            ready=true;
         },
-        "input_audio_buffer.speech_started" if !closing=>{
+        "input_audio_buffer.speech_started" if !closing || !profile.live()=>{
            let item=v["item_id"].as_str().unwrap_or_default();
            ensure!(item.len()<=256);
            asked=false;
+           saying_goodbye=false;
            prompt=&[];
            speaking=Some(item.to_owned());
            pending.insert(item.to_owned());
            ensure!(pending.len()<=64);
            idle=Instant::now();
+           if closing {continue;}
            for cut in audio.interrupt(){
              timeout(sec(1),ws.send(Message::text(cut.to_string()))).await??;
            }
@@ -520,6 +533,7 @@ async fn conversation(
         "input_audio_buffer.committed" if !profile.live()=>{
           let item=v["item_id"].as_str().ok_or(anyhow::anyhow!("missing item"))?;
           ensure!(!item.is_empty() && item.len()<=256);
+          if speaking.as_deref()==Some(item){speaking=None;}
           pending.insert(item.to_owned());
           ensure!(pending.len()<=64);
         },
@@ -532,16 +546,20 @@ async fn conversation(
         "response.done"=>{
         ensure!(!profile.live());
         if probe.is_some(){responses.done(&v["response"])?;}
+        tokio::time::timeout_at(final_by,async {
         let mut t=p.begin().await?;
         sqlx::query("select id from slots where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() for update").bind(c.id).bind(c.f).fetch_one(&mut *t).await?;
         costs::meter(&mut t,c.id,"realtime",&v["response"]).await?;
         t.commit().await?;
+        Ok::<(),anyhow::Error>(())
+        }).await??;
         }
         kind @ ("response.output_audio.delta"|"session.output_audio.delta")=>{
         ensure!(profile.live()==kind.starts_with("session.") && (probe.is_none()||ready));
         if closing {continue;}
 
         asked=false;
+           saying_goodbye=false;
         prompt=&[];
         let pcm=STANDARD.decode(v["delta"].as_str().unwrap_or_default())?;
         audio.push(&v,&pcm,profile.live())?;
@@ -554,19 +572,18 @@ async fn conversation(
         if speaking.as_deref()==Some(item){speaking=None;}
         if speaking.is_none(){idle=Instant::now();}
         let text=v["transcript"].as_str().ok_or(anyhow::anyhow!("bad transcript"))?;
-        if !text.trim().is_empty(){
+        last_blank=text.trim().is_empty();
+        if !last_blank{
             asked=false;
+            saying_goodbye=false;
             prompt=&[];
-            utterance(p,c,&mut transcript,text).await?;
-        }
-        if closing && pending.is_empty(){
-            if probe.is_some(){responses.finish()?;}
-            return Ok(transcript.seq>0 && !text.trim().is_empty());
+            tokio::time::timeout_at(final_by,utterance(p,c,&mut transcript,text)).await??;
         }
         }
         "session.input_transcript.delta" if profile.live() && ready=>{
           idle=Instant::now();
           asked=false;
+          saying_goodbye=false;
           prompt=&[];
           if let Some(text)=fragments.push(&v)? {utterance(p,c,&mut transcript,&text).await?;}
         }

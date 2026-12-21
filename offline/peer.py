@@ -301,10 +301,12 @@ async def audio(r):
                 )
             if mode=="upstream-error":
                 await ws.send_json({"type":"error"})
-            if mode in ("asr-commit", "asr-delayed", "idle-success", "many-turns"):
+            if mode in ("asr-commit", "asr-delayed", "asr-late-start", "idle-success", "idle-resume", "many-turns"):
                 for n in range(40 if mode == "many-turns" else 1):
                     await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":str(n),"transcript":f"turn-{n}"})
-                if mode.startswith("asr-"):
+                if mode == "asr-late-start":
+                    await ws.send_json({"type":"response.output_audio.delta","item_id":"sync","content_index":0,"delta":base64.b64encode(bytes(960)).decode()})
+                elif mode.startswith("asr-"):
                     await ws.send_json({"type":"input_audio_buffer.speech_started","item_id":"last"})
                     if mode == "asr-delayed":
                         await ws.send_json({"type":"input_audio_buffer.speech_stopped","item_id":"last"})
@@ -336,7 +338,12 @@ async def audio(r):
                 else:
                     for _ in range(40):
                         await ws.send_json(chunk)
-        if mode=="asr-commit" and event["type"]=="input_audio_buffer.commit":
+        if mode in ("asr-late-start", "idle-resume") and event["type"]=="input_audio_buffer.append":
+            await asyncio.sleep(.1)
+            await ws.send_json({"type":"input_audio_buffer.speech_started","item_id":"last"})
+            if mode=="idle-resume":
+                await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":"last","transcript":"one more thing"})
+        if mode in ("asr-commit","asr-late-start") and event["type"]=="input_audio_buffer.commit":
             await asyncio.sleep(.3)
             await ws.send_json({"type":"conversation.item.input_audio_transcription.completed","item_id":"last","transcript":"callback at five"})
         if mode=="barge" and event["type"]=="conversation.item.truncate":
