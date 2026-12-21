@@ -179,6 +179,68 @@ FIELD_REVISION = "8a5087e2c9833c7c6cf173ed0ac55ab5171c60b5"
 TAIL_REVISION = "9239329b44c7abf745f80c0d8103cea8f3f8be2c"
 
 
+REMAINING_REVISION = "58fcd766eb0091bd5729887a94f20ba3d091b5f9"
+SAMPLE_FILE = "studio-sample-v1.sqlite"
+SAMPLE = tuple((name, spec[0]) for name, spec in studio.EVERYDAY.items())
+
+
+def reserve_sample(root, revision):
+    path = root / FIELD_FILE
+    archive = root / "synthetic.sqlite"
+    for source in (path, archive):
+        check(source.is_file() and not source.is_symlink())
+    with contextlib.closing(
+        sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        db.row_factory = sqlite3.Row
+        rows = list(db.execute("select * from series order by rowid"))
+    check([row["scenario"] for row in rows] == [case for case, _ in FIELD])
+    prior = rows[0]["prior"]
+    check(type(prior) is int and prior >= pilot.FLOOR + 3 * pilot.HOLD)
+    revisions = (FIELD_REVISION, TAIL_REVISION) + (REMAINING_REVISION,) * 3
+    for i, (row, job, rev) in enumerate(zip(rows, FIELD, revisions, strict=True)):
+        check(
+            row["revision"] == rev
+            and row["prior"] == prior
+            and row["reserved"] == pilot.HOLD
+        )
+        if i < 2:
+            check(row["state"] == "captured" and row["estimate"] is None)
+            verify_unresolved(archive, row, job)
+        else:
+            check(row["state"] == "received")
+            data = studio.get(archive, row["recording"], int(time.time()))
+            check(
+                data["revision"] == rev
+                and data["source"] == "live_pair"
+                and data["models"] == MODELS
+            )
+            check(
+                (data["case"], data["language"]) == job
+                and data["termination"] in ("silence", "farewell")
+            )
+            check(
+                len(data["reviews"]) == 1
+                and data["reviews"][0]["model"] == review.MODEL
+                and estimate(data) == row["estimate"]
+            )
+    for record in studio.listing(archive, int(time.time())):
+        check(record["source"] != "live_pair" or record["case"] not in studio.EVERYDAY)
+    # No release of previous reservations, including both unresolved assessments.
+    admit(
+        root,
+        SAMPLE_FILE,
+        revision,
+        prior + len(rows) * pilot.HOLD,
+        tuple(studio.EVERYDAY),
+    )
+
+
+async def launch_sample(root, revision):
+    reserve_sample(root, revision)
+    return await run_series(root, revision, SAMPLE_FILE, SAMPLE)
+
+
 def verify_unresolved(archive, row, job):
     data = studio.get(archive, row["recording"], int(time.time()))
     check(
@@ -304,7 +366,9 @@ if __name__ == "__main__":
         check(os.getuid() != 0 and len(sys.argv) in (2, 3))
         revision = (base / "revision").read_text().strip()
         root = Path("/var/lib/cs-studio")
-        if sys.argv[1:] == ["approved-remaining"]:
+        if sys.argv[1:] == ["approved-sample"]:
+            task = launch_sample(root, revision)
+        elif sys.argv[1:] == ["approved-remaining"]:
             print(
                 "Two earlier assessments unresolved. Both holds retained.", flush=True
             )

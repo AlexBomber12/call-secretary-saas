@@ -84,9 +84,17 @@ class Evidence(unittest.TestCase):
             self.assertIn("first", s.ROLES[case][0].lower())
 
     def test_scenario_matrix(self):
-        self.assertEqual(len(s.ROLES), 22)
+        self.assertEqual(len(s.ROLES), 38)
+        self.assertEqual(len(set(s.ROLES) - set(s.EVERYDAY)), 22)
         self.assertEqual(len(set(s.ROLES) - set(s.LONG_ROLES)), 12)
-        self.assertEqual(sum(s.direction(case) == "inbound" for case in s.ROLES), 6)
+        self.assertEqual(sum(s.direction(case) == "inbound" for case in s.ROLES), 14)
+        self.assertEqual(
+            sum(
+                s.direction(case) == "inbound"
+                for case in set(s.ROLES) - set(s.EVERYDAY)
+            ),
+            6,
+        )
         for case, (secret, task) in s.ROLES.items():
             for lang in ("it", "ru"):
                 t = s.Trace(REV, case, lang, ["gpt-live-1.2"] * 2)

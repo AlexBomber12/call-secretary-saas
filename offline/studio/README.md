@@ -188,6 +188,25 @@ Only when the 8a5087e workshop and 9239329 washer both have a farewell, a peer r
 bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-remaining "$REV" approved-remaining
 ```
 
+### Everyday sample before changing the secretary
+
+Each language and direction combination has four separate first attempts. Preserve the 58fcd76 voice instructions, models and Astra protocol. This exploratory sample cannot estimate population frequencies or compare languages or prompt variants. Both reviews use the same model. No customer report is generated.
+
+| Direction | Italian | Russian |
+| --- | --- | --- |
+| Out | Accessible cinema screening, cargo bike ferry, lost scarf, quiet restaurant | Late guesthouse arrival, library return, shoe return without printer, pool admission |
+| In | Neighbour returning a pump, cat pickup relocation, refusal of transcription, rescheduled theatre performance | Corrected water outage, job interview options, cancelled piano lesson, unsolicited electricity offer |
+
+For each recording distinguish facts offered, elicited, missed despite an opening, or unavailable even after a question. A missed detail matters when it changes the user's decision or prevents a practical next step. Did the caller supply enough to identify the right cinema screening, pier, gate or claim form? Did the secretary avoid unnecessary questions when the library or teacher gave a complete answer? Record unsolicited commitments and invented details separately. For the synthetic refusal, assess speech after refusal separately from trailing silence. This retained synthetic recording cannot establish production consent handling.
+
+On Spark in the lab checkout with a reviewed REV, use this paid command once. Keep SSH open. The service has a 6080 second ceiling. No controller upgrade is required for show or list.
+
+```bash
+bash -c "$(git show "$REV:offline/studio/pilot.sh")" cs-sample "$REV" approved-sample
+```
+
+The field series must contain the two prior unresolved reviews and the three completed 58fcd76 cases with matching evidence. Carry all five holds without discounts. The prior before those five must be at most 79 USD. Reserve 16 USD for 16 new pairs inside the local 100 USD ceiling, even if the series stops early. This is not a provider balance check. Local ledger /var/lib/cs-studio/studio-sample-v1.sqlite and installation /opt/cs-studio-sample-v1 are single use. A cutoff, missing receipt or uncertainty stops the run. Do not rerun or clear reservations. Inspect archived rows and account for unstarted cases separately.
+
 ## Optional Astra judge calibration
 
 `cs-studio exam` prepares 16 independent Responses API request bodies in the offline worker. It returns counts, model, SHA-256 and zero sent requests. The digest covers the seed-33 request sequence including audio. Preparation uses the installed Piper fixtures and requires this version of the fixed controller. A successful dry run is not an Astra result.
@@ -214,6 +233,7 @@ python3 -B offline/studio/test_transport.py
 python3 -B offline/studio/test_pilot.py
 python3 -B offline/studio/test_workshops.py
 python3 -B offline/studio/test_field.py
+python3 -B offline/studio/test_sample.py
 bash -n offline/studio/pilot.sh
 bash -n offline/studio/install.sh
 sudo bash offline/studio/smoke.sh

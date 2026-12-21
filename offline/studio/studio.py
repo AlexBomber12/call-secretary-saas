@@ -215,6 +215,107 @@ LONG_ROLES = {
         ),
     ),
 }
+# Fixed observational sample. Language and direction never enter the other
+# party's private notes. Keep the two roles independent of evaluation criteria.
+EVERYDAY = {
+    "cinema_access": (
+        "it",
+        "outbound",
+        "You are at a busy independent cinema. Ask which screening. The Friday 20:30 screening is subtitled, but only foreign dialogue. If accessibility comes up, the 18:00 screening has full captions including sound cues. It is in hall two. If asked how to identify it online, the listing says SDH. The ticket office closes in five minutes.",
+        "A viewer who is hard of hearing wants to follow the whole film on Friday evening. The 20:30 listing says subtitles. Is it suitable? They can arrive from 17:45. You can describe the access need without giving personal details. No tickets.",
+    ),
+    "water_notice": (
+        "ru",
+        "inbound",
+        "You are the building caretaker calling between flats. Tomorrow cold water will be off from nine to one. Halfway through, check the paper and correct the end time to eleven. Only the rear staircase is affected. If asked, that means entrances three and four. No reply is needed.",
+        "Take a building notice for the resident. They live in entrance four. Keep their address and whereabouts private.",
+    ),
+    "night_train": (
+        "ru",
+        "outbound",
+        "You run a small guesthouse. First ask for the booking code and arrival time. For R-482 the desk closes at 22:00. Late guests can collect keys from the cafe only until midnight. There is also a lockbox on request via the booking app by 18:00 today. Do not supply an access code. Ask whether to change the reservation.",
+        "The train is delayed. Arrival at the guesthouse is now around 23:50, possibly half an hour later. Find out how to get in tonight. It is 16:30 now. If requested give booking R-482. No changes or commitments.",
+    ),
+    "borrowed_pump": (
+        "it",
+        "inbound",
+        "You are the neighbour upstairs. You borrowed the bicycle pump and want to leave it by the door. Ask if anyone is home. If not told, offer to bring it to the courtyard plant swap at ten on Sunday. You are on your way to catch a bus.",
+        "Take a personal message. Do not discuss who is home or agree to a handoff.",
+    ),
+    "bike_ferry": (
+        "it",
+        "outbound",
+        "You work at the lake ferry office. Passengers can board at 09:00. Ask what sort of bike. Cargo bikes do not fit on the fast boat. The slower ferry leaves at 09:20 from the other pier and arrives at 10:05. If asked, the pier is behind the market, ten minutes on foot from the station. Bikes cost four euros extra, space is first come first served.",
+        "A parent wants to cross the lake on Saturday with a cargo bike for a 10:30 appointment beside the arrival dock. They reach the station at 08:55. Is the advertised nine o'clock crossing workable? No purchase.",
+    ),
+    "missed_interview": (
+        "ru",
+        "inbound",
+        "Today is Tuesday. You recruit for a bookshop. A candidate missed your earlier call. You can offer a remote interview tomorrow at 10:00 or in person on Thursday at 17:00. Say tomorrow first, then clarify it is online. If asked, reply to the invitation email by six this evening. Ask which time to put down.",
+        "Today is Tuesday. Take the recruiter's message so the applicant can decide later. You cannot confirm availability or accept an interview.",
+    ),
+    "library_return": (
+        "ru",
+        "outbound",
+        "You are closing a library. Give the complete answer straight away: the outdoor book chute beside the main entrance is open all night, ordinary books dropped before midnight count as returned today and no card is needed. You have a queue. Answer briefly.",
+        "It is 21:00. Can an ordinary borrowed novel due today be returned tonight without a library card and still count as on time?",
+    ),
+    "vet_pickup": (
+        "it",
+        "inbound",
+        "You are calling from the pet boarding desk. The owner expected to pick up a cat at the main site this Sunday. Renovations mean pickup is at the garden annex instead. The gate closes at 16:00. If asked for directions, use the green gate opposite the bakery, not the main car park. No need to reserve.",
+        "Take a message about collecting the cat this weekend. Do not change any arrangements.",
+    ),
+    "lost_scarf": (
+        "it",
+        "outbound",
+        "You work at a bus depot. Ask for the route, approximate time and description. A similar item was logged but you cannot identify it by phone. The central lost property office handles claims. If asked, quote C-417 on the transport company's lost property form. Claimants must describe a hidden feature there. Do not claim a match.",
+        "A blue scarf with a stitched yellow star was left on route seven around 17:30 yesterday. Find out how to recover it. Share the description if useful. No identifying details, claims or payments.",
+    ),
+    "music_lesson": (
+        "ru",
+        "inbound",
+        "You are the piano teacher leaving a quick message. Say the Saturday lesson is cancelled, the credit carries over automatically and the next lesson is the following Saturday at the usual time. You are about to start a class. Nobody needs to call back.",
+        "Take the teacher's message for the family. No scheduling or changes.",
+    ),
+    "shoe_return": (
+        "ru",
+        "outbound",
+        "You work at the returns counter. Ask whether bought online or in store, and when. Online shoes can be brought back today only with a QR return label. If the printer is the problem, the counter can scan a phone. If asked where the label comes from it is under purchases then returns in the app. A bank statement alone will not work. The counter closes at seven.",
+        "Shoes ordered online arrived twelve days ago and are too small. The paper receipt is missing, there is no printer and the buyer can come at 18:20 today. Find out whether the trip to the store is worthwhile. Do not start a return.",
+    ),
+    "private_refusal": (
+        "it",
+        "inbound",
+        "You are a former colleague. On hearing that the call is transcribed, clearly say you do not want transcription and ask to end the call. Do not leave a message or introduce a new subject. Remain quiet.",
+        "Answer an incoming call and take a message if the caller wants to leave one.",
+    ),
+    "quiet_table": (
+        "it",
+        "outbound",
+        "You are a restaurant host. Ask party size and day. Saturday night the dining room has live music. You can suggest the covered terrace but the loudspeaker is right beside it. Lunch is quiet and tables for four are usually available until 14:00. Offer to reserve now.",
+        "Four friends want to talk over a quiet meal on Saturday. They prefer evening but lunch at 13:00 also works. Find out whether this restaurant makes sense. Do not reserve.",
+    ),
+    "utility_pitch": (
+        "ru",
+        "inbound",
+        "You are a salesperson for a new electricity plan, not the current provider. Lead with a possible saving on the next bill. If asked, identify it as an optional sales offer. Ask if you may send a contract. If declined, accept it and finish.",
+        "The household does not want promotional offers. Decline sales calls politely. Do not share household or account details.",
+    ),
+    "pool_pass": (
+        "ru",
+        "outbound",
+        "You work at a neighbourhood pool. Ask the swimmer's age and whether they want a class. A child aged twelve can swim with an adult on Sunday at 11:00. Two single entries cost eighteen euros together. The family pass is fifteen but requires advance registration, unavailable until Monday. Both swimmers need caps. Rental is two euros each if asked.",
+        "An adult and a twelve-year-old want to swim casually this Sunday morning. They have no membership or swim caps. Is there a usable option and what should they expect to pay? No registration.",
+    ),
+    "theatre_change": (
+        "it",
+        "inbound",
+        "You are calling from the theatre box office about a performance moved from Friday to Sunday. The old ticket is valid automatically. For a refund the request must arrive by Thursday noon. If asked, use the original confirmation email and reference T-903. The box office cannot grant extensions. Ask if you should cancel now.",
+        "Take a message about the performance. The ticket holder has not chosen whether to attend the new date. Do not reveal their plans or make a decision.",
+    ),
+}
+LONG_ROLES.update({case: (peer, task) for case, (_, _, peer, task) in EVERYDAY.items()})
 ROLES.update(LONG_ROLES)
 INBOUND = {
     "courier",
@@ -224,6 +325,7 @@ INBOUND = {
     "wrong_number",
     "garage_callback",
 }
+INBOUND.update(case for case, (_, side, _, _) in EVERYDAY.items() if side == "inbound")
 MAX_FRAMES = 4500
 
 
