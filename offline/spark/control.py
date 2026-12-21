@@ -47,6 +47,15 @@ def parse(line):
         raise ValueError
     if line in ("status", "result", "calibrate"):
         return args
+    if line in (
+        "qualify",
+        "qualify qwen25",
+        "qualify mistral",
+        "qualify qwen4",
+        "audio it",
+        "audio ru",
+    ):
+        return args
     if args[0] == "trial" and len(args) in (3, 4) and args[1] in LANGS:
         seed = args[2]
         channel = args[3] if len(args) == 4 else "clean"
@@ -64,7 +73,7 @@ def parse(line):
 
 
 def docker(name, image):
-    if name not in [b"speak", *LISTEN] or not re.fullmatch(
+    if name not in [b"speak", b"seeded", *LISTEN] or not re.fullmatch(
         "sha256:[0-9a-f]{64}", image
     ):
         raise ValueError
@@ -85,7 +94,7 @@ def docker(name, image):
         "--env=HOME=/tmp",
         "--env=OMP_NUM_THREADS=2",
     ]
-    if name == b"speak":
+    if name in (b"speak", b"seeded"):
         return [
             *args,
             "--cpus=2",
@@ -93,8 +102,13 @@ def docker(name, image):
             "--memory-swap=2g",
             "--env=OPENBLAS_NUM_THREADS=1",
             "--mount=type=bind,src=/opt/cs-lab/models,dst=/voices,readonly",
+            *(
+                ["--mount=type=bind,src=/opt/cs-lab/lab.py,dst=/app/lab.py,readonly"]
+                if name == b"seeded"
+                else []
+            ),
             image,
-            "speak",
+            name.decode(),
         ]
     return [
         *args,
@@ -117,11 +131,15 @@ def docker(name, image):
 
 
 def media(name, data):
-    if name not in [b"speak", *LISTEN] or len(data) > (
-        2048 if name == b"speak" else LIMIT
+    if name not in [b"speak", b"seeded", *LISTEN] or len(data) > (
+        2048 if name in (b"speak", b"seeded") else LIMIT
     ):
         raise ValueError
-    image = (ROOT / ("tts.id" if name == b"speak" else "asr.id")).read_text().strip()
+    image = (
+        (ROOT / ("tts.id" if name in (b"speak", b"seeded") else "asr.id"))
+        .read_text()
+        .strip()
+    )
     return subprocess.run(
         docker(name, image),
         input=data,
@@ -181,6 +199,14 @@ def worker(args):
     sys.argv = ["scenes.py", *args]
     try:
         gpu_idle.wait()
+        if args[0] in ("qualify", "audio"):
+            import qualification as q
+
+            if args[0] == "qualify":
+                raise SystemExit(q.qualify(*args[1:]))
+            q.idle()
+            dialogue.memory(32)
+            raise SystemExit(q.audio(args[1], invoke))
         scenes.main()
     except dialogue.Failure as exc:
         raise SystemExit("stopped: " + str(exc)) from None
@@ -340,7 +366,7 @@ def client_main(args):
             print(health())
     except ValueError:
         sys.exit(
-            "usage: cs-lab status|result|calibrate|trial LANG SEED [CHANNEL]|scene ROLE CHANNEL SEED"
+            "usage: cs-lab status|result|qualify [qwen25|qwen4|mistral]|audio it|audio ru|calibrate|trial LANG SEED [CHANNEL]|scene ROLE CHANNEL SEED"
         )
     except OSError:
         sys.exit("controller unavailable")
