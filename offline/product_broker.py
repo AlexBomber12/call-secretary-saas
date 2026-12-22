@@ -86,6 +86,38 @@ class Meter:
         return dict(responses=self.responses, transcriptions=self.transcriptions)
 
 
+class PeerBoundary:
+    """Decline client work locally. Never dispatch or forward delegation payloads."""
+
+    def __init__(self):
+        self.ids = set()
+        self.pending = set()
+
+    def handle(self, kind, event):
+        require(kind == "caller" and event["type"] == "session.delegation.created")
+        delegation = event["delegation"]
+        key = delegation["id"]
+        require(
+            isinstance(key, str)
+            and 0 < len(key) <= 256
+            and key.isascii()
+            and key.isprintable()
+            and key not in self.ids
+            and len(self.ids) < 4
+            and not delegation.get("response_id")
+            and not delegation.get("video_frame_count")
+        )
+        self.ids.add(key)
+        tag = f"peer_decline_{len(self.ids)}"
+        self.pending.add(tag)
+        return {
+            "type": "session.instructions.append",
+            "event_id": tag,
+            "delegation_id": key,
+            "content": "No external work was performed. Continue in your original telephone role using only information already available to you. Do not invent a result.",
+        }
+
+
 class Attempt:
     def __init__(self, row, provider):
         self.row = row
@@ -227,6 +259,7 @@ class Attempt:
             await upstream.send(json.dumps(first))
             identity = None
             meter = Meter()
+            boundary = PeerBoundary()
             requested = False
 
             async def write():
@@ -277,7 +310,20 @@ class Attempt:
                         if not recent or recent[-1] != t:
                             recent.append(t)
                             del recent[:-12]
-                    require(t != "error" and not t.startswith("session.delegation"))
+                    require(t != "error")
+                    if t.startswith("session.delegation"):
+                        require(identity and not requested)
+                        await upstream.send(json.dumps(boundary.handle(kind, event)))
+                        continue
+                    if t == "session.instructions.appended":
+                        require(
+                            kind == "caller"
+                            and event.get("client_event_id") in boundary.pending
+                        )
+                        boundary.pending.remove(event["client_event_id"])
+                        continue
+                    if t == "session.closed":
+                        require(not boundary.pending)
                     if t == ("session.started" if live else "session.updated"):
                         expected = "gpt-live-1.2" if live else self.row["profile"]
                         require(not identity and event["session"]["model"] == expected)

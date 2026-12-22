@@ -25,27 +25,37 @@ REQUEST = b"continue-unused-v1"
 REPORTS = ("status.json", "result.json", "peer.json", "owner.json")
 
 
-def check_campaign(root):
+def check_campaign(root, first=1):
+    require(first in (1, 2))
     require((root / "revision").read_text() == BASE)
     require(json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM))
-    require((root / "0.started").read_text() == schedule()[0]["id"])
-    require((root / "0").is_dir() and not (root / "0").is_symlink())
-    require(
-        not any(
-            (root / name).exists()
-            for name in ("0.complete", "0.uncertain", "continuation")
+    rows = schedule()
+    for i in range(first):
+        require((root / f"{i}.started").read_text() == rows[i]["id"])
+        require((root / str(i)).is_dir() and not (root / str(i)).is_symlink())
+        require(not (root / f"{i}.complete").exists())
+    if first == 2:
+        require(
+            (root / "continuation").read_text()
+            == "13ac61544bc9604fb09ad4d1cef212f981c8e5fa"
         )
+        require((root / "0.uncertain").read_text() == rows[0]["id"])
+    else:
+        require(not (root / "continuation").exists())
+    require(
+        not (root / f"{first - 1}.uncertain").exists()
+        and not (root / "continuation-2").exists()
     )
-    for i in range(1, COUNT):
+    for i in range(first, COUNT):
         for suffix in ("", ".started", ".complete", ".uncertain"):
             require(not os.path.lexists(root / f"{i}{suffix}"))
 
 
-def quarantine(root, revision):
-    check_campaign(root)
+def quarantine(root, revision, first=1):
+    check_campaign(root, first)
     require(re.fullmatch("[0-9a-f]{40}", revision))
-    save(root / "continuation", revision.encode())
-    save(root / "0.uncertain", (root / "0.started").read_bytes())
+    save(root / ("continuation" if first == 1 else "continuation-2"), revision.encode())
+    save(root / f"{first - 1}.uncertain", (root / f"{first - 1}.started").read_bytes())
 
 
 def share(view, name, data):
@@ -140,8 +150,9 @@ def run(revision):
     def state(text):
         share(VIEW, "state", (text + "\n").encode())
 
-    check_campaign(ROOT)
+    check_campaign(ROOT, first=2)
     publish(ROOT, VIEW, 0)
+    publish(ROOT, VIEW, 1)
     share(
         VIEW,
         "continue.py",
@@ -159,10 +170,10 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as s:
         tempfile.TemporaryDirectory(dir="/run") as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        check_campaign(ROOT)
+        check_campaign(ROOT, first=2)
         stack = rehearse(Path(tmp))
-        quarantine(ROOT, revision)
-        for i in range(1, COUNT):
+        quarantine(ROOT, revision, first=2)
+        for i in range(2, COUNT):
             state(f"running {i}")
             try:
                 once(
@@ -171,12 +182,12 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as s:
                     Path(tmp) / "offline/product_provider.py",
                     worker.pw_uid,
                     worker.pw_gid,
-                    after_uncertain=i == 1,
+                    after_uncertain=i == 2,
                 )
             finally:
                 if (ROOT / str(i)).is_dir():
                     publish(ROOT, VIEW, i)
-    state("finished 11 unused rows, index 0 uncertain")
+    state("finished 10 unused rows, indices 0 and 1 uncertain")
 
 
 if __name__ == "__main__":

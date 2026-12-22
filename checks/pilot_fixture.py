@@ -77,11 +77,40 @@ async def speak(ws, text, lang, live=False):
         )
 
 
+class DelegatingCaller(ScriptedSocket):
+    declined = False
+
+    async def send(self, raw):
+        event = json.loads(raw)
+        kind = event["type"]
+        if kind == "session.instructions.append":
+            assert event["delegation_id"] == "del_fixture" and not self.declined
+            assert "No external work" in event["content"]
+            self.declined = True
+            await self.queue.put(
+                {
+                    "type": "session.instructions.appended",
+                    "client_event_id": event["event_id"],
+                }
+            )
+            return
+        if kind == "session.close":
+            assert self.declined
+        await super().send(raw)
+        if kind == "session.start":
+            await self.queue.put(
+                {
+                    "type": "session.delegation.created",
+                    "delegation": {"id": "del_fixture"},
+                }
+            )
+
+
 class Synthetic:
     @contextlib.asynccontextmanager
     async def socket(self, kind):
         if kind == "caller":
-            yield ScriptedSocket(lang, [line])
+            yield DelegatingCaller(lang, [line])
             return
         ws = Socket()
         runner = asyncio.create_task(

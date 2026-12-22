@@ -178,6 +178,25 @@ class Admission(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 reserve(root, 0)
 
+    def test_decline_external_work_only_on_peer(self):
+        from product_broker import PeerBoundary
+
+        p = PeerBoundary()
+        event = {
+            "type": "session.delegation.created",
+            "delegation": {"id": "del_123", "extra": "untrusted"},
+        }
+        with self.assertRaises(ValueError):
+            p.handle("live", event)
+        reply = p.handle("caller", event)
+        self.assertEqual(reply["delegation_id"], "del_123")
+        self.assertNotIn("untrusted", str(reply))
+        self.assertEqual(reply["type"], "session.instructions.append")
+        with self.assertRaises(ValueError):
+            p.handle("caller", event)
+        with self.assertRaises(ValueError):
+            p.handle("caller", {"type": "session.delegation.video.delta"})
+
     def test_budget_and_replay(self):
         with TemporaryDirectory() as d:
             root = Path(d)
