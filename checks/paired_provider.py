@@ -83,7 +83,7 @@ async def session(ws, lang, speak, model=None, receipts=None):
                     "type": "session.closed",
                     "session": identity,
                     "reason": "close_requested",
-                    "usage": {"seconds": 5, "active_seconds": 5, "paused_seconds": 0},
+                    "usage": {"seconds": 5},
                 }
             )
             return

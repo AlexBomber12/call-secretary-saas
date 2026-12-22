@@ -94,6 +94,18 @@ fn fragments_and_finalization() {
     );
     let close = json!({"reason":"close_requested","session":{"id":"a","model":"gpt-live-1.1"},"usage":{"active_seconds":3.0,"seconds":3.0,"paused_seconds":0}});
     assert!(f.closed(&close).is_ok());
+    let mut simple = close.clone();
+    simple["usage"] = json!({"seconds":13});
+    assert_eq!(f.closed(&simple).unwrap(), 13.0);
+    for bad in [
+        json!({"seconds":0}),
+        json!({"seconds":306}),
+        json!({"seconds":13,"active_seconds":13}),
+        json!({"seconds":13,"paused_seconds":null}),
+    ] {
+        simple["usage"] = bad;
+        assert!(f.closed(&simple).is_err());
+    }
     for (k, v) in [
         ("reason", json!("connection_lost")),
         ("session", json!({"id":"b"})),

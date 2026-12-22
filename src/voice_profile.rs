@@ -127,6 +127,14 @@ impl Fragments {
                 && event["reason"] == "close_requested"
         );
         let usage = &event["usage"];
+        // The pilot never issues pause commands. Some Live receipts only give total seconds.
+        if usage.get("active_seconds").is_none() && usage.get("paused_seconds").is_none() {
+            let Some(total) = usage["seconds"].as_f64() else {
+                bail!("missing duration")
+            };
+            ensure!(total > 0.0 && total <= 305.0);
+            return Ok(total);
+        }
         let (Some(total), Some(active), Some(paused)) = (
             usage["seconds"].as_f64(),
             usage["active_seconds"].as_f64(),
