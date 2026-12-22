@@ -24,6 +24,80 @@ class Access(unittest.TestCase):
 
         reserve(self.root, CONFIRM)
 
+    def test_recovery_requires_exhausted_campaign_and_new_ledger(self):
+        from product_recovery import prepare
+        from product_broker import CONFIRM, reservation
+        from product_provider import ROOT, RECOVERY
+
+        self.assertNotEqual(ROOT, RECOVERY)
+        dest = self.root / "second"
+        rev = "b" * 40
+        for i, row in enumerate(self.a.schedule()):
+            with self.assertRaises(ValueError):
+                prepare(self.root, dest, rev)
+            self.assertFalse(dest.exists())
+            (self.root / f"{i}.started").write_text(row["id"])
+        prepare(self.root, dest, rev)
+        self.assertEqual((dest / "revision").read_text(), rev)
+        self.assertEqual(
+            json.loads((dest / "reserved.json").read_bytes()), reservation(CONFIRM)
+        )
+        self.assertEqual((self.root / "revision").read_text(), self.a.BASE)
+        with self.assertRaises(ValueError):
+            prepare(self.root, dest, rev)
+
+    def test_recovery_stops_without_retry_and_publishes_only_allowed_files(self):
+        from product_recovery import series
+
+        calls = []
+
+        def run(i):
+            calls.append(i)
+            folder = self.root / str(i)
+            folder.mkdir(exist_ok=True)
+            (folder / "partial.wav").write_bytes(b"private")
+            (folder / "status.json").write_text("{}")
+            if i == 2:
+                raise TimeoutError()
+
+        with self.assertRaises(TimeoutError):
+            series(self.root, self.view, run)
+        self.assertEqual(calls, [0, 1, 2])
+        self.assertTrue((self.view / "2-status.json").is_file())
+        self.assertFalse(any(self.view.glob("*wav")))
+        self.assertEqual((self.view / "state").read_text().strip(), "stopped 2")
+
+    def test_recovery_worker_uses_new_marker_and_fixed_mode(self):
+        import product_owner as owner
+        from product_broker import reserve, CONFIRM
+        from unittest.mock import patch, Mock
+
+        new = self.root / "second"
+        new.mkdir()
+        reserve(new, CONFIRM)
+        original = (self.root / "0.started").stat()
+        stack = Mock()
+        with (
+            patch.object(owner, "RECOVERY", new),
+            patch.object(owner, "ROOT", self.root),
+            patch.object(owner.os, "chown"),
+            patch.object(owner.subprocess, "Popen") as launch,
+            patch.object(Path, "is_socket", return_value=True),
+        ):
+            proc = launch.return_value.__enter__.return_value
+            proc.poll.side_effect = [None, 0]
+            proc.wait.return_value = 0
+            owner.once(stack, 0, Path("/run/worker.py"), 123, 123, recovery=True)
+            with self.assertRaises(FileExistsError):
+                owner.once(stack, 0, Path("/run/worker.py"), 123, 123, recovery=True)
+        args = launch.call_args.args[0]
+        self.assertEqual(args[-2:], ["0", "recovery-12"])
+        self.assertIn("InaccessiblePaths=-/var/lib/cs-studio -" + str(self.root), args)
+        self.assertTrue((new / "0.complete").is_file())
+        self.assertEqual((self.root / "0.started").stat(), original)
+        self.assertFalse((self.root / "0.complete").exists())
+        stack.call.assert_called_once_with(rehearsal=False)
+
     def test_quarantine(self):
         a = self.a
         a.check_campaign(self.root)

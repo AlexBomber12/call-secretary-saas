@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
 from product_broker import CONFIRM, COUNT, require, reservation, reserve, save
-from product_provider import ROOT, WHEEL, admit
+from product_provider import ROOT, RECOVERY, WHEEL, admit
 
 
 def stage(dest):
@@ -35,16 +35,17 @@ def stage(dest):
     wheel.chmod(0o644)
 
 
-def once(stack, i, worker, uid, gid, *, after_uncertain=False):
-    out = ROOT / str(i)
+def once(stack, i, worker, uid, gid, *, after_uncertain=False, recovery=False):
+    root = RECOVERY if recovery else ROOT
+    out = root / str(i)
     out.mkdir()
     sock = out / "socket"
     sock.mkdir()
     for path in (sock, out):
         os.chown(path, uid, gid)
-    row = admit(ROOT, i, after_uncertain=after_uncertain)
-    os.chown(ROOT / f"{i}.started", 0, gid)
-    (ROOT / f"{i}.started").chmod(0o640)
+    row = admit(root, i, after_uncertain=after_uncertain)
+    os.chown(root / f"{i}.started", 0, gid)
+    (root / f"{i}.started").chmod(0o640)
     stack.configure(row["profile"], sock)
     print(f"{i + 1}/{COUNT} {row['scenario']} {row['profile']}", flush=True)
     name = "cs-product-v1-" + str(i)
@@ -71,12 +72,20 @@ def once(stack, i, worker, uid, gid, *, after_uncertain=False):
         "TasksMax=32",
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
         "ReadWritePaths=" + str(out),
-        "InaccessiblePaths=-/var/lib/cs-studio",
+        "InaccessiblePaths=-/var/lib/cs-studio"
+        + (" -" + str(ROOT) if recovery else ""),
         "LoadCredentialEncrypted=cs-lab-openai:/etc/credstore.encrypted/cs-lab-openai",
     ):
         cmd += ["-p", prop]
     with subprocess.Popen(
-        [*cmd, "/usr/bin/python3", "-IB", str(worker), str(i)]
+        [
+            *cmd,
+            "/usr/bin/python3",
+            "-IB",
+            str(worker),
+            str(i),
+            *(["recovery-12"] if recovery else []),
+        ]
     ) as proc:
         try:
             for _ in range(150):
@@ -93,7 +102,7 @@ def once(stack, i, worker, uid, gid, *, after_uncertain=False):
                 subprocess.run(
                     ["systemctl", "stop", name + ".service"], timeout=20, check=False
                 )
-    save(ROOT / f"{i}.complete", row["id"].encode())
+    save(root / f"{i}.complete", row["id"].encode())
 
 
 def rehearse(dest, build_root=HERE.parent):

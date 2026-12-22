@@ -240,3 +240,22 @@ The three isolated VM cases above also exercise the product through Asterisk.
 
 Synthetic peers test protocol handling. Real provider behavior and comparative
 quality still require separate qualification.
+
+### One repeat of the exhausted pilot
+
+Owner only. After confirming at least USD 30 remaining within the original
+USD 100 project cap including pending spend, with no concurrent charges,
+run `bash offline/product_recovery.sh SHA remaining-30.00` from the exact
+reviewed commit. This starts paid synthetic calls after offline rehearsal.
+It reuses the same six paired scenarios and both Astra perspectives.
+The planning reserve does not enforce provider billing. Never retry a start.
+
+The previous twelve start markers are required and remain unchanged.
+The new single-use ledger is /var/lib/cs-product-recovery-12. Its worker
+cannot read the previous ledger. For 24 hours sg-audit can read state
+(zero-based index) and the existing four allowed JSON outputs under
+/run/cs-pv6-recovery. No command socket is installed. On failure check
+`sudo journalctl -u cs-recovery-12.service`, review the ledger and
+reconcile charges before considering another action. Revoke the viewer
+after completion with `sudo systemctl stop cs-recovery-view.service`.
+Apply the same 30-day manual cleanup policy as the original pilot.

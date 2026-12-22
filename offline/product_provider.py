@@ -25,6 +25,7 @@ import transport
 import review
 
 ROOT = Path("/var/lib/cs-product-v1")
+RECOVERY = Path("/var/lib/cs-product-recovery-12")
 WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 
@@ -125,7 +126,8 @@ class Provider:
             )
 
 
-def worker(i):
+def worker(i, *, recovery=False):
+    root = RECOVERY if recovery else ROOT
     wheel = HERE / "ws.whl"
     require(hashlib.sha256(wheel.read_bytes()).hexdigest() == WHEEL)
     sys.path.insert(0, str(wheel))
@@ -133,8 +135,8 @@ def worker(i):
 
     require(callable(connect))
     row = schedule()[i]
-    require((ROOT / f"{i}.started").read_text() == row["id"])
-    out = ROOT / str(i)
+    require((root / f"{i}.started").read_text() == row["id"])
+    out = root / str(i)
     save(out / "claimed", b"")
     provider = Provider(profiles.pilot.credential(), out)
     provider.partial = Partial(out)
@@ -166,7 +168,10 @@ def worker(i):
 if __name__ == "__main__":
     try:
         require(
-            os.getuid() != 0 and len(sys.argv) == 2 and 0 <= int(sys.argv[1]) < COUNT
+            os.getuid() != 0
+            and sys.argv[2:] in ([], ["recovery-12"])
+            and len(sys.argv) >= 2
+            and 0 <= int(sys.argv[1]) < COUNT
         )
         import signal
 
@@ -174,6 +179,6 @@ if __name__ == "__main__":
             raise SystemExit(1)
 
         signal.signal(signal.SIGTERM, stop)
-        worker(int(sys.argv[1]))
+        worker(int(sys.argv[1]), recovery=len(sys.argv) == 3)
     except Exception as exc:
         raise SystemExit("Stopped without retry: " + type(exc).__name__) from None
