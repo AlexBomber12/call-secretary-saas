@@ -151,6 +151,33 @@ class Admission(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(base)
 
+    def test_confirmed_headroom_preserves_unknown_spend(self):
+        import json
+        from product_provider import admit
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            for invalid in ("remaining-29.99", "remaining-30.01", None, "yes"):
+                with self.assertRaises(ValueError):
+                    reserve(root, invalid)
+            reserve(root, "remaining-30.00")
+            path = root / "reserved.json"
+            ledger = json.loads(path.read_bytes())
+            self.assertIsNone(ledger["prior"])
+            self.assertEqual(ledger["owner_confirmed_remaining"], 30_000_000)
+            for field, value in (
+                ("held", 1),
+                ("prior", 0),
+                ("owner_confirmed_remaining", 29_999_999),
+            ):
+                path.write_text(json.dumps({**ledger, field: value}))
+                with self.assertRaises(ValueError):
+                    admit(root, 0)
+            path.write_text(json.dumps(ledger))
+            self.assertEqual(admit(root, 0)["lang"], "it")
+            with self.assertRaises(FileExistsError):
+                reserve(root, 0)
+
     def test_budget_and_replay(self):
         with TemporaryDirectory() as d:
             root = Path(d)

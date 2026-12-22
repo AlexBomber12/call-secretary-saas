@@ -9,7 +9,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
-from product_broker import Attempt, COUNT, HOLD, CAP, require, save, serve
+from product_broker import Attempt, COUNT, CONFIRM, reservation, require, save, serve
 import product_compare
 import profiles
 import transport
@@ -27,11 +27,9 @@ def schedule():
 
 def admit(root, i):
     held = json.loads((root / "reserved.json").read_bytes())
-    require(
-        held["held"] == COUNT * HOLD
-        and type(held["prior"]) is int
-        and 0 <= held["prior"] <= CAP - held["held"]
-    )
+    prior = held["prior"]
+    require(prior is None or type(prior) is int)
+    require(held == reservation(CONFIRM if prior is None else prior))
     require(0 <= i < COUNT and (i == 0 or (root / f"{i - 1}.complete").is_file()))
     row = schedule()[i]
     save(root / f"{i}.started", row["id"].encode())
