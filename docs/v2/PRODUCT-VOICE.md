@@ -253,9 +253,43 @@ The planning reserve does not enforce provider billing. Never retry a start.
 The previous twelve start markers are required and remain unchanged.
 The new single-use ledger is /var/lib/cs-product-recovery-12. Its worker
 cannot read the previous ledger. For 24 hours sg-audit can read state
-(zero-based index) and the existing four allowed JSON outputs under
+(zero-based index) and the synthetic diagnostic files described below under
 /run/cs-pv6-recovery. No command socket is installed. On failure check
 `sudo journalctl -u cs-recovery-12.service`, review the ledger and
 reconcile charges before considering another action. Revoke the viewer
 after completion with `sudo systemctl stop cs-recovery-view.service`.
 Apply the same 30-day manual cleanup policy as the original pilot.
+
+### Recovery continuation and diagnostics
+
+From a reviewed Git archive the owner can use
+`bash offline/product_recovery.sh SHA continue-N` with the exact next
+untouched zero-based index (1 through 11). This starts paid calls.
+Verify the previous failure first. The cursor checks all scenario IDs and
+the original reservation. Preserve every start, quarantine missing completions,
+do not allocate a second reserve and never re-run an ambiguous attempt.
+Save each continuation SHA before its row starts. A stale cursor fails closed.
+The existing viewer expiry does not reset. No remote command capability.
+
+Only synthetic PBX routes have the longer 150/140 second absolute limits.
+The 120 second media budget, 8 second ringing timeout and 6 second silence
+rule remain. The outbound offline pilot must cross 30 seconds, match the
+BYE transaction and verify the recorded audio, report and task link.
+
+Under /run/cs-pv6-recovery the owner and sg-audit can inspect each index's
+acceptance log, isolated Compose logs taken before cleanup, controller and
+worker journals, event types and error codes, partial transcript and stereo
+audio, final evidence, report response and two judge replies when available.
+The old row can only export surviving files and journal entries.
+Read the acceptance log first when the worker reports SystemExit.
+Only this recovery viewer gets the expanded evidence. Redact credential-like
+lines, never dump environment, command credentials or full system journals.
+Journal snapshots cover up to 15 minutes per row and 5000 entries per unit,
+Compose up to 3000 per service. Logs are bounded to about 4 MiB each.
+A forced kill can prevent final exports. Stop the viewer after use.
+Manual 30-day removal also covers copied archives.
+
+After a stop or completion, `diagnostics.tar.gz` in the same directory
+contains text evidence without WAVs (available separately). To export
+privately from the owner shell use
+`(umask 077; f=$(mktemp --suffix=.tar.gz); sudo cat /run/cs-pv6-recovery/diagnostics.tar.gz > "$f" && echo "$f")`.

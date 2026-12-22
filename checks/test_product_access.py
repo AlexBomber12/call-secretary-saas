@@ -98,6 +98,132 @@ class Access(unittest.TestCase):
         self.assertFalse((self.root / "0.complete").exists())
         stack.call.assert_called_once_with(rehearsal=False)
 
+    def test_continue_recovery_excludes_started_and_keeps_reservation(self):
+        from product_recovery import resume, FIRST
+
+        root = self.root
+        held = (root / "reserved.json").read_bytes()
+        with self.assertRaises(ValueError):
+            resume(root, 1)
+        (root / "revision").write_text(FIRST)
+        for wrong in (0, 2, 12):
+            with self.assertRaises(ValueError):
+                resume(root, wrong)
+        self.assertFalse((root / "0.uncertain").exists())
+        (root / "3").mkdir()
+        with self.assertRaises(ValueError):
+            resume(root, 1)
+        (root / "3").rmdir()
+        resume(root, 1)
+        self.assertEqual(
+            (root / "0.uncertain").read_bytes(), (root / "0.started").read_bytes()
+        )
+        self.assertFalse((root / "0.complete").exists())
+        self.assertEqual(held, (root / "reserved.json").read_bytes())
+        from product_provider import admit
+
+        (root / "1").mkdir()
+        admit(root, 1, after_uncertain=True)
+        with self.assertRaises(ValueError):
+            resume(root, 1)
+        self.assertFalse((root / "1.uncertain").exists())
+        visited = []
+        from product_recovery import series
+
+        series(root, self.view, visited.append, first=1)
+        self.assertEqual(visited, list(range(1, 12)))
+
+    def test_diagnostics_scoped_bounded_and_no_secrets(self):
+        import product_diagnostics as diag
+
+        folder = self.root / "0"
+        (folder / "partial.wav").write_bytes(b"RIFFfake")
+        (folder / "partial.jsonl").write_text('{"text":"ciao"}\n')
+        (folder / "key").write_bytes(b"NEVER")
+        (folder / "owner.response.json").symlink_to(folder / "key")
+        (folder / "peer.response.json").write_bytes(b"a" * (diag.MAX_TEXT + 1))
+        (folder / "events.jsonl").write_text('{"type":"session.closed"}\n')
+        diag.export(self.root, self.view, 0)
+        self.assertEqual((self.view / "0-partial.wav").read_bytes(), b"RIFFfake")
+        self.assertIn("ciao", (self.view / "0-partial.jsonl").read_text())
+        self.assertTrue((self.view / "0-events.jsonl").exists())
+        self.assertFalse((self.view / "0-owner.response.json").exists())
+        self.assertFalse((self.view / "0-peer.response.json").exists())
+        self.assertFalse((self.view / "0-key").exists())
+        self.assertFalse((self.view / "0-partial.wav").stat().st_mode & 7)
+        log = diag.scrub(
+            b"ValueError: missing BYE ACK\nAuthorization: Bearer NEVER\nAPI_PASSWORD=NEVER\nsk-proj-NEVER\n"
+        )
+        self.assertIn(b"missing BYE ACK", log)
+        self.assertNotIn(b"NEVER", diag.scrub(b'{"token":"NEVER"}'))
+        self.assertIn(b"secretary", diag.scrub(b"assistant secretary"))
+        self.assertIn(b"secretary", diag.scrub(b"secretary-voice | ready"))
+        self.assertNotIn(b"NEVER", log)
+
+    def test_capture_before_down_on_acceptance_failure(self):
+        from product_stack import Stack
+        from unittest.mock import patch
+
+        stack = Stack.__new__(Stack)
+        stack.diagnostics = (self.view, 1)
+        stack.config, stack.cmd, stack.root, stack.env = {}, ["docker"], self.root, {}
+        seen = []
+
+        def run(*args, **kwargs):
+            seen.append(args[0])
+            if args[0] == "run":
+                raise TimeoutError()
+
+        stack.run = run
+        with patch(
+            "product_diagnostics.capture",
+            side_effect=lambda *a, **k: seen.append("logs"),
+        ):
+            with self.assertRaises(TimeoutError):
+                stack.call(rehearsal=False)
+        self.assertEqual(seen, ["up", "run", "logs", "down"])
+
+    def test_diagnostics_archive_excludes_unrelated_files(self):
+        import product_diagnostics as diag
+        import tarfile
+
+        for name in (
+            "state",
+            "1-compose.log",
+            "0-partial.jsonl",
+            "0-partial.wav",
+            "secret",
+            "0-key",
+        ):
+            (self.view / name).write_bytes(b"fixture")
+        diag.bundle(self.view)
+        with tarfile.open(self.view / "diagnostics.tar.gz") as t:
+            self.assertEqual(
+                set(t.getnames()), {"state", "1-compose.log", "0-partial.jsonl"}
+            )
+
+    def test_acceptance_preserves_original_failure_before_container_removal(self):
+        import subprocess
+        from product_stack import Stack
+        from unittest.mock import patch
+
+        stack = Stack.__new__(Stack)
+        stack.diagnostics = (self.view, 1)
+        stack.config, stack.cmd, stack.root, stack.env = {}, ["docker"], self.root, {}
+
+        def failure(cmd, **opts):
+            opts["stdout"].write(
+                b"ValueError: missing BYE ACK\nAuthorization: Bearer NEVER\n"
+            )
+            raise subprocess.CalledProcessError(1, cmd)
+
+        with patch("product_stack.subprocess.run", side_effect=failure):
+            with self.assertRaises(subprocess.CalledProcessError):
+                stack.run("run", "--rm")
+        log = (self.view / "1-acceptance.log").read_bytes()
+        self.assertIn(b"missing BYE ACK", log)
+        self.assertNotIn(b"NEVER", log)
+
     def test_quarantine(self):
         a = self.a
         a.check_campaign(self.root)
@@ -159,16 +285,24 @@ class Access(unittest.TestCase):
     def test_local_socket_closes_after_one_valid_packet(self):
         from unittest.mock import patch
         from concurrent.futures import ThreadPoolExecutor
-        import pwd, time
+        import pwd, threading
 
         a = self.a
         sock = self.view / "continue.sock"
-        with patch.object(a, "VIEW", self.view), ThreadPoolExecutor(1) as pool:
+        ready = threading.Event()
+        listen = socket.socket.listen
+
+        def signal_listening(listener, backlog):
+            listen(listener, backlog)
+            ready.set()
+
+        with (
+            patch.object(a, "VIEW", self.view),
+            patch.object(socket.socket, "listen", signal_listening),
+            ThreadPoolExecutor(1) as pool,
+        ):
             future = pool.submit(a.await_request, pwd.getpwuid(os.getuid()))
-            for _ in range(100):
-                if sock.exists() or future.done():
-                    break
-                time.sleep(0.01)
+            self.assertTrue(ready.wait(3))
             for request in (b"continue 0", a.REQUEST):
                 with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as c:
                     c.connect(str(sock))

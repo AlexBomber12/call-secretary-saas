@@ -112,7 +112,11 @@ def download(sha, dest):
 
 
 def cursor(root):
-    require((root / "revision").read_text() == BASE)
+    return campaign_cursor(root, BASE, 2)
+
+
+def campaign_cursor(root, revision, minimum):
+    require((root / "revision").read_text() == revision)
     require(json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM))
     rows = schedule()
     pos = 0
@@ -132,7 +136,7 @@ def cursor(root):
         ]
         require(len(markers) <= 1 and all(p.read_text() == row["id"] for p in markers))
         pos += 1
-    require(pos >= 2)
+    require(pos >= minimum)
     return pos
 
 

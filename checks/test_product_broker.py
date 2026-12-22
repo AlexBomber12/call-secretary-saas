@@ -56,6 +56,16 @@ os._exit(17)
                 for line in (root / "partial.jsonl").read_text().splitlines()
             ]
             self.assertEqual([x["text"] for x in events], ["two", "three"])
+            trace.caption(
+                "live",
+                {
+                    "type": "error",
+                    "error": {"code": "invalid_request", "message": "NEVER"},
+                },
+            )
+            log = (root / "events.jsonl").read_text()
+            self.assertIn("invalid_request", log)
+            self.assertNotIn("NEVER", log)
             with self.assertRaises(ValueError):
                 trace.frame(b"x")
             trace.verify(b"\x01\x00" * 960 + bytes(1920))

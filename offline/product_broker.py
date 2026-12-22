@@ -59,6 +59,11 @@ class Partial:
         self.audio = self.path.open("xb", buffering=0)
         try:
             self.log = (root / "partial.jsonl").open("xb", buffering=0)
+            try:
+                self.events = (root / "events.jsonl").open("xb", buffering=0)
+            except BaseException:
+                self.log.close()
+                raise
         except BaseException:
             self.audio.close()
             raise
@@ -73,6 +78,15 @@ class Partial:
 
     def caption(self, leg, event):
         kind = event["type"]
+        def label(value):
+            if isinstance(value,str) and value.isascii() and len(value)<=80 and value.replace(".","").replace("_","").replace("-","").isalnum():
+                return value
+            return "unknown"
+        if self.events.tell() < 4000000:
+            row = dict(ms=self.frames*20, leg=leg, type=label(kind))
+            if kind == "error" and isinstance(event.get("error"),dict):
+                row["code"] = label(event["error"].get("code"))
+            self.events.write((json.dumps(row)+"\n").encode())
         if kind not in (
             "session.input_transcript.delta",
             "session.output_transcript.delta",
@@ -107,6 +121,7 @@ class Partial:
         self.wav.close()
         self.audio.close()
         self.log.close()
+        self.events.close()
 
 
 class Meter:
