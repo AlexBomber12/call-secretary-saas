@@ -12,8 +12,12 @@ import review
 from studio import check, frame_limit
 
 
+def socket(key):
+    return _voice(key, realtime=False)
+
+
 @asynccontextmanager
-async def socket(key):
+async def _voice(key, *, realtime):
     from websockets.asyncio.client import connect
 
     class Direct(connect):
@@ -21,7 +25,9 @@ async def socket(key):
             return exc
 
     async with Direct(
-        "wss://api.openai.com/v1/live/sessions",
+        "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
+        if realtime
+        else "wss://api.openai.com/v1/live/sessions",
         additional_headers={"Authorization": "Bearer " + key},
         proxy=None,
         compression=None,
@@ -34,6 +40,10 @@ async def socket(key):
 
 def exchange(key, body):
     check(body.get("model") == review.MODEL and body.get("store") is False)
+    return _responses(key, body)
+
+
+def _responses(key, body):
     payload = json.dumps(body).encode()
     check(len(payload) < 24 * 1024 * 1024)
     conn = HTTPSConnection("api.openai.com", timeout=60)

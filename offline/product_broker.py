@@ -25,6 +25,12 @@ def save(path, data):
         file.write(data)
         file.flush()
         os.fsync(file.fileno())
+    if os.name == "posix":
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def reserve(root, prior):
@@ -189,9 +195,25 @@ class Attempt:
                     first["type"] == "session.start"
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
+                    and session["delegation"] == {"type": "client"}
+                    and set(session)
+                    == {
+                        "model",
+                        "store",
+                        "delegation",
+                        "instructions",
+                        "input",
+                        "audio",
+                    }
                 )
             else:
-                require(first["type"] == "session.update" and session["tools"] == [])
+                require(
+                    first["type"] == "session.update"
+                    and session["tools"] == []
+                    and set(session) == {"type", "tools", "instructions", "audio"}
+                    and session["audio"]["input"]["transcription"]
+                    == {"model": "gpt-transcribe"}
+                )
         async with self.provider.socket(kind) as upstream:
             await upstream.send(json.dumps(first))
             identity = None
@@ -220,6 +242,8 @@ class Attempt:
                     require(len(raw) <= 131072)
                     event = json.loads(raw)
                     require(event["type"] in allowed)
+                    if event["type"] == "response.create":
+                        require(set(event) == {"type"})
                     if event["type"] == "session.close":
                         requested = True
                     await upstream.send(raw)

@@ -32,6 +32,84 @@ class Admission(unittest.TestCase):
         m.finish({**done, "id": "b"})
         self.assertEqual(len(m.receipt()["responses"]), 2)
 
+    def test_once_only_campaign(self):
+        from product_provider import admit, schedule, summary_request
+
+        rows = schedule()
+        self.assertEqual(len(rows), 12)
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                admit(root, 0)
+            reserve(root, 0)
+            with self.assertRaises(ValueError):
+                admit(root, 1)
+            self.assertEqual(admit(root, 0), rows[0])
+            with self.assertRaises(FileExistsError):
+                admit(root, 0)
+            with self.assertRaises(ValueError):
+                admit(root, 1)
+        for k in ("tools", "metadata", "previous_response_id"):
+            with self.assertRaises(ValueError):
+                summary_request(
+                    dict(
+                        model="gpt-6-luna",
+                        store=False,
+                        max_output_tokens=400,
+                        reasoning={"effort": "none"},
+                        instructions="Summarize",
+                        input="{}",
+                        **{k: "extra"},
+                    )
+                )
+
+    def test_blind_review_uses_phone_and_real_report(self):
+        import hashlib, io, json, wave
+        from unittest.mock import patch
+        from product_provider import Provider, schedule
+        from test_review import result
+
+        data = io.BytesIO()
+        with wave.open(data, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(bytes(960 * 8))
+        wav = data.getvalue()
+        with (
+            TemporaryDirectory() as d,
+            patch("transport.exchange", side_effect=[result(), result()]) as exchange,
+        ):
+            p = Provider("synthetic", Path(d))
+            p.assess(
+                schedule()[0],
+                dict(
+                    wav=wav,
+                    wav_sha256=hashlib.sha256(wav).hexdigest(),
+                    channels=["caller", "secretary"],
+                    duration_ms=80,
+                    report="actual delivered text",
+                    transcript=["hidden transcript"],
+                ),
+            )
+            peer, owner = [json.dumps(c.args[1]) for c in exchange.call_args_list]
+            self.assertNotIn("actual delivered text", peer)
+            self.assertIn("actual delivered text", owner)
+            for view in (peer, owner):
+                self.assertNotIn("hidden transcript", view)
+                self.assertNotIn("gpt-live", view)
+                self.assertIn("data:audio/wav;base64", view)
+            with self.assertRaises(FileExistsError):
+                p.assess(
+                    schedule()[0],
+                    dict(
+                        wav=wav,
+                        wav_sha256=hashlib.sha256(wav).hexdigest(),
+                        channels=["caller", "secretary"],
+                        duration_ms=80,
+                        report="actual delivered text",
+                    ),
+                )
+            self.assertEqual(exchange.call_count, 2)
+
     def test_isolated_stack(self):
         from product_stack import validate
         import copy
