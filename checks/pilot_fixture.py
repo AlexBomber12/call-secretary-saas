@@ -19,6 +19,11 @@ import wave
 import io
 from product_link import PATH
 
+REPORT = (
+    "Обувная мастерская сообщает, что сапоги готовы. Завтра помещение закрывается на ремонт. Дата звонка — 2026-12-22 (UTC); местная дата не указана."
+    if os.getenv("VOICE_BENCH_MODEL") == "gpt-realtime-2.1"
+    else "Синтетический отчёт о телефонном разговоре. Сообщение успешно принято и передано владельцу."
+)
 model = os.environ["VOICE_BENCH_MODEL"]
 live = model.startswith("gpt-live")
 lang = "it" if live else "ru"
@@ -203,7 +208,7 @@ class Synthetic:
                             "type": "output_text",
                             "text": "Heute fällt die Probe aus. Der Saal ist geschlossen."
                             if os.getenv("WRONG_REPORT")
-                            else "Синтетический отчёт о телефонном разговоре. Сообщение успешно принято и передано владельцу.",
+                            else REPORT,
                         }
                     ],
                 }
@@ -211,11 +216,7 @@ class Synthetic:
         }
 
     async def persist(self, plan, data, receipts):
-        assert (
-            plan == row
-            and data["report"]
-            == "Синтетический отчёт о телефонном разговоре. Сообщение успешно принято и передано владельцу."
-        )
+        assert plan == row and data["report"] == REPORT
         assert data["transcript"] == [line] and len(receipts) == 3
         if not live:
             assert receipts["realtime"]["interrupted"] == ["cut"]

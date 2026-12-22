@@ -171,7 +171,29 @@ pub fn checked_report<'a>(lang: &str, text: &'a str) -> Option<&'a str> {
         _ => return None,
     };
     let info = whatlang::detect(text)?;
-    (info.lang() == wanted && info.is_reliable()).then_some(text)
+    if info.lang() == wanted && info.is_reliable() {
+        return Some(text);
+    }
+    // A weak Cyrillic classification can confuse Russian and Bulgarian.
+    // Ask a second local model only for substantial, predominantly Cyrillic prose.
+    if wanted != Lang::Rus || info.is_reliable() || info.script() != whatlang::Script::Cyrillic {
+        return None;
+    }
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let cyrillic = text
+        .chars()
+        .filter(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'))
+        .count();
+    if cyrillic < 24 || cyrillic * 5 < letters * 4 {
+        return None;
+    }
+    use lingua::{Language, LanguageDetector, LanguageDetectorBuilder};
+    static CYRILLIC: std::sync::LazyLock<LanguageDetector> = std::sync::LazyLock::new(|| {
+        LanguageDetectorBuilder::from_all_languages()
+            .with_minimum_relative_distance(0.25)
+            .build()
+    });
+    (CYRILLIC.detect_language_of(text) == Some(Language::Russian)).then_some(text)
 }
 
 pub fn unavailable_report(lang: &str) -> &'static str {

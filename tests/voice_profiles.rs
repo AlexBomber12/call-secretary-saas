@@ -190,6 +190,21 @@ fn live_declines_only_correlated_client_work() {
 #[test]
 fn report_language_is_independent_of_the_call() {
     use secretary::providers::checked_report;
+    let boots = "Обувная мастерская сообщает, что сапоги готовы. Завтра помещение закрывается на ремонт. Дата звонка — 2026-12-22 (UTC); местная дата не указана.";
+    assert_eq!(
+        checked_report("ru", boots),
+        Some(boots),
+        "{:?}",
+        whatlang::detect(boots)
+    );
+    for other in [
+        "Обущарницата съобщава, че ботушите са готови. Утре помещението затваря за ремонт.",
+        "Взуттєва майстерня повідомляє, що чоботи готові. Завтра приміщення зачиняється на ремонт.",
+        "Сапоги готовы. The shop is closing for repairs tomorrow and collection is by appointment only.",
+        "Д-572",
+    ] {
+        assert_eq!(checked_report("ru", other), None);
+    }
     let german = "Der Organisator des Chors teilt mit, dass die heutige Probe wegen der Schließung des Saals ausfällt. Nächste Woche findet sie wieder zur gewohnten Zeit am gewohnten Ort statt.";
     for (lang, good) in [
         (
