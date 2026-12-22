@@ -112,6 +112,9 @@ async def accepted_count(r):
 async def summary(r):
     record_slot(r.headers.get("x-lab-slot", "missing"))
     b = await r.json()
+    if os.getenv("PRODUCT_PILOT") == "1":
+        import product_link
+        return web.json_response(await product_link.summary(b))
     assert b["model"]=="gpt-6-luna"
     context=json.loads(b["input"])
     assert context["started_utc"].endswith("Z") and "caller" not in context
@@ -232,6 +235,10 @@ async def audio(r):
     if mode == "timeout":
         await asyncio.sleep(4)
     await ws.prepare(r)
+    if os.getenv("PRODUCT_PILOT") == "1":
+        import product_link
+        await product_link.relay(ws,r.path_qs)
+        return ws
     connections.add(ws)
     if mode in ("paired-it","paired-ru") and os.getenv("VOICE_PROBE") == "1":
         import sys

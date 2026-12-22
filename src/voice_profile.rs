@@ -64,7 +64,9 @@ impl Profile {
             return config;
         }
         json!({"type":"session.start","session":{"model":self.name(),
-   "instructions":config["session"]["instructions"],
+   "instructions":config["session"]["instructions"], "store":false,
+   "input":[{"type":"message","role":"developer","content":[{"type":"input_text",
+   "text":"Begin now with the required disclosure and opening in the instructed language."}]}],
    "audio":{"format":{"type":"audio/pcm","rate":24000},"output":{"voice":"marin"}},
    "delegation":{"type":"client"}}})
     }

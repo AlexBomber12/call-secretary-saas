@@ -133,12 +133,20 @@ class Stream:
         return {"type": "session.close"}
 
 
-async def bridge(ws, start_event, sock, addr, observe):
+async def handshake(ws, start_event):
+    stream = Stream()
+    async with asyncio.timeout(4):
+        await ws.send(json.dumps(start_event))
+        stream.accept(json.loads(await ws.recv()))
+    return stream
+
+
+async def bridge(ws, start_event, sock, addr, observe, *, admitted=None):
     """Borrow an admitted socket. Never connect, reconnect or choose a destination."""
     if addr[0] != "127.0.0.1" or sock.getsockname()[0] != "127.0.0.1":
         raise ValueError("loopback only")
     sock.setblocking(False)
-    stream = Stream()
+    stream = admitted or await handshake(ws, start_event)
     playout = Playout()
 
     async def receive():
@@ -154,9 +162,6 @@ async def bridge(ws, start_event, sock, addr, observe):
                 return
         raise ValueError("caller event limit")
 
-    async with asyncio.timeout(4):
-        await ws.send(json.dumps(start_event))
-        await receive()
     reader = asyncio.create_task(listen())
     try:
         start = time.monotonic()

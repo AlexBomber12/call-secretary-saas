@@ -37,6 +37,7 @@ jobs:
           python3 checks/test_product_gate.py
           python3 checks/test_live_phone.py
           python3 checks/test_product_compare.py
+          python3 checks/test_product_broker.py
           python3 checks/test_date_controls.py
           python3 checks/date_controls.py
           python3 checks/test_controlled.py
@@ -96,3 +97,5 @@ jobs:
           python3 checks/server_prep.py test
       - name: Run internal Compose checks
         run: python3 offline/compose.py test
+      - name: Rehearse both isolated product arms
+        run: python3 offline/product_stack.py rehearse

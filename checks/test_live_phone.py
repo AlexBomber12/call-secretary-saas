@@ -50,6 +50,27 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValueError):
             accept_receipt(ids, CALLER, dict(receipt, model="wrong"))
 
+    def test_record_only_duplex_phone(self):
+        from product_call import Recording
+        from live_phone import SILENCE
+        import wave, io
+
+        recording = Recording()
+        for seq in range(250):
+            self.assertFalse(recording.observe(seq * 20, SILENCE, [SILENCE]))
+        voice = bytes([0, 128]) * 80
+        recording.observe(5000, voice, [SILENCE])
+        recording.observe(5020, SILENCE, [voice])
+        for i in range(1, 299):
+            self.assertFalse(recording.observe(5020 + 20 * i, SILENCE, [SILENCE]))
+        self.assertTrue(recording.observe(11020, SILENCE, [SILENCE]))
+        with wave.open(io.BytesIO(recording.wav())) as f:
+            self.assertEqual(f.getparams()[:3], (2, 2, 24000))
+            f.setpos(120000)
+            self.assertEqual(struct.unpack("<hh", f.readframes(1)), (-32124, 0))
+            f.setpos(120480)
+            self.assertEqual(struct.unpack("<hh", f.readframes(1)), (0, -32124))
+
     def test_instruction_boundary(self):
         config = setup("Russian", "inbound", "Call from a shoe shop")["session"]
         self.assertEqual(config["model"], "gpt-live-1.2")
