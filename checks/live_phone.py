@@ -101,6 +101,10 @@ class Stream:
                 raise ValueError("invalid or excessive caller audio")
             if not self.closing:
                 self.audio.extend(data)
+        elif kind == "session.usage.updated":
+            seconds = event.get("usage", {}).get("seconds")
+            if type(seconds) not in (int,float) or not 0 <= seconds <= 140:
+                raise ValueError("invalid interim usage")
         elif kind == "session.closed":
             seconds = event["usage"]["seconds"]
             if (

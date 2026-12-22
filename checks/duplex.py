@@ -51,6 +51,7 @@ class ScriptedSocket:
             ):
                 raise ValueError("unexpected caller")
             await self.queue.put({"type": "session.started", "session": self.identity})
+            await self.queue.put({"type":"session.usage.updated","usage":{"seconds":0}})
         elif kind == "session.close":
             if self.sounds or not self.frames:
                 raise ValueError("unfinished caller")

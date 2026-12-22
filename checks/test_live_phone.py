@@ -115,6 +115,15 @@ class Contract(unittest.TestCase):
                     }
                 )
 
+    def test_nonterminal_usage(self):
+        self.start()
+        self.stream.accept({"type":"session.usage.updated","usage":{"seconds":10}})
+        self.assertIsNone(self.stream.seconds)
+        for event in ({"type":"session.usage.updated","usage":{"seconds":True}},
+                      {"type":"session.unknown"},{"type":"session.delegation.request"}):
+            with self.assertRaises(ValueError):
+                self.stream.accept(event)
+
     def test_close(self):
         self.start()
         event = {
