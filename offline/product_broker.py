@@ -98,6 +98,7 @@ class Attempt:
         self.receipts = {}
         self.done = asyncio.Event()
         self.failure = None
+        self.events = {}
         self.evidence = None
 
     def admit(self, kind):
@@ -266,6 +267,16 @@ class Attempt:
                     require(len(raw) <= 1048576)
                     event = json.loads(raw)
                     t = event["type"]
+                    if (
+                        isinstance(t, str)
+                        and t.isascii()
+                        and len(t) <= 80
+                        and t.replace(".", "").replace("_", "").isalnum()
+                    ):
+                        recent = self.events.setdefault(kind, [])
+                        if not recent or recent[-1] != t:
+                            recent.append(t)
+                            del recent[:-12]
                     require(t != "error" and not t.startswith("session.delegation"))
                     if t == ("session.started" if live else "session.updated"):
                         expected = "gpt-live-1.2" if live else self.row["profile"]

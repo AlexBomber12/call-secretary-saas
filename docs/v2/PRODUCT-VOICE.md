@@ -157,3 +157,25 @@ After review remove synthetic audio and content locally within 30 days.
 Retain the root reservation and attempt markers. Cleanup of evidence is manual.
 No service installation survives the run. Remove only the uniquely named
 pilot Compose project on abnormal termination. Leave other stacks untouched.
+
+### Temporary Spark access after an interrupted first row
+
+Only the pinned b355896 campaign with an owner-confirmed reservation and
+exactly one uncertain start is eligible. Keep the original reservation.
+The owner runs `offline/product_access.sh` from the exact reviewed revision
+with that revision as the only argument. The installer uses temporary units
+and a private archive in /run. No sudoers, Docker group or persistent service
+changes. Revoke with `sudo systemctl stop cs-pv6-view.service`.
+
+For 24 hours the sg-audit group can read /run/cs-pv6-access/state and
+per-index JSON copies of status, synthetic transcript and report, and both
+validated reviews when available. Raw audio, credentials and system logs
+remain private. Only the sg-audit UID can request continuation with
+`python3 -IB /run/cs-pv6-access/continue.py` during the first two hours.
+The socket accepts one fixed request with no parameters. It closes before
+rehearsal. No remote code selection, additional reservation or retry.
+After both rehearsals, quarantine index 0, record the new revision, and start
+only indices 1 through 11 in order. Any new failure stops the sequence.
+The first pair is incomplete even if all remaining rows finish. The view
+expires on stop, reboot or timeout. Private evidence and original markers
+survive. The root-owned source archive expires on reboot.

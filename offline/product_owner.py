@@ -35,14 +35,14 @@ def stage(dest):
     wheel.chmod(0o644)
 
 
-def once(stack, i, worker, uid, gid):
+def once(stack, i, worker, uid, gid, *, after_uncertain=False):
     out = ROOT / str(i)
     out.mkdir()
     sock = out / "socket"
     sock.mkdir()
     for path in (sock, out):
         os.chown(path, uid, gid)
-    row = admit(ROOT, i)
+    row = admit(ROOT, i, after_uncertain=after_uncertain)
     os.chown(ROOT / f"{i}.started", 0, gid)
     (ROOT / f"{i}.started").chmod(0o640)
     stack.configure(row["profile"], sock)
@@ -96,6 +96,29 @@ def once(stack, i, worker, uid, gid):
     save(ROOT / f"{i}.complete", row["id"].encode())
 
 
+def rehearse(dest):
+    active = subprocess.check_output(
+        [
+            "systemctl",
+            "list-units",
+            "--no-legend",
+            "--state=active,activating",
+            "cs-studio-*.service",
+            "cs-screen.service",
+            "cs-product-v1-*.service",
+        ]
+    )
+    require(not active.strip())
+    stage(dest)
+    stack = Stack()
+    for model in MODELS:
+        stack.configure(model)
+        if model == MODELS[0]:
+            stack.run("build", timeout=2400)
+        stack.call()
+    return stack
+
+
 def main():
     require(os.getuid() == 0 and platform.machine() == "aarch64")
     require(len(sys.argv) == 4 and sys.argv[1] == "approved-product-12")
@@ -117,26 +140,8 @@ def main():
         tempfile.TemporaryDirectory(dir="/run") as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        active = subprocess.check_output(
-            [
-                "systemctl",
-                "list-units",
-                "--no-legend",
-                "--state=active,activating",
-                "cs-studio-*.service",
-                "cs-screen.service",
-                "cs-product-v1-*.service",
-            ]
-        )
-        require(not active.strip())
         dest = Path(tmp)
-        stage(dest)
-        stack = Stack()
-        for model in MODELS:
-            stack.configure(model)
-            if model == MODELS[0]:
-                stack.run("build", timeout=2400)
-            stack.call()
+        stack = rehearse(dest)
         ROOT.mkdir()
         os.chown(ROOT, 0, user.pw_gid)
         ROOT.chmod(0o710)

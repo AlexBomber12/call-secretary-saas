@@ -25,13 +25,19 @@ def schedule():
     return rows
 
 
-def admit(root, i):
+def admit(root, i, *, after_uncertain=False):
     held = json.loads((root / "reserved.json").read_bytes())
     prior = held["prior"]
     require(prior is None or type(prior) is int)
     require(held == reservation(CONFIRM if prior is None else prior))
-    require(0 <= i < COUNT and (i == 0 or (root / f"{i - 1}.complete").is_file()))
-    row = schedule()[i]
+    rows = schedule()
+    if after_uncertain:
+        require(i == 1 and not (root / "0.complete").exists())
+        for marker in ("0.started", "0.uncertain"):
+            require((root / marker).read_text() == rows[0]["id"])
+    else:
+        require(0 <= i < COUNT and (i == 0 or (root / f"{i - 1}.complete").is_file()))
+    row = rows[i]
     save(root / f"{i}.started", row["id"].encode())
     return row
 
@@ -126,6 +132,7 @@ def worker(i):
             out / "status.json",
             dict(
                 routes=sorted(attempt.used),
+                recent_event_types=attempt.events,
                 failure=attempt.failure,
                 receipts=attempt.receipts,
             ),
