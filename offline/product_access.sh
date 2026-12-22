@@ -10,8 +10,10 @@ rev=$1
 sudo -v
 sudo test ! -e /run/cs-pv6-access
 sudo test -s /var/lib/cs-product-v1/0.started
-sudo test ! -e /var/lib/cs-product-v1/continuation
-sudo test ! -e /var/lib/cs-product-v1/1.started
+sudo test -s /var/lib/cs-product-v1/continuation
+sudo test -s /var/lib/cs-product-v1/1.started
+sudo test ! -e /var/lib/cs-product-v1/continuation-2
+sudo test ! -e /var/lib/cs-product-v1/2.started
 dir=$(sudo mktemp -d /run/cs-pv6-code.XXXXXXXX)
 git -c core.autocrlf=false archive "$rev" .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src checks offline gateway migrations |
     sudo tar --no-same-owner -xf - -C "$dir"

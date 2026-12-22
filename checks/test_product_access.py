@@ -52,6 +52,19 @@ class Access(unittest.TestCase):
         with self.assertRaises(ValueError):
             a.quarantine(self.root, "c" * 40)
 
+    def test_two_uncertain(self):
+        a = self.a
+        from product_provider import admit
+
+        a.quarantine(self.root, "13ac61544bc9604fb09ad4d1cef212f981c8e5fa")
+        (self.root / "1").mkdir()
+        admit(self.root, 1, after_uncertain=True)
+        a.quarantine(self.root, "d" * 40, first=2)
+        self.assertFalse((self.root / "1.complete").exists())
+        admit(self.root, 2, after_uncertain=True)
+        with self.assertRaises(ValueError):
+            a.check_campaign(self.root, first=2)
+
     def test_export_is_bounded(self):
         a = self.a
         folder = self.root / "0"

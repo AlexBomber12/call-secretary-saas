@@ -161,7 +161,7 @@ pilot Compose project on abnormal termination. Leave other stacks untouched.
 ### Temporary Spark access after an interrupted first row
 
 Only the pinned b355896 campaign with an owner-confirmed reservation and
-exactly one uncertain start is eligible. Keep the original reservation.
+two uncertain starts is eligible. Require the previous 13ac615 continuation marker. Keep the original reservation.
 The owner runs `offline/product_access.sh` from the exact reviewed revision
 with that revision as the only argument. The installer uses temporary units
 and a private archive in /run. No sudoers, Docker group or persistent service
@@ -174,8 +174,8 @@ remain private. Only the sg-audit UID can request continuation with
 `python3 -IB /run/cs-pv6-access/continue.py` during the first two hours.
 The socket accepts one fixed request with no parameters. It closes before
 rehearsal. No remote code selection, additional reservation or retry.
-After both rehearsals, quarantine index 0, record the new revision, and start
-only indices 1 through 11 in order. Any new failure stops the sequence.
-The first pair is incomplete even if all remaining rows finish. The view
+After both rehearsals, preserve index 0, quarantine index 1, record the new revision, and start
+only indices 2 through 11 in order. Any new failure stops the sequence.
+The first pair is incomplete even if all remaining rows finish. The synthetic caller may receive up to four fixed local refusals for client delegations with correlated acknowledgements. No external work runs. A delegation from the product still stops the attempt. The view
 expires on stop, reboot or timeout. Private evidence and original markers
 survive. The root-owned source archive expires on reboot.
