@@ -43,7 +43,7 @@ async def session(ws, lang, speak, model=None, receipts=None):
             }
         )
         if not index:
-            receipts.append(model)
+            receipts.append(identity)
 
     async for msg in ws:
         event = msg.json()
@@ -74,7 +74,7 @@ async def session(ws, lang, speak, model=None, receipts=None):
             configured = True
         if live and event["type"] == "session.close":
             if index:
-                receipts.append(model)
+                receipts.append(identity)
             await ws.send_json(
                 {
                     "type": "session.closed",

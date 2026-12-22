@@ -34,6 +34,8 @@ export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
 case '@MODE@' in
+ duplex-live) export VOICE_BENCH_MODEL=gpt-live-1.2 DUPLEX_CALLER=1;;
+ duplex-realtime) export VOICE_BENCH_MODEL=gpt-realtime-2.1 DUPLEX_CALLER=1;;
  gpt-live-1.1|gpt-live-1.2|gpt-realtime-2.1|gpt-realtime-2.1-mini) export VOICE_BENCH_MODEL='@MODE@';;
 esac
 if [ '@MODE@' = quality ] || [ '@MODE@' = paired ] || [ -n "${VOICE_BENCH_MODEL:-}" ]; then

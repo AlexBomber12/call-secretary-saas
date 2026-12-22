@@ -47,7 +47,10 @@ bounds and remote session closure still need separate qualification before paid 
 
 ## Final turns and normal silence (PV2, T12)
 
-After phone EOF, allow 300 ms for in-flight Realtime events. Commit open speech
+At phone EOF, allow 300 ms for in-flight Realtime events. When no turn is
+outstanding, count elapsed digital silence already forwarded towards this wait.
+Cap the credit by actual audio duration. Even one nonzero PCM byte resets it. Keep the 500 ms T05 teardown
+deadline including the health read. Commit open speech
 once if VAD has not committed it. Wait at most two seconds from EOF for pending
 transcription, subject to the existing lease and call limits. Missing completion
 means partial. A VAD start delayed beyond the settle window may still be missed.
@@ -71,3 +74,32 @@ usage evidence for synthetic settlement. Require the summary question even when
 missing and check a distinct final frequency at the remote phone. Provider timing,
 carrier behavior, natural speech, operator evidence quality and full delivery
 to a real chat remain outside this offline gate.
+
+## Duplex comparison
+
+Use the clean checkout, pinned tools and VM assets in [LAB](../LAB.md).
+Run from the root with Python 3.12 or later.
+
+- `python checks/openai_voice.py offline` runs the original four synthetic
+  secretary profiles with the same scripted telephone. Inspect the generated
+  .run/voice-journal entry even when there are no new exceptions.
+- `python checks/product_compare.py offline` runs two separate NIC-less guests
+  against identical Rust binaries. The caller speaks the Live 1.2 protocol
+  in both. The secretary uses Live 1.2 then Realtime 2.1. Both provider ends
+  are deterministic substitutes. The caller adapter accepts a socket supplied
+  by the harness. It has no dial command, credentials or provider connector.
+  Audio crosses the actual PCMU phone, Asterisk, AudioSocket and Rust boundary.
+  Only 20 ms PCMU loopback packets are supported. No raw audio is exported.
+- For each arm require twelve caller closure receipts, twelve product receipts,
+  paired Italian and Russian cases, including eight outbound and four inbound
+  calls, with transcript, question, refusal, deadline, task, delivery and
+  ownership assertions. Reject missing or duplicated receipts and mismatched
+  profiles. Stop on failure. These synthetic receipts demonstrate protocol
+  behavior only. Never infer costs, response latency or linguistic quality.
+- `python checks/product_compare.py pilot` previews six exploratory pairs
+  across six languages. `preview` lists all 36 prior scenarios in both arms.
+  Neither executes them. Keep caller-only notes separate. Pass only the
+  approved title for outbound tasks. Inbound has no privileged briefing.
+  Use the same language, role and style within a pair. Switch arm order
+  across pairs. No secretarial prompt from Studio enters the product.
+  These known cases cannot serve as held-out evidence.

@@ -49,10 +49,16 @@ def classify(pcm, templates):
 
 
 @lru_cache(maxsize=4)
-def references(lang, remote):
+def references(lang, remote, opening=False):
     result = {}
-    for key, text in LINES[lang].items():
-        if (key in ("ask", "decline", "ack")) != remote:
+    lines = dict(LINES[lang])
+    if opening:
+        lines["opening"] = {
+            "it": "Assistente IA, trascrivo.",
+            "ru": "Я ИИ. Перевожу речь в текст.",
+        }[lang]
+    for key, text in lines.items():
+        if (key in ("ask", "decline", "ack", "opening")) != remote:
             continue
         pcm = subprocess.check_output(
             [
