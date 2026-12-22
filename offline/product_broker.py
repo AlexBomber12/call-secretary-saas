@@ -49,11 +49,76 @@ def reserve(root, prior):
     save(root / "reserved.json", json.dumps(reservation(prior)).encode())
 
 
+class Partial:
+    """Host only. Every 20 ms packet is readable before either leg closes."""
+
+    def __init__(self, root):
+        self.frames = 0
+        self.size = 0
+        self.path = root / "partial.wav"
+        self.audio = self.path.open("xb", buffering=0)
+        try:
+            self.log = (root / "partial.jsonl").open("xb", buffering=0)
+        except BaseException:
+            self.audio.close()
+            raise
+        self.wav = wave.open(self.audio, "wb")
+        self.wav.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+        self.wav.writeframes(b"")
+
+    def frame(self, pcm):
+        require(len(pcm) == 1920 and self.frames < 6000)
+        self.wav.writeframes(pcm)
+        self.frames += 1
+
+    def caption(self, leg, event):
+        kind = event["type"]
+        if kind not in (
+            "session.input_transcript.delta",
+            "session.output_transcript.delta",
+            "response.output_audio_transcript.delta",
+            "conversation.item.input_audio_transcription.delta",
+            "conversation.item.input_audio_transcription.completed",
+        ):
+            return
+        text = event.get("delta", event.get("transcript", ""))
+        require(isinstance(text, str) and len(text) <= 16384)
+        line = (
+            json.dumps(
+                dict(ms=self.frames * 20, leg=leg, event=kind, text=text),
+                ensure_ascii=False,
+            ).encode()
+            + b"\n"
+        )
+        self.size += len(line)
+        require(self.size <= 2097152)
+        self.log.write(line)
+
+    def verify(self, pcm):
+        require(self.frames > 0)
+        with wave.open(str(self.path), "rb") as staged:
+            require(staged.getnframes() == 480 * self.frames)
+            expected = staged.readframes(staged.getnframes())
+        if self.frames % 2:
+            expected += bytes(1920)
+        require(pcm == expected)
+
+    def close(self):
+        self.wav.close()
+        self.audio.close()
+        self.log.close()
+
+
 class Meter:
     def __init__(self):
         self.open = None
         self.responses = {}
         self.transcriptions = []
+        self.interrupted = []
+        self.vad = False
+
+    def interrupt(self):
+        self.vad = bool(self.open)
 
     def start(self, key):
         require(
@@ -63,13 +128,18 @@ class Meter:
             and len(self.responses) < 32
         )
         self.open = key
+        self.vad = False
 
     def finish(self, response):
-        require(
-            self.open
-            and response["id"] == self.open
-            and response["status"] == "completed"
+        require(self.open and response["id"] == self.open)
+        details = response.get("status_details") or {}
+        cut = (
+            self.vad
+            and response["status"] == "cancelled"
+            and details.get("type") == "cancelled"
+            and details.get("reason") == "turn_detected"
         )
+        require(response["status"] == "completed" or cut)
         usage = response["usage"]
         require(
             isinstance(usage, dict)
@@ -78,12 +148,18 @@ class Meter:
                 for k in ("input_tokens", "output_tokens")
             )
         )
+        if cut:
+            self.interrupted.append(self.open)
         self.responses[self.open] = usage
         self.open = None
 
     def receipt(self):
-        require(self.responses and not self.open)
-        return dict(responses=self.responses, transcriptions=self.transcriptions)
+        require(len(self.responses) > len(self.interrupted) and not self.open)
+        return dict(
+            responses=self.responses,
+            transcriptions=self.transcriptions,
+            interrupted=self.interrupted,
+        )
 
 
 class PeerBoundary:
@@ -120,6 +196,7 @@ class PeerBoundary:
 
 class Attempt:
     def __init__(self, row, provider):
+        self.location = []
         self.row = row
         self.provider = provider
         self.arm = {"gpt-live-1.2": "live", "gpt-realtime-2.1": "realtime"}[
@@ -131,6 +208,8 @@ class Attempt:
         self.done = asyncio.Event()
         self.failure = None
         self.events = {}
+        self.partial = getattr(provider, "partial", None)
+        self.phase = "start"
         self.evidence = None
 
     def admit(self, kind):
@@ -141,7 +220,8 @@ class Attempt:
             require("plan" in self.used)
         elif kind == "summary":
             require({"caller", self.arm} <= self.used)
-        elif kind == "evidence":
+        elif kind in ("evidence", "rejected"):
+            require(not self.used.intersection({"evidence", "rejected"}))
             require(set(self.receipts) == {"caller", self.arm, "summary"})
         else:
             raise ValueError("route")
@@ -153,13 +233,14 @@ class Attempt:
             async with asyncio.timeout(155):
                 kind = await channel.recv()
                 self.admit(kind)
+                self.phase = kind
                 if kind in (self.arm, "caller"):
                     await self.media(channel, kind)
                     return
                 body = json.loads(await channel.recv())
                 if kind == "plan":
                     require(body == {})
-                    result = self.row
+                    result = {**self.row, "capture_version": 1}
                 elif kind == "summary":
                     require(
                         body["model"] == "gpt-6-luna"
@@ -186,6 +267,10 @@ class Attempt:
                         for p in m["content"]
                         if p["type"] == "output_text"
                     )
+                elif kind == "rejected":
+                    require(body == {"reason": "report_language"})
+                    self.failure = "report_language"
+                    result = {"rejected": True}
                 else:
                     require(
                         body["linked_task"] is (self.row["direction"] == "outbound")
@@ -200,7 +285,10 @@ class Attempt:
                         require(stream.getparams()[:3] == (2, 2, 24000))
                         frames = stream.getnframes()
                         require(0 < frames <= 120 * 24000 and frames % 960 == 0)
-                        require(len(stream.readframes(frames)) == frames * 4)
+                        pcm = stream.readframes(frames)
+                        require(len(pcm) == frames * 4)
+                        require(self.partial is not None)
+                        self.partial.verify(pcm)
                     self.evidence = {
                         **body,
                         "wav": audio,
@@ -211,10 +299,19 @@ class Attempt:
                     await self.provider.persist(self.row, self.evidence, self.receipts)
                     result = {"saved": True}
                 await channel.send(json.dumps(result))
-                if kind == "evidence":
+                if kind in ("evidence", "rejected"):
                     self.done.set()
         except Exception as exc:
+            import traceback
+
+            if self.failure:
+                return
             self.failure = type(exc).__name__
+            self.location = [
+                f"{frame.name}:{frame.lineno}"
+                for frame in traceback.extract_tb(exc.__traceback__)[-4:]
+            ]
+            self.phase = kind if "kind" in locals() else "connect"
             self.done.set()
         finally:
             w.close()
@@ -260,6 +357,7 @@ class Attempt:
             identity = None
             meter = Meter()
             boundary = PeerBoundary()
+            expected = {}
             requested = False
 
             async def write():
@@ -283,6 +381,22 @@ class Attempt:
                         return
                     require(len(raw) <= 131072)
                     event = json.loads(raw)
+                    if (
+                        kind == "caller"
+                        and event["type"] == "session.input_audio.append"
+                    ):
+                        pcm = base64.b64decode(event.pop("_phone"), validate=True)
+                        require(len(pcm) == 1920)
+                        if self.partial:
+                            self.partial.frame(pcm)
+                        raw = json.dumps(event)
+                    if (
+                        kind == "live"
+                        and event["type"] == "session.instructions.append"
+                    ):
+                        require(event == expected.pop(event.get("event_id"), None))
+                        await upstream.send(raw)
+                        continue
                     require(event["type"] in allowed)
                     if event["type"] == "response.create":
                         require(set(event) == {"type"})
@@ -310,23 +424,44 @@ class Attempt:
                         if not recent or recent[-1] != t:
                             recent.append(t)
                             del recent[:-12]
+                    if self.partial:
+                        self.partial.caption(kind, event)
+                    if t == "input_audio_buffer.speech_started" and not live:
+                        meter.interrupt()
                     require(t != "error")
                     if t.startswith("session.delegation"):
                         require(identity and not requested)
-                        await upstream.send(json.dumps(boundary.handle(kind, event)))
+                        if kind == "live":
+                            reply = boundary.handle("caller", event)
+                            boundary.pending.remove(reply["event_id"])
+                            tag = f"secretary_decline_{len(boundary.ids)}"
+                            reply.update(
+                                event_id=tag,
+                                content="No external action was taken. Continue within your original instructions. Do not claim a result.",
+                            )
+                            boundary.pending.add(tag)
+                            expected[tag] = reply
+                            await channel.send(json.dumps(event))
+                        else:
+                            await upstream.send(
+                                json.dumps(boundary.handle(kind, event))
+                            )
                         continue
                     if t == "session.instructions.appended":
+                        tag = event.get("client_event_id")
                         require(
-                            kind == "caller"
-                            and event.get("client_event_id") in boundary.pending
+                            live and tag in boundary.pending and tag not in expected
                         )
-                        boundary.pending.remove(event["client_event_id"])
-                        continue
+                        boundary.pending.remove(tag)
+                        if kind == "caller":
+                            continue
                     if t == "session.closed":
                         require(not boundary.pending)
                     if t == ("session.started" if live else "session.updated"):
-                        expected = "gpt-live-1.2" if live else self.row["profile"]
-                        require(not identity and event["session"]["model"] == expected)
+                        expected_model = "gpt-live-1.2" if live else self.row["profile"]
+                        require(
+                            not identity and event["session"]["model"] == expected_model
+                        )
                         identity = event["session"]["id"]
                         require(identity and identity not in self.identities)
                         self.identities.add(identity)

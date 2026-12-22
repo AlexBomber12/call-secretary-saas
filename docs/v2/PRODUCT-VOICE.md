@@ -110,7 +110,7 @@ Run `python3 -B offline/product_stack.py rehearse` on Linux with Docker Compose.
 This builds the sandbox image and runs Italian outbound Live and Russian inbound
 Realtime protocol substitutes in separate fresh Compose stacks. The only SIP
 destination is loopback. No key, API charge or published port is involved.
-The two VM equivalents are `pilot-live` and `pilot-realtime`. Stop on any
+The VM equivalents are `pilot-live`, `pilot-realtime` and the negative control `pilot-language`. Stop on any
 failure. Rehearsal covers the Unix relay and product path. It cannot verify
 the external sockets, systemd credential, model quality or Spark architecture.
 
@@ -176,7 +176,7 @@ The socket accepts one fixed request with no parameters. It closes before
 rehearsal. No remote code selection, additional reservation or retry.
 After both rehearsals, preserve index 0, quarantine index 1, record the new revision, and start
 only indices 2 through 11 in order. Any new failure stops the sequence.
-The first pair is incomplete even if all remaining rows finish. The synthetic caller may receive up to four fixed local refusals for client delegations with correlated acknowledgements. No external work runs. A delegation from the product still stops the attempt. The view
+The first pair is incomplete even if all remaining rows finish. The synthetic caller may receive up to four fixed local refusals for client delegations with correlated acknowledgements. No external work runs. This historical campaign stopped on a product delegation. See the updated protocol below. The view
 expires on stop, reboot or timeout. Private evidence and original markers
 survive. The root-owned source archive expires on reboot.
 
@@ -212,3 +212,31 @@ revisions and disclose mixed pairs. The socket accepts up to 32 requests.
 New code is never imported into the host Python processes. Temporary source
 files disappear on reboot. Synthetic reports in the viewer expire with the
 grant. Keep the durable ledger intact.
+
+### Recovery protocol v1
+
+Refresh the pinned host supervisor and container code together before a future
+authorized campaign. The phone requires capture_version 1 before media.
+Do not reuse old attempts. These changes cannot recover missing recordings.
+
+Run `python3 -B checks/test_product_broker.py` and
+`python3 -B offline/product_stack.py rehearse` offline with prepared dependencies.
+The three isolated VM cases above also exercise the product through Asterisk.
+
+* Live denies client delegation on each leg with fixed local replies, at most
+  four per leg. Require correlated acknowledgements. Never execute requests.
+* Realtime can continue past a matching turn_detected cancellation with usage.
+  Keep the charge. An interrupted turn alone cannot qualify a complete call.
+* Save stereo phone frames to partial.wav and available text events to
+  partial.jsonl during a synthetic attempt. Compare final audio before review.
+  A partial capture may end mid-turn. No review or successful result follows
+  from that file alone. Keep partial files and summary.response.json private
+  with the operator and delete within the same 30-day evidence window.
+* Check generated reports against the call's saved report language (ru, it,
+  en). A wrong or uncertain language yields a localized unavailable notice,
+  a partial outcome and no automatic second request. Short or mixed reports
+  can be rejected. The negative control supplies German for a Russian report
+  and checks that usage survives while the report stays out of delivery and review.
+
+Synthetic peers test protocol handling. Real provider behavior and comparative
+quality still require separate qualification.

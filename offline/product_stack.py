@@ -88,6 +88,7 @@ class Stack:
         s = self.config["services"]
         del s["web"]
         s["peer"]["environment"]["PRODUCT_PILOT"] = "1"
+        s["api"]["environment"]["PRODUCT_PILOT"] = "1"
         s["voice"]["environment"]["VOICE_PROBE"] = "1"
         s["acceptance"]["environment"].update(PYTHONPATH="/checks", FULL="no")
         s["asterisk"]["command"] = [
@@ -149,3 +150,6 @@ if __name__ == "__main__":
             if model == MODELS[0]:
                 stack.run("build", timeout=2400)
             stack.call()
+    if sys.argv[1] == "rehearse":
+        stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"] = "1"
+        stack.call()

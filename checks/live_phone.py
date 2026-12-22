@@ -103,7 +103,7 @@ class Stream:
                 self.audio.extend(data)
         elif kind == "session.usage.updated":
             seconds = event.get("usage", {}).get("seconds")
-            if type(seconds) not in (int,float) or not 0 <= seconds <= 140:
+            if type(seconds) not in (int, float) or not 0 <= seconds <= 140:
                 raise ValueError("invalid interim usage")
         elif kind == "session.closed":
             seconds = event["usage"]["seconds"]
@@ -145,7 +145,9 @@ async def handshake(ws, start_event):
     return stream
 
 
-async def bridge(ws, start_event, sock, addr, observe, *, admitted=None):
+async def bridge(
+    ws, start_event, sock, addr, observe, *, admitted=None, checkpoint=None
+):
     """Borrow an admitted socket. Never connect, reconnect or choose a destination."""
     if addr[0] != "127.0.0.1" or sock.getsockname()[0] != "127.0.0.1":
         raise ValueError("loopback only")
@@ -192,15 +194,15 @@ async def bridge(ws, start_event, sock, addr, observe, *, admitted=None):
                     received.append(packet[12:])
                 played = playout.tick(received)
                 pcm = expand(played)
-                await ws.send(
-                    json.dumps(
-                        {
-                            "type": "session.input_audio.append",
-                            "audio": base64.b64encode(pcm).decode(),
-                        }
-                    )
-                )
-                if observe(seq * 20, frame, [played]):
+                stop = observe(seq * 20, frame, [played])
+                event = {
+                    "type": "session.input_audio.append",
+                    "audio": base64.b64encode(pcm).decode(),
+                }
+                if checkpoint is not None:
+                    event["_phone"] = base64.b64encode(checkpoint()).decode()
+                await ws.send(json.dumps(event))
+                if stop:
                     break
                 delay = start + (seq + 1) * 0.02 - time.monotonic()
                 if delay < -0.25:

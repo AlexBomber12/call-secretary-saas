@@ -9,7 +9,16 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
-from product_broker import Attempt, COUNT, CONFIRM, reservation, require, save, serve
+from product_broker import (
+    Partial,
+    Attempt,
+    COUNT,
+    CONFIRM,
+    reservation,
+    require,
+    save,
+    serve,
+)
 import product_compare
 import profiles
 import transport
@@ -79,6 +88,7 @@ class Provider:
         summary_request(body)
         save(self.out / "summary.started", b"")
         response = await asyncio.to_thread(transport._responses, self.key, body)
+        record(self.out / "summary.response.json", response)
         require(response["model"] == body["model"])
         return response
 
@@ -127,15 +137,25 @@ def worker(i):
     out = ROOT / str(i)
     save(out / "claimed", b"")
     provider = Provider(profiles.pilot.credential(), out)
+    provider.partial = Partial(out)
     attempt = Attempt(row, provider)
     try:
         asyncio.run(serve(attempt, out / "socket/attempt.sock"))
+        attempt.phase = "review"
         provider.assess(row, attempt.evidence)
+        attempt.phase = "complete"
+    except BaseException as exc:
+        attempt.failure = attempt.failure or type(exc).__name__
+        raise
     finally:
+        provider.partial.close()
         record(
             out / "status.json",
             dict(
                 routes=sorted(attempt.used),
+                phase=attempt.phase,
+                location=attempt.location,
+                partial_ms=provider.partial.frames * 20,
                 recent_event_types=attempt.events,
                 failure=attempt.failure,
                 receipts=attempt.receipts,
@@ -148,6 +168,12 @@ if __name__ == "__main__":
         require(
             os.getuid() != 0 and len(sys.argv) == 2 and 0 <= int(sys.argv[1]) < COUNT
         )
+        import signal
+
+        def stop(*_):
+            raise SystemExit(1)
+
+        signal.signal(signal.SIGTERM, stop)
         worker(int(sys.argv[1]))
     except Exception as exc:
         raise SystemExit("Stopped without retry: " + type(exc).__name__) from None
