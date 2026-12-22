@@ -78,15 +78,22 @@ class Partial:
 
     def caption(self, leg, event):
         kind = event["type"]
+
         def label(value):
-            if isinstance(value,str) and value.isascii() and len(value)<=80 and value.replace(".","").replace("_","").replace("-","").isalnum():
+            if (
+                isinstance(value, str)
+                and value.isascii()
+                and len(value) <= 80
+                and value.replace(".", "").replace("_", "").replace("-", "").isalnum()
+            ):
                 return value
             return "unknown"
+
         if self.events.tell() < 4000000:
-            row = dict(ms=self.frames*20, leg=leg, type=label(kind))
-            if kind == "error" and isinstance(event.get("error"),dict):
+            row = dict(ms=self.frames * 20, leg=leg, type=label(kind))
+            if kind == "error" and isinstance(event.get("error"), dict):
                 row["code"] = label(event["error"].get("code"))
-            self.events.write((json.dumps(row)+"\n").encode())
+            self.events.write((json.dumps(row) + "\n").encode())
         if kind not in (
             "session.input_transcript.delta",
             "session.output_transcript.delta",
@@ -304,6 +311,15 @@ class Attempt:
                         require(len(pcm) == frames * 4)
                         require(self.partial is not None)
                         self.partial.verify(pcm)
+                        require(self.partial.frames <= 5950)
+                        require(
+                            body["termination"]
+                            == (
+                                "time_limit"
+                                if self.partial.frames == 5950
+                                else "silence"
+                            )
+                        )
                     self.evidence = {
                         **body,
                         "wav": audio,

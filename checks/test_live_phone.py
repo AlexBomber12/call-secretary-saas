@@ -64,12 +64,24 @@ class Contract(unittest.TestCase):
         for i in range(1, 299):
             self.assertFalse(recording.observe(5020 + 20 * i, SILENCE, [SILENCE]))
         self.assertTrue(recording.observe(11020, SILENCE, [SILENCE]))
+        self.assertEqual(recording.termination, "silence")
         with wave.open(io.BytesIO(recording.wav())) as f:
             self.assertEqual(f.getparams()[:3], (2, 2, 24000))
             f.setpos(120000)
             self.assertEqual(struct.unpack("<hh", f.readframes(1)), (-32124, 0))
             f.setpos(120480)
             self.assertEqual(struct.unpack("<hh", f.readframes(1)), (0, -32124))
+
+    def test_active_at_limit_closes_before_socket_watchdog(self):
+        from product_call import Recording
+
+        recording = Recording()
+        speech = bytes([0, 128]) * 80
+        self.assertFalse(recording.observe(118960, speech, [speech]))
+        self.assertTrue(recording.observe(118980, speech, [speech]))
+        self.assertEqual(recording.termination, "time_limit")
+        with self.assertRaises(ValueError):
+            Recording().observe(118980, speech, [bytes([255]) * 160])
 
     def test_instruction_boundary(self):
         config = setup("Russian", "inbound", "Call from a shoe shop")["session"]
@@ -117,10 +129,13 @@ class Contract(unittest.TestCase):
 
     def test_nonterminal_usage(self):
         self.start()
-        self.stream.accept({"type":"session.usage.updated","usage":{"seconds":10}})
+        self.stream.accept({"type": "session.usage.updated", "usage": {"seconds": 10}})
         self.assertIsNone(self.stream.seconds)
-        for event in ({"type":"session.usage.updated","usage":{"seconds":True}},
-                      {"type":"session.unknown"},{"type":"session.delegation.request"}):
+        for event in (
+            {"type": "session.usage.updated", "usage": {"seconds": True}},
+            {"type": "session.unknown"},
+            {"type": "session.delegation.request"},
+        ):
             with self.assertRaises(ValueError):
                 self.stream.accept(event)
 

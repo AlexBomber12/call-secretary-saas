@@ -33,6 +33,9 @@ row = {
 }
 
 
+hangup = asyncio.Event()
+
+
 class Socket:
     closed = False
 
@@ -76,6 +79,11 @@ class Socket:
                 )
             )
             return
+        if event["type"] == "conversation.item.input_audio_transcription.completed":
+            self.final_reply = True
+        if event["type"] == "response.done" and getattr(self, "final_reply", False):
+            await asyncio.wait_for(hangup.wait(), 15)
+            await asyncio.sleep(0.65)
         await self.output.put(event)
         if event["type"] == "session.started":
             await self.output.put(
@@ -103,9 +111,13 @@ async def speak(ws, text, lang, live=False):
     # identical for the independent acoustic classifier.
     if live and text != "Assistente IA, trascrivo.":
         await emit(ws, text, data, live)
-        for _ in range(8):
-            await asyncio.sleep(3)
-            await emit(ws, text, data, live)
+
+        async def sustain():
+            for _ in range(40):
+                await asyncio.sleep(3)
+                await emit(ws, text, data, live)
+
+        ws.sustain = asyncio.create_task(sustain())
     else:
         await emit(ws, text, data, live)
 
@@ -147,6 +159,7 @@ class DelegatingCaller(ScriptedSocket):
             return
         if kind == "session.close":
             assert self.declined
+            hangup.set()
         await super().send(raw)
         if kind == "session.start":
             await self.queue.put(
@@ -170,6 +183,9 @@ class Synthetic:
         try:
             yield ws
         finally:
+            if hasattr(ws, "sustain"):
+                ws.sustain.cancel()
+                await asyncio.gather(ws.sustain, return_exceptions=True)
             runner.cancel()
             await asyncio.gather(runner, return_exceptions=True)
 
@@ -211,7 +227,13 @@ class Synthetic:
             assert n > 0 and final.getnframes() - n in (0, 480)
             assert running.readframes(n) == final.readframes(n)
         assert self.partial.size > 0
-        assert data["linked_task"] == live and data["duration_ms"] >= (30000 if live else 6000)
+        assert data["termination"] == ("time_limit" if live else "silence")
+        if live:
+            assert data["duration_ms"] == 119000
+            print("PASS deadline with closed sessions and verified report", flush=True)
+        assert data["linked_task"] == live and data["duration_ms"] >= (
+            30000 if live else 6000
+        )
         print("PASS isolated pilot", model, direction, flush=True)
 
 

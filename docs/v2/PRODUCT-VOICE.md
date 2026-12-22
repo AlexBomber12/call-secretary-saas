@@ -273,8 +273,16 @@ The existing viewer expiry does not reset. No remote command capability.
 
 Only synthetic PBX routes have the longer 150/140 second absolute limits.
 The 120 second media budget, 8 second ringing timeout and 6 second silence
-rule remain. The outbound offline pilot must cross 30 seconds, match the
-BYE transaction and verify the recorded audio, report and task link.
+rule remain. The phone initiates shutdown at 119 seconds of media before the
+120-second watchdog. A deadline still requires both receipts, verified audio,
+matching delivered report and a valid SIP teardown. Both Astra perspectives
+receive time_limit. The assessment stays inconclusive even if the judge says
+the goal was achieved. The outbound rehearsal must reach 119 seconds, match
+the BYE transaction and verify the recorded audio, report and task link.
+The inbound rehearsal checks the BYE acknowledgement and delays the last
+Realtime receipt until 650 ms after caller close. An outstanding response
+keeps the existing two-second settlement window open. Expiry cannot qualify
+the call. Never replay a failed start.
 
 Under /run/cs-pv6-recovery the owner and sg-audit can inspect each index's
 acceptance log, isolated Compose logs taken before cleanup, controller and

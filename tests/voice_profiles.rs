@@ -161,7 +161,10 @@ fn metered_interruption_then_next_turn() {
     let done =
         json!({"id":"second","status":"completed","usage":{"input_tokens":1,"output_tokens":4}});
     r.created(&done).unwrap();
+    assert!(r.awaiting_usage());
+    assert!(r.finish().is_err());
     r.done(&done).unwrap();
+    assert!(!r.awaiting_usage());
     r.finish().unwrap();
 }
 

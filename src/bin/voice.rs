@@ -496,7 +496,7 @@ async fn conversation(
         }
         // The last append may still be in flight when the phone closes.
         // Allow VAD to auto-commit first, then flush open speech exactly once.
-        _=sleep_until(settle_by),if closing && !profile.live() && (pending.is_empty() || (speaking.is_some() && !flushed))=>{
+        _=sleep_until(settle_by),if closing && !profile.live() && ((pending.is_empty() && !responses.awaiting_usage()) || (!pending.is_empty() && speaking.is_some() && !flushed))=>{
             if pending.is_empty(){
                 if probe.is_some(){responses.finish()?;}
                 return Ok(transcript.seq>0 && !last_blank && Instant::now()<final_by);

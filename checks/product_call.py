@@ -25,6 +25,7 @@ NUMBERS = {
 class Recording:
     def __init__(self):
         self.pcm = array("h")
+        self.termination = None
         self.heard = [False, False]
         self.last = 0
 
@@ -39,7 +40,12 @@ class Recording:
         self.pcm.extend(stereo)
         if not all(self.heard) and ms > 18000:
             raise ValueError("one-sided audio")
-        return all(self.heard) and ms - self.last >= 6000
+        # Leave one second for scheduling jitter before the bridge watchdog.
+        if ms + 20 >= 119000:
+            self.termination = "time_limit"
+        elif all(self.heard) and ms - self.last >= 6000:
+            self.termination = "silence"
+        return self.termination is not None
 
     def wav(self):
         if not all(self.heard):
@@ -117,7 +123,7 @@ def exercise(row, phone, owner, other):
     task = None
     if row["direction"] == "inbound":
         with phone:
-            call(1, probe=phone, identity=number)
+            call(1, probe=phone, identity=number, teardown={})
     else:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sip:
             sip.bind(("127.0.0.1", 5098))
@@ -173,6 +179,7 @@ def exercise(row, phone, owner, other):
     if not detail["transcript"]:
         raise ValueError("missing transcript")
     return {
+        "termination": phone.termination,
         "report": body,
         "transcript": detail["transcript"],
         "linked_task": bool(task),

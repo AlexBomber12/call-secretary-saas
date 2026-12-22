@@ -221,6 +221,9 @@ impl Responses {
         self.pending = Some(id.into());
         Ok(())
     }
+    pub fn awaiting_usage(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn interrupt(&mut self) {
         self.vad = self.pending.is_some();
     }

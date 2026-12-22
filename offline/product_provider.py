@@ -112,8 +112,8 @@ class Provider:
             scenario=(role, goal),
             language=lang,
             direction=direction,
-            termination="silence",
         )
+        require(data["termination"] in ("silence", "time_limit"))
         bodies = review.prepare(data, report=data["report"])
         for view in review.VIEWS:
             save(self.out / (view + ".started"), b"")

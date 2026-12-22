@@ -190,6 +190,7 @@ os._exit(17)
                     wav_sha256=hashlib.sha256(wav).hexdigest(),
                     channels=["caller", "secretary"],
                     duration_ms=80,
+                    termination="silence",
                     report="actual delivered text",
                     transcript=["hidden transcript"],
                 ),
@@ -209,6 +210,7 @@ os._exit(17)
                         wav_sha256=hashlib.sha256(wav).hexdigest(),
                         channels=["caller", "secretary"],
                         duration_ms=80,
+                        termination="silence",
                         report="actual delivered text",
                     ),
                 )
@@ -300,6 +302,48 @@ os._exit(17)
             p.handle("caller", event)
         with self.assertRaises(ValueError):
             p.handle("caller", {"type": "session.delegation.video.delta"})
+
+    def test_deadline_is_visible_to_both_reviewers_and_cannot_pass(self):
+        import hashlib, io, json, wave
+        from unittest.mock import patch
+        import product_provider as p
+
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(bytes(3840))
+        data = audio.getvalue()
+        evidence = dict(
+            wav=data,
+            wav_sha256=hashlib.sha256(data).hexdigest(),
+            channels=["caller", "secretary"],
+            duration_ms=40,
+            report="test",
+            termination="time_limit",
+        )
+        seen = []
+
+        def exchange(_, body):
+            seen.append(
+                json.loads(body["input"][0]["content"][1]["text"])["termination"]
+            )
+            return {}
+
+        with (
+            TemporaryDirectory() as d,
+            patch.object(p.transport, "exchange", exchange),
+            patch.object(
+                p.review, "read", return_value={"goal": "achieved", "evidence_ms": 1}
+            ),
+        ):
+            root = Path(d)
+            p.Provider(None, root).assess(p.schedule()[1], evidence)
+            self.assertEqual(seen, ["time_limit", "time_limit"])
+            for view in ("owner", "peer"):
+                self.assertEqual(
+                    json.loads((root / (view + ".json")).read_bytes())["completion"],
+                    "inconclusive",
+                )
 
     def test_budget_and_replay(self):
         with TemporaryDirectory() as d:
