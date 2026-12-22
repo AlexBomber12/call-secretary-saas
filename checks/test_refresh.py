@@ -15,6 +15,29 @@ class Refresh(unittest.TestCase):
         self.root = Path(tmp.name)
         self.sha = "a" * 40
 
+    def test_postgres_can_read_staged_migrations_under_service_umask(self):
+        import os
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            for name in (
+                "migrations/001.sql",
+                "offline/checkpoint.sh",
+                "offline/seed.sql",
+            ):
+                f = tarfile.TarInfo("call-secretary-saas-" + self.sha + "/" + name)
+                f.mode = 0o777
+                t.addfile(f)
+        old = os.umask(0o077)
+        try:
+            self.r.unpack(buf.getvalue(), self.sha, self.root)
+        finally:
+            os.umask(old)
+        for file in self.root.rglob("*"):
+            if file.is_file():
+                self.assertEqual(file.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
+
     def test_isolated_payload(self):
         r = self.r
 
