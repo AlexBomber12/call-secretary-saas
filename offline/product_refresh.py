@@ -8,6 +8,7 @@ import pwd
 import re
 import socket
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -49,6 +50,9 @@ def unpack(blob, sha, dest):
             file.parent.mkdir(parents=True, exist_ok=True)
             with file.open("xb") as out:
                 out.write(t.extractfile(item).read())
+                # Docker COPY preserves modes. Public sources must be readable by
+                # postgres inside the image. Keep the staging directory private.
+                os.fchmod(out.fileno(), 0o644)
 
 
 def verify(sha, run):
@@ -251,8 +255,22 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as s:
                 state("finished")
                 return
             except Exception as exc:
+                reason = type(exc).__name__
+                if isinstance(exc, subprocess.CalledProcessError) and isinstance(
+                    exc.cmd, list
+                ):
+                    # Only publish a fixed phase label, never argv, stdout or env.
+                    phase = next(
+                        (
+                            k
+                            for k in ("build", "up", "run", "down", "config")
+                            if k in exc.cmd
+                        ),
+                        "process",
+                    )
+                    reason = f"{phase}-exit-{exc.returncode}"
                 state(
-                    f"stopped {action} {type(exc).__name__} next={cursor(ROOT)} ready={active[0] if active else 'none'}"
+                    f"stopped {action} {reason} next={cursor(ROOT)} ready={active[0] if active else 'none'}"
                 )
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
