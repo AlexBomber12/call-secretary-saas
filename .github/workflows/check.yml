@@ -40,6 +40,8 @@ jobs:
           python3 checks/test_product_broker.py
           python3 checks/test_product_access.py
           bash -n offline/product_access.sh
+          python3 checks/test_refresh.py
+          bash -n offline/product_refresh.sh
           python3 checks/test_date_controls.py
           python3 checks/date_controls.py
           python3 checks/test_controlled.py

@@ -96,7 +96,7 @@ def once(stack, i, worker, uid, gid, *, after_uncertain=False):
     save(ROOT / f"{i}.complete", row["id"].encode())
 
 
-def rehearse(dest):
+def rehearse(dest, build_root=HERE.parent):
     active = subprocess.check_output(
         [
             "systemctl",
@@ -110,7 +110,7 @@ def rehearse(dest):
     )
     require(not active.strip())
     stage(dest)
-    stack = Stack()
+    stack = Stack(build_root)
     for model in MODELS:
         stack.configure(model)
         if model == MODELS[0]:

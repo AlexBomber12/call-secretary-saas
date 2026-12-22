@@ -179,3 +179,36 @@ only indices 2 through 11 in order. Any new failure stops the sequence.
 The first pair is incomplete even if all remaining rows finish. The synthetic caller may receive up to four fixed local refusals for client delegations with correlated acknowledgements. No external work runs. A delegation from the product still stops the attempt. The view
 expires on stop, reboot or timeout. Private evidence and original markers
 survive. The root-owned source archive expires on reboot.
+
+### Refresh without a per-revision owner installation
+
+The Spark owner can instead run `offline/product_refresh.sh` with its exact
+reviewed commit. Use only after the previous delegate has stopped. This is
+a 24-hour grant for the existing twelve-row reservation with at least two
+starts. No grant survives reboot. Revoke with
+`sudo systemctl stop cs-refresh-view.service`. The previous temporary
+viewer is independent and can expire normally.
+
+The sg-audit UID can read `/run/cs-product-refresh/state` and use the fixed
+client in that directory. Replace SHA with the full public main commit
+and INDEX with the next untouched zero-based index from state.
+
+1. `python3 -IB /run/cs-product-refresh/client.py update SHA INDEX` checks
+   the main ref and successful push workflow, downloads through fixed HTTPS
+   endpoints and builds a new internal Compose project. Both offline
+   rehearsals must finish before promotion. A rejected candidate preserves
+   the previous ready project. This command never loads a paid key.
+2. Only after `ready SHA INDEX`, and only with existing approval, use
+   `python3 -IB /run/cs-product-refresh/client.py run SHA INDEX`. This
+   consumes readiness before the first attempt. On failure check state,
+   per-index status and any reports. Never resend an uncertain request.
+   An update and a separate run are required after interruption. Started
+   rows stay charged to the reservation and cannot run again.
+
+Only container inputs refresh. The host supervisor, Compose policy, Dockerfile,
+credential process, scenario catalogue and campaign remain pinned. A change
+to those requires a new owner installation. Compare results within matching
+revisions and disclose mixed pairs. The socket accepts up to 32 requests.
+New code is never imported into the host Python processes. Temporary source
+files disappear on reboot. Synthetic reports in the viewer expire with the
+grant. Keep the durable ledger intact.
