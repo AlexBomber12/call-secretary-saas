@@ -1,6 +1,7 @@
 
+; Synthetic caller media lasts up to 120s. Allow setup and SIP teardown on both legs.
 [cs-place]
-exten => _1.,1,Set(TIMEOUT(absolute)=25)
+exten => _1.,1,Set(TIMEOUT(absolute)=150)
  same => n,AGI(/gateway/control.py,place,${EXTEN:1})
  same => n,GotoIf($["${CS_TARGET}"=""]?done)
  same => n,Dial(${CS_TARGET},8)
@@ -20,7 +21,7 @@ exten => 700,1,Answer()
  same => n,Hangup()
 
 [outbound]
-exten => _X.,1,Set(TIMEOUT(absolute)=15)
+exten => _X.,1,Set(TIMEOUT(absolute)=140)
  same => n,AGI(/gateway/control.py,outbound,${EXTEN})
  same => n,GotoIf($["${CALL_UUID}"=""]?done)
  same => n,AudioSocket(${CALL_UUID},voice:9092)

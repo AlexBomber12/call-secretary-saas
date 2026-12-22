@@ -187,8 +187,20 @@ def answer(sip, phone, destination="700"):
             "",
         ]
         sip.sendto("\r\n".join(bye).encode(), source)
-        if not sip.recv(8192).startswith(b"SIP/2.0 200"):
-            raise ValueError("missing BYE ACK")
+        reply, addr = sip.recvfrom(8192)
+        verify_bye(reply, addr, source, header("Call-ID"))
+
+
+def verify_bye(reply, addr, source, cid):
+    fields = reply.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+    def values(name):
+        return [v.strip() for h in fields[1:] for k, sep, v in [h.partition(b":")] if sep and k.lower() == name]
+    if addr != source or values(b"call-id") != [cid.encode()]:
+        raise ValueError("unrelated BYE dialog")
+    if fields[0].startswith(b"BYE "):
+        raise ValueError("remote BYE before local hangup")
+    if not fields[0].startswith(b"SIP/2.0 200 ") or values(b"cseq") != [b"2 BYE"]:
+        raise ValueError("missing BYE ACK")
 
 
 def run():

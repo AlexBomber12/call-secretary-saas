@@ -99,6 +99,18 @@ async def speak(ws, text, lang, live=False):
         struct.pack("<h", struct.unpack_from("<h", pcm, 2 * (i * 22050 // 8000))[0]) * 3
         for i in range(len(pcm) * 4000 // 22050)
     )
+    # Exercise both former PBX cutoffs with real paced RTP. Keep the opening
+    # identical for the independent acoustic classifier.
+    if live and text != "Assistente IA, trascrivo.":
+        await emit(ws, text, data, live)
+        for _ in range(8):
+            await asyncio.sleep(3)
+            await emit(ws, text, data, live)
+    else:
+        await emit(ws, text, data, live)
+
+
+async def emit(ws, text, data, live):
     for i in range(0, len(data), 9600):
         await ws.send_json(
             {
@@ -199,7 +211,7 @@ class Synthetic:
             assert n > 0 and final.getnframes() - n in (0, 480)
             assert running.readframes(n) == final.readframes(n)
         assert self.partial.size > 0
-        assert data["linked_task"] == live and data["duration_ms"] >= 6000
+        assert data["linked_task"] == live and data["duration_ms"] >= (30000 if live else 6000)
         print("PASS isolated pilot", model, direction, flush=True)
 
 
