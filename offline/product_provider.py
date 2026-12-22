@@ -32,10 +32,11 @@ def admit(root, i, *, after_uncertain=False):
     require(held == reservation(CONFIRM if prior is None else prior))
     rows = schedule()
     if after_uncertain:
-        require(i in (1, 2))
+        require(1 <= i < COUNT)
         for n in range(i):
-            require(not (root / f"{n}.complete").exists())
-            for suffix in ("started", "uncertain"):
+            finished = (root / f"{n}.complete").exists()
+            require(finished != (root / f"{n}.uncertain").exists())
+            for suffix in ("started", "complete" if finished else "uncertain"):
                 marker = root / f"{n}.{suffix}"
                 require(marker.is_file() and marker.read_text() == rows[n]["id"])
     else:

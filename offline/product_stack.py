@@ -54,7 +54,8 @@ def validate(config):
 
 
 class Stack:
-    def __init__(self):
+    def __init__(self, root=ROOT):
+        self.root = root
         self.env = {k: os.environ[k] for k in ("PATH", "HOME")}
         for k in (
             "PG_ADMIN CHECKPOINT_ADMIN CHECKPOINT_PASSWORD API_PASSWORD VOICE_PASSWORD "
@@ -69,7 +70,7 @@ class Stack:
             "--env-file",
             os.devnull,
             "--project-directory",
-            str(ROOT),
+            str(self.root),
             "-p",
             "csp" + secrets.token_hex(8),
             "--profile",
@@ -79,7 +80,7 @@ class Stack:
         self.config = json.loads(
             subprocess.check_output(
                 [*self.cmd, "compose.yaml", "config", "--format", "json"],
-                cwd=ROOT,
+                cwd=self.root,
                 env=self.env,
             )
         )
@@ -114,7 +115,7 @@ class Stack:
     def run(self, *args, timeout=300):
         subprocess.run(
             [*self.cmd, "-", *args],
-            cwd=ROOT,
+            cwd=self.root,
             env=self.env,
             check=True,
             timeout=timeout,
