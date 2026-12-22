@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -55,19 +56,89 @@ def resume(root, first):
             save(root / f"{i}.uncertain", (root / f"{i}.started").read_bytes())
 
 
+def verified_rejection(root, view, i, exc):
+    if exc.returncode != 42 or exc.cmd[-4:] != [
+        "acceptance",
+        "python3",
+        "-u",
+        "/checks/product_call.py",
+    ]:
+        return False
+    row = schedule()[i]
+    if (root / f"{i}.started").read_text() != row["id"]:
+        return False
+    path = view / f"{i}-status.json"
+    if not path.is_file():
+        return False
+    status = json.loads(path.read_bytes())
+    arm = "live" if row["profile"].startswith("gpt-live") else "realtime"
+    receipts = status.get("receipts", {})
+    routes = {"caller", arm, "summary"}
+    if (
+        status.get("failure") != "report_language"
+        or status.get("phase") != "rejected"
+        or set(status.get("routes", [])) != routes | {"plan", "rejected"}
+        or set(receipts) != routes
+    ):
+        return False
+
+    def duration(leg):
+        seconds = receipts[leg].get("seconds")
+        return type(seconds) in (float, int) and 0 < seconds <= 150
+
+    def tokens(usage):
+        return all(
+            type(usage.get(k)) is int and usage[k] >= 0
+            for k in ("input_tokens", "output_tokens")
+        )
+
+    if (
+        not duration("caller")
+        or not tokens(receipts["summary"])
+        or not receipts["summary"]["input_tokens"]
+    ):
+        return False
+    if arm == "live":
+        return duration(arm)
+    responses = receipts[arm].get("responses", {})
+    transcriptions = receipts[arm].get("transcriptions")
+    if not isinstance(transcriptions, list) or not transcriptions:
+        return False
+    for usage in transcriptions:
+        if not isinstance(usage, dict):
+            return False
+        if usage.get("type") == "duration":
+            if (
+                type(usage.get("seconds")) not in (int, float)
+                or not 0 < usage["seconds"] <= 150
+            ):
+                return False
+        elif usage.get("type") != "tokens" or not tokens(usage):
+            return False
+    return bool(responses) and all(tokens(r) for r in responses.values())
+
+
 def series(root, view, run, first=0):
+    rejected = []
     for i in range(first, COUNT):
         share(view, "state", f"running {i}\n".encode())
         try:
             try:
-                run(i)
-            finally:
-                if (root / str(i)).is_dir():
-                    publish(root, view, i)
+                try:
+                    run(i)
+                finally:
+                    if (root / str(i)).is_dir():
+                        publish(root, view, i)
+            except subprocess.CalledProcessError as exc:
+                if not first or not verified_rejection(root, view, i, exc):
+                    raise
+                save(root / f"{i}.uncertain", (root / f"{i}.started").read_bytes())
+                rejected.append(str(i))
         except BaseException:
             share(view, "state", f"stopped {i}\n".encode())
             raise
-    share(view, "state", b"finished\n")
+    suffix = " rejected " + ",".join(rejected) if rejected else ""
+    share(view, "state", ("finished" + suffix + "\n").encode())
 
 
 def main():

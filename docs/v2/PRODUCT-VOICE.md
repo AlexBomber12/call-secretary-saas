@@ -269,6 +269,14 @@ Verify the previous failure first. The cursor checks all scenario IDs and
 the original reservation. Preserve every start, quarantine missing completions,
 do not allocate a second reserve and never re-run an ambiguous attempt.
 Save each continuation SHA before its row starts. A stale cursor fails closed.
+Only on continuation, exit 42 from the acceptance container signals a
+withheld report with verified fallback and isolation. Require the exact
+attempt ID, rejection phase, expected routes and receipts including ASR
+usage for Realtime. Preserve the start as uncertain, record a failed
+language outcome and proceed to the next untouched index without judging
+or retrying the failure. Other errors still stop the batch. Russian
+reports with weak Cyrillic classification get a second offline check
+against eight Cyrillic languages before withholding delivery.
 The existing viewer expiry does not reset. No remote command capability.
 
 Only synthetic PBX routes have the longer 150/140 second absolute limits.

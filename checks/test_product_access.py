@@ -224,6 +224,62 @@ class Access(unittest.TestCase):
         self.assertIn(b"missing BYE ACK", log)
         self.assertNotIn(b"NEVER", log)
 
+    def test_only_confirmed_language_rejection_can_advance(self):
+        import subprocess
+        from product_recovery import series
+        from product_provider import schedule
+
+        row = schedule()[10]
+        arm = "realtime"
+        (self.root / "10.started").write_text(row["id"])
+        status = dict(
+            failure="report_language",
+            phase="rejected",
+            routes=["caller", arm, "summary", "plan", "rejected"],
+            receipts={
+                "caller": {"seconds": 9},
+                arm: {"responses": {"a": {"input_tokens": 2, "output_tokens": 4}}},
+                "summary": {"input_tokens": 1, "output_tokens": 2},
+            },
+        )
+        seen = []
+
+        def run(i):
+            seen.append(i)
+            if i == 10:
+                folder = self.root / str(i)
+                folder.mkdir(exist_ok=True)
+                (folder / "status.json").write_text(json.dumps(status))
+                raise subprocess.CalledProcessError(
+                    42,
+                    [
+                        "docker",
+                        "run",
+                        "acceptance",
+                        "python3",
+                        "-u",
+                        "/checks/product_call.py",
+                    ],
+                )
+
+        summary = status["receipts"].pop("summary")
+        with self.assertRaises(subprocess.CalledProcessError):
+            series(self.root, self.view, run, first=10)
+        self.assertEqual(seen, [10])
+        self.assertFalse((self.root / "10.uncertain").exists())
+        status["receipts"]["summary"] = summary
+        for missing in ([], [None], [{"seconds": 0}]):
+            status["receipts"][arm]["transcriptions"] = missing
+            with self.assertRaises(subprocess.CalledProcessError):
+                series(self.root, self.view, run, first=10)
+        status["receipts"][arm]["transcriptions"] = [{"type": "duration", "seconds": 2}]
+        seen.clear()
+        series(self.root, self.view, run, first=10)
+        self.assertEqual(seen, [10, 11])
+        self.assertTrue((self.root / "10.uncertain").is_file())
+        self.assertFalse((self.root / "10.complete").exists())
+        self.assertIn("rejected 10", (self.view / "state").read_text())
+
     def test_quarantine(self):
         a = self.a
         a.check_campaign(self.root)

@@ -153,6 +153,14 @@ def exercise(row, phone, owner, other):
     (item,) = owner.get(BASE + "calls", timeout=4).json()
     cid = item["id"]
     body = brief.extract(sent, task or cid, bool(task))
+    if task:
+        (result,) = owner.get(BASE + "tasks", timeout=4).json()
+        if (
+            result["id"] != task
+            or result["call_id"] != cid
+            or other.get(BASE + "tasks", timeout=4).json() != []
+        ):
+            raise ValueError("task mismatch")
     fallback = "Не удалось подготовить отчёт на русском языке."
     if item["outcome"] == "partial" and item["summary"] == fallback:
         if brief.extract(sent, task or cid, False) != fallback:
@@ -165,20 +173,14 @@ def exercise(row, phone, owner, other):
             raise ValueError("missing rejection")
         if os.getenv("WRONG_REPORT") == "1":
             raise SystemExit(0)
-        raise ValueError("report language rejected")
+        print("FAIL report language rejected", flush=True)
+        raise SystemExit(42)
     if not body or body != item["summary"] or item["outcome"] != "complete":
         raise ValueError("no verified delivery")
     if other.get(BASE + "calls/" + cid, timeout=4).status_code != 404:
         raise ValueError("foreign read")
-    if task:
-        (result,) = owner.get(BASE + "tasks", timeout=4).json()
-        if (
-            result["id"] != task
-            or result["call_id"] != cid
-            or result["result"] != body
-            or other.get(BASE + "tasks", timeout=4).json() != []
-        ):
-            raise ValueError("task mismatch")
+    if task and result["result"] != body:
+        raise ValueError("task mismatch")
     detail = owner.get(BASE + "calls/" + cid, timeout=4).json()
     if not detail["transcript"]:
         raise ValueError("missing transcript")
