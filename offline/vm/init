@@ -34,6 +34,8 @@ export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
 case '@MODE@' in
+ pilot-live) export VOICE_BENCH_MODEL=gpt-live-1.2 PRODUCT_PILOT=1;;
+ pilot-realtime) export VOICE_BENCH_MODEL=gpt-realtime-2.1 PRODUCT_PILOT=1;;
  duplex-live) export VOICE_BENCH_MODEL=gpt-live-1.2 DUPLEX_CALLER=1;;
  duplex-realtime) export VOICE_BENCH_MODEL=gpt-realtime-2.1 DUPLEX_CALLER=1;;
  gpt-live-1.1|gpt-live-1.2|gpt-realtime-2.1|gpt-realtime-2.1-mini) export VOICE_BENCH_MODEL='@MODE@';;
@@ -61,7 +63,14 @@ sipp 127.0.0.1:5060 -p 5062 -i 127.0.0.1 -sf /checks/deny.xml -m 1 -timeout 6 -t
 echo PASS SIPp denied conflicting destination
 export FULL=no
 if [ '@MODE@' = full ];then export FULL=yes; fi
-if [ -n "${VOICE_BENCH_MODEL:-}" ]; then
+if [ -n "${PRODUCT_PILOT:-}" ]; then
+ export PYTHONPATH=/offline:/checks
+ mkdir -p /run/cs-product
+ python3 -u /checks/pilot_fixture.py &
+ fixture=$!
+ python3 -u /checks/product_call.py
+ wait "$fixture"
+elif [ -n "${VOICE_BENCH_MODEL:-}" ]; then
  python3 -u /checks/paired_phone.py
 elif [ '@MODE@' = sip ]; then
  PBX_KEY=$pbx_key python3 -u /checks/sip.py

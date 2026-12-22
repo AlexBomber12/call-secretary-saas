@@ -15,6 +15,8 @@
 !migrations/*.sql
 !offline/
 !offline/peer.py
+!offline/product_link.py
+!offline/product_broker.py
 !offline/smtp_peer.py
 !offline/registrar.py
 !offline/seed.sql

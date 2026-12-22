@@ -59,6 +59,9 @@ async def session(ws, lang, speak, model=None, receipts=None):
             if live:
                 if (
                     s["model"] != model
+                    or s["store"] is not False
+                    or s["input"][0]["role"] != "developer"
+                    or "Begin" not in s["input"][0]["content"][0]["text"]
                     or s["delegation"] != {"type": "client"}
                     or "tools" in s
                 ):

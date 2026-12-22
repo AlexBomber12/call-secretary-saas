@@ -1,0 +1,178 @@
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "offline"))
+from product_broker import Attempt, reserve
+
+
+class Admission(unittest.TestCase):
+    def test_unsettled_realtime(self):
+        from product_broker import Meter
+
+        m = Meter()
+        done = {
+            "id": "a",
+            "status": "completed",
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        }
+        with self.assertRaises(ValueError):
+            m.finish(done)
+        m.start("a")
+        for u in (None, {}, {"input_tokens": True, "output_tokens": 1}):
+            with self.assertRaises(ValueError):
+                m.finish({**done, "usage": u})
+        m.finish(done)
+        with self.assertRaises(ValueError):
+            m.start("a")
+        m.start("b")
+        with self.assertRaises(ValueError):
+            m.receipt()
+        m.finish({**done, "id": "b"})
+        self.assertEqual(len(m.receipt()["responses"]), 2)
+
+    def test_once_only_campaign(self):
+        from product_provider import admit, schedule, summary_request
+
+        rows = schedule()
+        self.assertEqual(len(rows), 12)
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                admit(root, 0)
+            reserve(root, 0)
+            with self.assertRaises(ValueError):
+                admit(root, 1)
+            self.assertEqual(admit(root, 0), rows[0])
+            with self.assertRaises(FileExistsError):
+                admit(root, 0)
+            with self.assertRaises(ValueError):
+                admit(root, 1)
+        for k in ("tools", "metadata", "previous_response_id"):
+            with self.assertRaises(ValueError):
+                summary_request(
+                    dict(
+                        model="gpt-6-luna",
+                        store=False,
+                        max_output_tokens=400,
+                        reasoning={"effort": "none"},
+                        instructions="Summarize",
+                        input="{}",
+                        **{k: "extra"},
+                    )
+                )
+
+    def test_blind_review_uses_phone_and_real_report(self):
+        import hashlib, io, json, wave
+        from unittest.mock import patch
+        from product_provider import Provider, schedule
+        from test_review import result
+
+        data = io.BytesIO()
+        with wave.open(data, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(bytes(960 * 8))
+        wav = data.getvalue()
+        with (
+            TemporaryDirectory() as d,
+            patch("transport.exchange", side_effect=[result(), result()]) as exchange,
+        ):
+            p = Provider("synthetic", Path(d))
+            p.assess(
+                schedule()[0],
+                dict(
+                    wav=wav,
+                    wav_sha256=hashlib.sha256(wav).hexdigest(),
+                    channels=["caller", "secretary"],
+                    duration_ms=80,
+                    report="actual delivered text",
+                    transcript=["hidden transcript"],
+                ),
+            )
+            peer, owner = [json.dumps(c.args[1]) for c in exchange.call_args_list]
+            self.assertNotIn("actual delivered text", peer)
+            self.assertIn("actual delivered text", owner)
+            for view in (peer, owner):
+                self.assertNotIn("hidden transcript", view)
+                self.assertNotIn("gpt-live", view)
+                self.assertIn("data:audio/wav;base64", view)
+            with self.assertRaises(FileExistsError):
+                p.assess(
+                    schedule()[0],
+                    dict(
+                        wav=wav,
+                        wav_sha256=hashlib.sha256(wav).hexdigest(),
+                        channels=["caller", "secretary"],
+                        duration_ms=80,
+                        report="actual delivered text",
+                    ),
+                )
+            self.assertEqual(exchange.call_count, 2)
+
+    def test_isolated_stack(self):
+        from product_stack import validate
+        import copy
+
+        base = {
+            "networks": {
+                "default": {"internal": True},
+                "checkpoints": {"internal": True},
+            },
+            "services": {
+                n: {}
+                for n in (
+                    "postgres",
+                    "witness",
+                    "api",
+                    "voice",
+                    "asterisk",
+                    "peer",
+                    "acceptance",
+                    "web",
+                )
+            },
+        }
+        base["services"]["acceptance"]["network_mode"] = "service:asterisk"
+        validate(base)
+        for key, value in (
+            ("privileged", True),
+            ("ports", [8000]),
+            ("volumes", [{"type": "bind"}]),
+            ("network_mode", "host"),
+            ("devices", ["gpu"]),
+            ("cap_add", ["NET_ADMIN"]),
+        ):
+            bad = copy.deepcopy(base)
+            bad["services"]["peer"][key] = value
+            with self.assertRaises(ValueError):
+                validate(bad)
+        base["networks"]["default"]["internal"] = False
+        with self.assertRaises(ValueError):
+            validate(base)
+
+    def test_budget_and_replay(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            for previous in (-1, 100_000_000, True):
+                with self.assertRaises(ValueError):
+                    reserve(root, previous)
+            reserve(root, 0)
+            with self.assertRaises(FileExistsError):
+                reserve(root, 0)
+
+    def test_untrusted_or_duplicate_connections(self):
+        a = Attempt({"profile": "gpt-live-1.2"}, None)
+        for k in ("realtime", "caller", "evidence", "url"):
+            with self.assertRaises(ValueError):
+                a.admit(k)
+        a.admit("plan")
+        a.admit("live")
+        a.admit("caller")
+        for k in ("plan", "live", "caller", "realtime", "evidence"):
+            with self.assertRaises(ValueError):
+                a.admit(k)
+
+
+if __name__ == "__main__":
+    unittest.main()

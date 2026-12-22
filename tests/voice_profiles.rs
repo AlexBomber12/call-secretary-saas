@@ -29,6 +29,14 @@ fn routes_and_contracts() {
             assert_eq!(p.path(), "/v1/live/sessions");
             assert_eq!(start["type"], "session.start");
             assert_eq!(s["model"], name);
+            assert_eq!(s["store"], false);
+            assert_eq!(s["input"][0]["role"], "developer");
+            assert!(
+                s["input"][0]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Begin")
+            );
             assert_eq!(s["delegation"], json!({"type":"client"}));
             assert_eq!(p.append(), "session.input_audio.append");
         } else {

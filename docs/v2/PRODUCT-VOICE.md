@@ -103,3 +103,53 @@ Run from the root with Python 3.12 or later.
   Use the same language, role and style within a pair. Switch arm order
   across pairs. No secretarial prompt from Studio enters the product.
   These known cases cannot serve as held-out evidence.
+
+## PV6 exploratory product pilot
+
+Run `python3 -B offline/product_stack.py rehearse` on Linux with Docker Compose.
+This builds the sandbox image and runs Italian outbound Live and Russian inbound
+Realtime protocol substitutes in separate fresh Compose stacks. The only SIP
+destination is loopback. No key, API charge or published port is involved.
+The two VM equivalents are `pilot-live` and `pilot-realtime`. Stop on any
+failure. Rehearsal covers the Unix relay and product path. It cannot verify
+the external sockets, systemd credential, model quality or Spark architecture.
+
+The separately authorized experiment uses the twelve rows in
+`python3 checks/product_compare.py pilot`. Live 1.2 plays the caller in both
+arms. Only the Rust service creates the secretary session. It receives
+an approved task title or a normal incoming call. Each pair changes the
+secretary protocol and model together. Live receives an explicit opening
+cue. Realtime receives response.create. Use the same sandbox executable,
+voice, purpose, scenario, style, summary language and 120 s phone deadline.
+Stop after 6 s of joint silence following two-sided speech. Silence alone
+does not establish success. Record what the PCMU phone sent and heard.
+Check the transcript, private API, outbound task link and exact delivered
+text at the local Telegram substitute before two independent Astra requests.
+The peer view lacks the goal and report. The owner view receives both.
+Neither receives arm labels or the transcript. Both use the same judge model.
+Record unresolved cases and compare within pairs. Never select a release
+winner from these known scenarios or count provider loss as conversational failure.
+
+Only the Spark owner may invoke `offline/product_owner.py` from an exact reviewed
+Git archive, as root with a clean environment and /root as HOME. Arguments are
+`approved-product-12`, the full archived SHA and reconciled project spend in
+USD with two decimals, including pending usage. Never guess or reset this value.
+Require separate authorization, no concurrent project spend and sufficient
+headroom before invocation. The USD 30 planning reservation against USD 100
+is **not** a provider-enforced ceiling or invoice. Missing reconciliation blocks
+execution. No unattended scheduler, credential forwarding or sudoers entry.
+The owner reruns both rehearsals first. Each external row gets a separate
+cs-studio systemd process, pinned websocket wheel, encrypted credential,
+fixed endpoints, one summary and two audio reviews. Containers only see
+the per-attempt socket. No real SIP, external message or ChatGPT delivery.
+The sandbox includes extra protocol checks. The shipping Live path remains unqualified.
+
+Evidence under /var/lib/cs-product-v1 is private to the operator and worker.
+Each index has a start marker, per-route markers, phone.wav, result.json,
+status.json and separate judge responses when available. Any error blocks
+the next index. On disconnect inspect systemd status and reconcile independently.
+Never retry an uncertain start, erase the ledger or promote an incomplete pair.
+After review remove synthetic audio and content locally within 30 days.
+Retain the root reservation and attempt markers. Cleanup of evidence is manual.
+No service installation survives the run. Remove only the uniquely named
+pilot Compose project on abnormal termination. Leave other stacks untouched.

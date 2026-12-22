@@ -1,0 +1,144 @@
+"""One owner-admitted product attempt. No provider access on import."""
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
+from product_broker import Attempt, COUNT, HOLD, CAP, require, save, serve
+import product_compare
+import profiles
+import transport
+import review
+
+ROOT = Path("/var/lib/cs-product-v1")
+WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
+
+
+def schedule():
+    rows = list(product_compare.plan(True))
+    require(len(rows) == COUNT == len({r["id"] for r in rows}))
+    return rows
+
+
+def admit(root, i):
+    held = json.loads((root / "reserved.json").read_bytes())
+    require(
+        held["held"] == COUNT * HOLD
+        and type(held["prior"]) is int
+        and 0 <= held["prior"] <= CAP - held["held"]
+    )
+    require(0 <= i < COUNT and (i == 0 or (root / f"{i - 1}.complete").is_file()))
+    row = schedule()[i]
+    save(root / f"{i}.started", row["id"].encode())
+    return row
+
+
+def summary_request(body):
+    require(
+        set(body)
+        == {"model", "store", "max_output_tokens", "reasoning", "instructions", "input"}
+    )
+    require(
+        body["model"] == "gpt-6-luna"
+        and body["store"] is False
+        and body["max_output_tokens"] == 400
+        and body["reasoning"] == {"effort": "none"}
+        and len(body["instructions"]) <= 1024
+        and len(body["input"]) <= 16000
+    )
+
+
+def record(path, value):
+    save(path, json.dumps(value, ensure_ascii=False, allow_nan=False).encode())
+
+
+class Provider:
+    def __init__(self, key, out):
+        self.key = key
+        self.out = out
+
+    def socket(self, kind):
+        require(kind in ("caller", "live", "realtime"))
+        save(self.out / (kind + ".started"), b"")
+        return transport._voice(self.key, realtime=kind == "realtime")
+
+    async def summary(self, body):
+        summary_request(body)
+        save(self.out / "summary.started", b"")
+        response = await asyncio.to_thread(transport._responses, self.key, body)
+        require(response["model"] == body["model"])
+        return response
+
+    async def persist(self, row, evidence, receipts):
+        save(self.out / "phone.wav", evidence["wav"])
+        record(
+            self.out / "result.json",
+            dict(
+                row=row,
+                receipts=receipts,
+                evidence={k: v for k, v in evidence.items() if k != "wav"},
+            ),
+        )
+
+    def assess(self, row, evidence):
+        case = row["scenario"].rsplit("_", 1)[0]
+        lang, direction, role, goal = profiles.CASES[case]
+        data = dict(
+            evidence,
+            scenario=(role, goal),
+            language=lang,
+            direction=direction,
+            termination="silence",
+        )
+        bodies = review.prepare(data, report=data["report"])
+        for view in review.VIEWS:
+            save(self.out / (view + ".started"), b"")
+            reply = transport.exchange(self.key, bodies[view])
+            record(self.out / (view + ".response.json"), reply)
+            answer = review.read(reply, data["duration_ms"])
+            record(
+                self.out / (view + ".json"),
+                dict(answer=answer, completion=review.completion(data, answer)),
+            )
+
+
+def worker(i):
+    wheel = HERE / "ws.whl"
+    require(hashlib.sha256(wheel.read_bytes()).hexdigest() == WHEEL)
+    sys.path.insert(0, str(wheel))
+    from websockets.asyncio.client import connect
+
+    require(callable(connect))
+    row = schedule()[i]
+    require((ROOT / f"{i}.started").read_text() == row["id"])
+    out = ROOT / str(i)
+    save(out / "claimed", b"")
+    provider = Provider(profiles.pilot.credential(), out)
+    attempt = Attempt(row, provider)
+    try:
+        asyncio.run(serve(attempt, out / "socket/attempt.sock"))
+        provider.assess(row, attempt.evidence)
+    finally:
+        record(
+            out / "status.json",
+            dict(
+                routes=sorted(attempt.used),
+                failure=attempt.failure,
+                receipts=attempt.receipts,
+            ),
+        )
+
+
+if __name__ == "__main__":
+    try:
+        require(
+            os.getuid() != 0 and len(sys.argv) == 2 and 0 <= int(sys.argv[1]) < COUNT
+        )
+        worker(int(sys.argv[1]))
+    except Exception as exc:
+        raise SystemExit("Stopped without retry: " + type(exc).__name__) from None
