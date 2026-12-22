@@ -28,6 +28,7 @@ url="2"
 tokio-tungstenite={version="0.28",features=["rustls-tls-webpki-roots"]}
 futures-util="0.3"
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+whatlang = { version = "0.18", default-features = false }
 
 [profile.dev]
 debug=0

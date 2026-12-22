@@ -152,10 +152,48 @@ impl Fragments {
     }
 }
 
+/// No tools or side effects. Correlate each refusal with exactly one client request.
+#[derive(Default)]
+pub struct Delegations {
+    seen: std::collections::HashSet<String>,
+    pending: std::collections::HashSet<String>,
+}
+impl Delegations {
+    pub fn decline(&mut self, event: &V) -> Result<V> {
+        let d = &event["delegation"];
+        let key = d["id"].as_str().unwrap_or_default();
+        ensure!(!key.is_empty() && key.len() <= 256 && key.bytes().all(|b| b.is_ascii_graphic()));
+        ensure!(
+            d["response_id"].is_null()
+                && (d["video_frame_count"].is_null() || d["video_frame_count"].as_u64() == Some(0))
+        );
+        ensure!(self.seen.len() < 4 && self.seen.insert(key.into()));
+        let tag = format!("secretary_decline_{}", self.seen.len());
+        self.pending.insert(tag.clone());
+        Ok(
+            json!({"type":"session.instructions.append","event_id":tag,"delegation_id":key,
+            "content":"No external action was taken. Continue within your original instructions. Do not claim a result."}),
+        )
+    }
+    pub fn ack(&mut self, event: &V) -> Result<()> {
+        ensure!(
+            self.pending
+                .remove(event["client_event_id"].as_str().unwrap_or_default())
+        );
+        Ok(())
+    }
+    pub fn finish(&self) -> Result<()> {
+        ensure!(self.pending.is_empty());
+        Ok(())
+    }
+}
+
 /// One synthetic Realtime exchange at a time, including the opening greeting.
 #[derive(Default)]
 pub struct Responses {
     ready: bool,
+    vad: bool,
+    interrupted: usize,
     pending: Option<String>,
     completed: std::collections::HashSet<String>,
 }
@@ -179,26 +217,38 @@ impl Responses {
                 && self.completed.len() < 513
                 && !self.completed.contains(id)
         );
+        self.vad = false;
         self.pending = Some(id.into());
         Ok(())
+    }
+    pub fn interrupt(&mut self) {
+        self.vad = self.pending.is_some();
     }
     pub fn done(&mut self, response: &V) -> Result<()> {
         let Some(id) = self.pending.as_ref() else {
             bail!("unexpected usage")
         };
-        ensure!(response["id"] == *id && response["status"] == "completed");
+        let details = &response["status_details"];
+        let cut = self.vad
+            && response["status"] == "cancelled"
+            && details["type"] == "cancelled"
+            && details["reason"] == "turn_detected";
+        ensure!(response["id"] == *id && (response["status"] == "completed" || cut));
         for key in ["input_tokens", "output_tokens"] {
             ensure!(matches!(
                 response["usage"][key].as_u64(),
                 Some(0..=1_000_000_000)
             ));
         }
+        if cut {
+            self.interrupted += 1;
+        }
         self.completed.insert(id.clone());
         self.pending = None;
         Ok(())
     }
     pub fn finish(&self) -> Result<()> {
-        ensure!(self.pending.is_none() && !self.completed.is_empty());
+        ensure!(self.pending.is_none() && self.completed.len() > self.interrupted);
         Ok(())
     }
 }

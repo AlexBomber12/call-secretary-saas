@@ -141,3 +141,75 @@ fn realtime_receipts() {
     r.created(&json!({"id":"r2"})).unwrap();
     assert!(r.finish().is_err());
 }
+
+#[test]
+fn metered_interruption_then_next_turn() {
+    let mut r = secretary::voice_profile::Responses::default();
+    r.ready().unwrap();
+    let cancelled = json!({"id":"first","status":"cancelled","status_details":{"type":"cancelled","reason":"turn_detected"},"usage":{"input_tokens":2,"output_tokens":3}});
+    r.created(&cancelled).unwrap();
+    assert!(r.done(&cancelled).is_err());
+    r.interrupt();
+    for reason in ["client_cancelled", "content_filter", "unknown"] {
+        let mut bad = cancelled.clone();
+        bad["status_details"]["reason"] = json!(reason);
+        assert!(r.done(&bad).is_err());
+    }
+    r.done(&cancelled).unwrap();
+    assert!(r.finish().is_err());
+    assert!(r.created(&cancelled).is_err());
+    let done =
+        json!({"id":"second","status":"completed","usage":{"input_tokens":1,"output_tokens":4}});
+    r.created(&done).unwrap();
+    r.done(&done).unwrap();
+    r.finish().unwrap();
+}
+
+#[test]
+fn live_declines_only_correlated_client_work() {
+    let mut d = secretary::voice_profile::Delegations::default();
+    let event = json!({"delegation":{"id":"del_123","target":"untrusted"}});
+    let reply = d.decline(&event).unwrap();
+    assert!(!reply.to_string().contains("untrusted"));
+    assert_eq!(reply["delegation_id"], "del_123");
+    assert!(d.decline(&event).is_err());
+    assert!(
+        d.decline(&json!({"delegation":{"id":"other","response_id":"automatic"}}))
+            .is_err()
+    );
+    assert!(d.finish().is_err());
+    assert!(d.ack(&json!({"client_event_id":"wrong"})).is_err());
+    d.ack(&json!({"client_event_id":reply["event_id"]}))
+        .unwrap();
+    d.finish().unwrap();
+}
+
+#[test]
+fn report_language_is_independent_of_the_call() {
+    use secretary::providers::checked_report;
+    let german = "Der Organisator des Chors teilt mit, dass die heutige Probe wegen der Schließung des Saals ausfällt. Nächste Woche findet sie wieder zur gewohnten Zeit am gewohnten Ort statt.";
+    for (lang, good) in [
+        (
+            "ru",
+            "Сегодня репетиция отменена. Следующая состоится в обычное время. Ответ не нужен.",
+        ),
+        (
+            "it",
+            "La prova del coro è stata annullata perché la sala è chiusa. Non è necessario rispondere.",
+        ),
+        (
+            "en",
+            "The rehearsal was cancelled because the hall is closed. No reply is necessary.",
+        ),
+    ] {
+        assert_eq!(checked_report(lang, good), Some(good));
+        for bad in [
+            german,
+            "1234",
+            "",
+            "La reunión se celebrará mañana a las ocho en el pabellón.",
+        ] {
+            assert_eq!(checked_report(lang, bad), None);
+        }
+    }
+}

@@ -13,7 +13,10 @@ import controlled
 import live_phone
 import paired_provider
 from duplex import ScriptedSocket
-from product_broker import Attempt, serve
+from product_broker import Attempt, Partial, serve
+import tempfile
+import wave
+import io
 from product_link import PATH
 
 model = os.environ["VOICE_BENCH_MODEL"]
@@ -38,13 +41,49 @@ class Socket:
         self.output = asyncio.Queue()
 
     async def send(self, data):
+        event = json.loads(data)
+        if event["type"] == "session.instructions.append":
+            assert event["delegation_id"] == "del_secretary"
+            assert "No external action" in event["content"]
+            self.refused = True
+            await self.output.put(
+                dict(
+                    type="session.instructions.appended",
+                    client_event_id=event["event_id"],
+                )
+            )
+            return
+        if event["type"] == "session.close":
+            assert self.refused
         await self.input.put(data)
 
     async def recv(self):
         return json.dumps(await self.output.get())
 
     async def send_json(self, event):
+        if event["type"] == "input_audio_buffer.speech_started":
+            await self.output.put(dict(type="response.created", response={"id": "cut"}))
+            await self.output.put(event)
+            await self.output.put(
+                dict(
+                    type="response.done",
+                    response=dict(
+                        id="cut",
+                        status="cancelled",
+                        status_details=dict(type="cancelled", reason="turn_detected"),
+                        usage=dict(input_tokens=2, output_tokens=1),
+                    ),
+                )
+            )
+            return
         await self.output.put(event)
+        if event["type"] == "session.started":
+            await self.output.put(
+                dict(
+                    type="session.delegation.created",
+                    delegation=dict(id="del_secretary"),
+                )
+            )
 
     async def __aiter__(self):
         while True:
@@ -131,14 +170,35 @@ class Synthetic:
             "output": [
                 {
                     "type": "message",
-                    "content": [{"type": "output_text", "text": "Synthetic report"}],
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "Heute fällt die Probe aus. Der Saal ist geschlossen."
+                            if os.getenv("WRONG_REPORT")
+                            else "Синтетический отчёт о телефонном разговоре. Сообщение успешно принято и передано владельцу.",
+                        }
+                    ],
                 }
             ],
         }
 
     async def persist(self, plan, data, receipts):
-        assert plan == row and data["report"] == "Synthetic report"
+        assert (
+            plan == row
+            and data["report"]
+            == "Синтетический отчёт о телефонном разговоре. Сообщение успешно принято и передано владельцу."
+        )
         assert data["transcript"] == [line] and len(receipts) == 3
+        if not live:
+            assert receipts["realtime"]["interrupted"] == ["cut"]
+        with (
+            wave.open(str(self.partial.path), "rb") as running,
+            wave.open(io.BytesIO(data["wav"]), "rb") as final,
+        ):
+            n = running.getnframes()
+            assert n > 0 and final.getnframes() - n in (0, 480)
+            assert running.readframes(n) == final.readframes(n)
+        assert self.partial.size > 0
         assert data["linked_task"] == live and data["duration_ms"] >= 6000
         print("PASS isolated pilot", model, direction, flush=True)
 
@@ -150,9 +210,28 @@ if __name__ == "__main__":
             for x in Path("/proc/net/route").read_text().splitlines()[1:]
         ):
             raise SystemExit("isolated rehearsal only")
-    test = Attempt(row, Synthetic())
+    tmp = tempfile.TemporaryDirectory()
+    provider = Synthetic()
+    provider.partial = Partial(Path(tmp.name))
+    test = Attempt(row, provider)
     try:
         asyncio.run(serve(test, Path(PATH)))
+        assert not os.getenv("WRONG_REPORT")
+    except ValueError:
+        if not os.getenv("WRONG_REPORT") or test.failure != "report_language":
+            raise
+        assert test.receipts["summary"]["output_tokens"] == 5
+        assert test.evidence is None and "evidence" not in test.used
+        print("PASS wrong-language report withheld", flush=True)
     finally:
-        if test.failure:
-            print("FAIL broker", test.failure, sorted(test.used), flush=True)
+        provider.partial.close()
+        tmp.cleanup()
+        if test.failure and not os.getenv("WRONG_REPORT"):
+            print(
+                "FAIL broker",
+                test.failure,
+                sorted(test.used),
+                test.location,
+                test.events,
+                flush=True,
+            )

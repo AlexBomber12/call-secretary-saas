@@ -34,6 +34,7 @@ export PGDATABASE=family_test
 for i in /migrations/* /offline/seed.sql;do psql -X -q -1 -v ON_ERROR_STOP=1 -f "$i";done
 export ORIGIN=https://localhost:8443 MODE=synthetic CONTROL_KEY=$(openssl rand -hex 32) BOT_WEBHOOK=$(openssl rand -hex 32) MCP_FIXTURE_KEY=$(openssl rand -hex 32)
 case '@MODE@' in
+ pilot-language) export VOICE_BENCH_MODEL=gpt-realtime-2.1 PRODUCT_PILOT=1 WRONG_REPORT=1;;
  pilot-live) export VOICE_BENCH_MODEL=gpt-live-1.2 PRODUCT_PILOT=1;;
  pilot-realtime) export VOICE_BENCH_MODEL=gpt-realtime-2.1 PRODUCT_PILOT=1;;
  duplex-live) export VOICE_BENCH_MODEL=gpt-live-1.2 DUPLEX_CALLER=1;;

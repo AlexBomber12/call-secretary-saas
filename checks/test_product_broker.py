@@ -8,6 +8,100 @@ from product_broker import Attempt, reserve
 
 
 class Admission(unittest.TestCase):
+    def test_capture_survives_abrupt_process_exit(self):
+        import subprocess, wave, json
+
+        with TemporaryDirectory() as d:
+            crash = """
+import sys,os
+from pathlib import Path
+from product_broker import Partial
+p=Partial(Path(sys.argv[1]))
+for _ in range(10):p.frame(bytes(1920))
+p.caption("realtime",dict(type="conversation.item.input_audio_transcription.delta",delta="before exit"))
+os._exit(17)
+"""
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", crash, d],
+                cwd=Path(__file__).resolve().parents[1] / "offline",
+            )
+            self.assertEqual(result.returncode, 17)
+            with wave.open(str(Path(d) / "partial.wav"), "rb") as wav:
+                self.assertEqual(len(wav.readframes(4800)), 19200)
+            self.assertEqual(
+                json.loads((Path(d) / "partial.jsonl").read_bytes())["text"],
+                "before exit",
+            )
+            self.assertFalse((Path(d) / "result.json").exists())
+
+    def test_partial_survives_without_success(self):
+        from product_broker import Partial
+        import wave, json
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            trace = Partial(root)
+            trace.frame(b"\x01\x00" * 960)
+            trace.caption(
+                "live", {"type": "session.input_transcript.delta", "delta": "two"}
+            )
+            trace.caption(
+                "live", {"type": "session.output_transcript.delta", "delta": "three"}
+            )
+            with wave.open(str(root / "partial.wav"), "rb") as wav:
+                self.assertEqual(wav.getnframes(), 480)
+                self.assertEqual(wav.getnchannels(), 2)
+            events = [
+                json.loads(line)
+                for line in (root / "partial.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual([x["text"] for x in events], ["two", "three"])
+            with self.assertRaises(ValueError):
+                trace.frame(b"x")
+            trace.verify(b"\x01\x00" * 960 + bytes(1920))
+            with self.assertRaises(ValueError):
+                trace.verify(bytes(3840))
+            with self.assertRaises(ValueError):
+                trace.verify(b"\x01\x00" * 1920)
+            trace.close()
+            self.assertFalse((root / "result.json").exists())
+            with self.assertRaises(FileExistsError):
+                Partial(root)
+
+    def test_interruption_requires_vad_and_usage(self):
+        from product_broker import Meter
+
+        m = Meter()
+        m.start("first")
+        cancelled = dict(
+            id="first",
+            status="cancelled",
+            status_details=dict(type="cancelled", reason="turn_detected"),
+            usage=dict(input_tokens=2, output_tokens=3),
+        )
+        with self.assertRaises(ValueError):
+            m.finish(cancelled)
+        m.interrupt()
+        for bad in (
+            dict(usage=None),
+            dict(status_details={"reason": "client_cancelled"}),
+        ):
+            with self.assertRaises(ValueError):
+                m.finish({**cancelled, **bad})
+        m.finish(cancelled)
+        with self.assertRaises(ValueError):
+            m.receipt()
+        m.start("second")
+        m.finish(
+            dict(
+                id="second",
+                status="completed",
+                usage=dict(input_tokens=3, output_tokens=5),
+            )
+        )
+        self.assertEqual(m.receipt()["interrupted"], ["first"])
+        self.assertEqual(len(m.receipt()["responses"]), 2)
+
     def test_unsettled_realtime(self):
         from product_broker import Meter
 

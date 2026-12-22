@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import os
 import socket
 import time
 import uuid
@@ -79,7 +80,13 @@ class Caller(Recording):
     def __call__(self, sock, addr, start):
         self.seconds, _ = self.loop.run(
             bridge(
-                self.ws, self.config, sock, addr, self.observe, admitted=self.admitted
+                self.ws,
+                self.config,
+                sock,
+                addr,
+                self.observe,
+                admitted=self.admitted,
+                checkpoint=lambda: self.pcm[-960:].tobytes(),
             )
         )
 
@@ -136,6 +143,19 @@ def exercise(row, phone, owner, other):
     (item,) = owner.get(BASE + "calls", timeout=4).json()
     cid = item["id"]
     body = brief.extract(sent, task or cid, bool(task))
+    fallback = "Не удалось подготовить отчёт на русском языке."
+    if item["outcome"] == "partial" and item["summary"] == fallback:
+        if brief.extract(sent, task or cid, False) != fallback:
+            raise ValueError("unverified fallback")
+        if other.get(BASE + "calls/" + cid, timeout=4).status_code != 404:
+            raise ValueError("foreign read")
+        if asyncio.run(request("rejected", dict(reason="report_language"))) != {
+            "rejected": True
+        }:
+            raise ValueError("missing rejection")
+        if os.getenv("WRONG_REPORT") == "1":
+            raise SystemExit(0)
+        raise ValueError("report language rejected")
     if not body or body != item["summary"] or item["outcome"] != "complete":
         raise ValueError("no verified delivery")
     if other.get(BASE + "calls/" + cid, timeout=4).status_code != 404:
@@ -179,6 +199,8 @@ if __name__ == "__main__":
         raise SystemExit("external route")
     owners, _ = enroll()
     row = asyncio.run(request("plan", {}))
+    if row.get("capture_version") != 1:
+        raise SystemExit("host capture upgrade required")
     result = exercise(row, Caller(row["caller"]), owners[1], owners[2])
     if asyncio.run(request("evidence", result)) != {"saved": True}:
         raise SystemExit("missing receipt")
