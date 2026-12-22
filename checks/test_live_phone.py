@@ -83,6 +83,29 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValueError):
             Recording().observe(118980, speech, [bytes([255]) * 160])
 
+    def test_allow_reply_after_long_greeting_but_bound_one_way_audio(self):
+        from product_call import Recording
+        from live_phone import SILENCE
+
+        voice = bytes([0, 128]) * 80
+        rec = Recording()
+        for ms in range(0, 20000, 20):
+            self.assertFalse(rec.observe(ms, SILENCE, [voice]))
+        self.assertFalse(rec.observe(21500, voice, [SILENCE]))
+        self.assertTrue(rec.observe(27500, SILENCE, [SILENCE]))
+        self.assertEqual(rec.termination, "silence")
+        for remote in (voice, SILENCE):
+            with self.assertRaisesRegex(ValueError, "one-sided audio"):
+                Recording().observe(18020, remote, [SILENCE])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            Recording().observe(18020, SILENCE, [voice])
+        stuck = Recording()
+        stuck.observe(17980, SILENCE, [voice])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            stuck.observe(23980, SILENCE, [SILENCE])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            stuck.observe(36000, SILENCE, [voice])
+
     def test_instruction_boundary(self):
         config = setup("Russian", "inbound", "Call from a shoe shop")["session"]
         self.assertEqual(config["model"], "gpt-live-1.2")

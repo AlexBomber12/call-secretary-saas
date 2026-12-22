@@ -279,6 +279,11 @@ matching delivered report and a valid SIP teardown. Both Astra perspectives
 receive time_limit. The assessment stays inconclusive even if the judge says
 the goal was achieved. The outbound rehearsal must reach 119 seconds, match
 the BYE transaction and verify the recorded audio, report and task link.
+The secretary must become audible within the initial 18 seconds.
+If only the secretary has spoken, allow the other party to hear the greeting
+and respond. Reject after six seconds without signal past that initial
+window or at 36 seconds of one-way media, whichever happens first. Evidence
+still requires both phone channels. A long greeting remains a quality issue.
 The inbound rehearsal checks the BYE acknowledgement and delays the last
 Realtime receipt until 650 ms after caller close. An outstanding response
 keeps the existing two-second settlement window open. Expiry cannot qualify

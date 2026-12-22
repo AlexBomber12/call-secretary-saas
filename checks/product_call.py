@@ -30,6 +30,7 @@ class Recording:
         self.last = 0
 
     def observe(self, ms, frame, packets):
+        greeting_started = self.heard[1]
         channels = [array("h", expand(f)) for f in (frame, packets[0])]
         for i, samples in enumerate(channels):
             if max(samples) - min(samples) >= 600:
@@ -38,8 +39,11 @@ class Recording:
         stereo = array("h", [0]) * 960
         stereo[::2], stereo[1::2] = channels
         self.pcm.extend(stereo)
+        # Both call directions start with the secretary. Do not require the
+        # other party to interrupt a long disclosure to prove duplex audio.
         if not all(self.heard) and ms > 18000:
-            raise ValueError("one-sided audio")
+            if not greeting_started or ms - self.last >= 6000 or ms >= 36000:
+                raise ValueError("one-sided audio")
         # Leave one second for scheduling jitter before the bridge watchdog.
         if ms + 20 >= 119000:
             self.termination = "time_limit"
