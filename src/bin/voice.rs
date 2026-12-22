@@ -412,6 +412,7 @@ async fn conversation(
     let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
     let mut responses = voice_profile::Responses::default();
     let mut fragments = voice_profile::Fragments::default();
+    let mut delegations = voice_profile::Delegations::default();
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
     let mut ws = timeout(sec(3), realtime(p, probe)).await??;
@@ -550,6 +551,7 @@ async fn conversation(
         "input_audio_buffer.speech_started" if !closing || !profile.live()=>{
            let item=v["item_id"].as_str().unwrap_or_default();
            ensure!(item.len()<=256);
+           responses.interrupt();
            asked=false;
            saying_goodbye=false;
            prompt=&[];
@@ -623,9 +625,15 @@ async fn conversation(
         "session.closed"=>{
           ensure!(closing);
           fragments.closed(&v)?;
+          delegations.finish()?;
           if let Some(text)=fragments.flush(){utterance(p,c,&mut transcript,&text).await?;}
           return Ok(transcript.seq>0)
         }
+        "session.delegation.created" if profile.live() && ready && !closing=>{
+           let refusal=delegations.decline(&v)?;
+           timeout(sec(1),ws.send(Message::text(refusal.to_string()))).await??;
+        },
+        "session.instructions.appended" if profile.live()=>delegations.ack(&v)?,
         kind if profile.live() && (kind.starts_with("session.delegation") || kind.starts_with("response."))=>bail!("unexpected delegation"),
         "error"=>bail!("upstream"),_=>{}
         }

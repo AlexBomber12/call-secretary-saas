@@ -41,8 +41,17 @@ async fn step(p: &PgPool) -> Result<bool> {
             summarize(p, &context.to_string(), r.get("lang")).await
         };
         // Do not retry an ambiguous paid request or settle its hold.
-        let unavailable = summary.is_err();
-        let (text, receipt) = summary.unwrap_or((String::new(), serde_json::Value::Null));
+        let failed = summary.is_err();
+        let (mut text, receipt) = summary.unwrap_or((String::new(), serde_json::Value::Null));
+        let lang: &str = r.get("lang");
+        // Offline marker echoes and the deterministic phrase oracle are not generated reports.
+        let generated = !sandbox() || std::env::var("PRODUCT_PILOT").as_deref() == Ok("1");
+        let mismatch =
+            generated && !body.is_empty() && !failed && checked_report(lang, &text).is_none();
+        let unavailable = failed || mismatch;
+        if mismatch {
+            text = unavailable_report(lang).to_owned();
+        }
         let mut t = p.begin().await?;
         scope(&mut t, w).await?;
         let locked=sqlx::query("select 1 from jobs where id=$1 and fence=$2 and state='running' and due>now() for update").bind(id).bind(f).fetch_optional(&mut *t).await?;
@@ -71,12 +80,16 @@ async fn step(p: &PgPool) -> Result<bool> {
         }
         t.commit().await?;
     } else {
-        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,c.settings->>'summary' as lang,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
         t.commit().await?;
         let result = if let Some(row) = binding {
             let missing = row.get::<bool, _>("summary_unavailable");
             let text = if missing {
-                "Summary unavailable"
+                if sandbox() && std::env::var("PRODUCT_PILOT").as_deref() != Ok("1") {
+                    "Summary unavailable"
+                } else {
+                    unavailable_report(row.get("lang"))
+                }
             } else if row.get("full_text") {
                 row.get::<&str, _>("summary")
             } else {
