@@ -134,9 +134,13 @@ Only the Spark owner may invoke `offline/product_owner.py` from an exact reviewe
 Git archive, as root with a clean environment and /root as HOME. Arguments are
 `approved-product-12`, the full archived SHA and reconciled project spend in
 USD with two decimals, including pending usage. Never guess or reset this value.
+Alternatively the owner can explicitly attest to at least USD 30 available
+within the same USD 100 total including pending charges using the literal
+`remaining-30.00` in place of historical spend. This records a null prior
+and a separate operator declaration. It does not add credit or change the cap.
 Require separate authorization, no concurrent project spend and sufficient
 headroom before invocation. The USD 30 planning reservation against USD 100
-is **not** a provider-enforced ceiling or invoice. Missing reconciliation blocks
+is **not** a provider-enforced ceiling or invoice. Missing both evidence sources blocks
 execution. No unattended scheduler, credential forwarding or sudoers entry.
 The owner reruns both rehearsals first. Each external row gets a separate
 cs-studio systemd process, pinned websocket wheel, encrypted credential,

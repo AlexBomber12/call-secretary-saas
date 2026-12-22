@@ -33,12 +33,20 @@ def save(path, data):
             os.close(fd)
 
 
+CONFIRM = "remaining-30.00"
+
+
+def reservation(prior):
+    held = COUNT * HOLD
+    if prior == CONFIRM:
+        require(held == 30_000_000 and held <= CAP)
+        return dict(prior=None, held=held, owner_confirmed_remaining=held)
+    require(type(prior) is int and 0 <= prior <= CAP - held)
+    return dict(prior=prior, held=held)
+
+
 def reserve(root, prior):
-    require(type(prior) is int and 0 <= prior <= CAP - COUNT * HOLD)
-    save(
-        root / "reserved.json",
-        json.dumps(dict(prior=prior, held=COUNT * HOLD)).encode(),
-    )
+    save(root / "reserved.json", json.dumps(reservation(prior)).encode())
 
 
 class Meter:

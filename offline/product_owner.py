@@ -16,7 +16,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
-from product_broker import CAP, COUNT, HOLD, require, reserve, save
+from product_broker import CONFIRM, COUNT, require, reservation, reserve, save
 from product_provider import ROOT, WHEEL, admit
 
 
@@ -100,12 +100,14 @@ def main():
     require(os.getuid() == 0 and platform.machine() == "aarch64")
     require(len(sys.argv) == 4 and sys.argv[1] == "approved-product-12")
     revision, prior = sys.argv[2:]
-    require(
-        re.fullmatch("[0-9a-f]{40}", revision)
-        and re.fullmatch("[0-9]{1,2}[.][0-9]{2}", prior)
-    )
-    amount = int(prior.replace(".", "")) * 10000
-    require(0 < amount <= CAP - COUNT * HOLD)
+    require(re.fullmatch("[0-9a-f]{40}", revision))
+    if prior == CONFIRM:
+        amount = CONFIRM
+    else:
+        require(re.fullmatch("[0-9]{1,2}[.][0-9]{2}", prior))
+        amount = int(prior.replace(".", "")) * 10000
+        require(amount > 0)
+    reservation(amount)
     os.umask(0o077)
     user = pwd.getpwnam("cs-studio")
     require(user.pw_uid != 0 and not ROOT.exists())
