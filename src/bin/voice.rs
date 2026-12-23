@@ -572,15 +572,17 @@ async fn conversation(
             continue;
         }
         if k==16 && ready{
+        // Sample playback at input arrival, before any provider backpressure.
+        let advise=checking && b.len()==320 && floor.frame(
+            playback::Floor::active(&b),
+            last_played.is_some_and(|(at,active)|active && at.elapsed()<Duration::from_millis(35)),
+        );
         let msg=json!({"type":profile.append(),"audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
         tail.sent(&b,Instant::now());
-        if checking && b.len()==320 {
-            let playing=last_played.is_some_and(|(at,active)|active && at.elapsed()<Duration::from_millis(35));
-            if floor.frame(playback::Floor::active(&b),playing) {
+        if advise {
                 let cue=delegations.yield_floor()?;
                 timeout(sec(1),ws.send(Message::text(cue.to_string()))).await??;
-            }
         }
         }
         }
