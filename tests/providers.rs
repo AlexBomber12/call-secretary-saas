@@ -35,6 +35,11 @@ fn report_policy_fits_broker_and_protects_conditions() {
             assert!(prompt.contains(term));
         }
     }
+    assert!(
+        report_policy("ru")
+            .unwrap()
+            .ends_with("Write the final report only in Russian.")
+    );
     assert!(report_policy("xx").is_err());
 }
 
