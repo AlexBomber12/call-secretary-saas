@@ -413,6 +413,8 @@ async fn conversation(
     let mut responses = voice_profile::Responses::default();
     let mut fragments = voice_profile::Fragments::default();
     let mut delegations = voice_profile::Delegations::default();
+    // Wait only for the Live close receipt. No new audio is sent during drain.
+    let live_drain = sec(8);
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
     let mut ws = timeout(sec(3), realtime(p, probe)).await??;
@@ -482,7 +484,7 @@ async fn conversation(
                 closing=true;
                 if profile.live(){
                     timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
-                    final_by=Instant::now()+sec(3);
+                    final_by=Instant::now()+live_drain;
                 } else {
                     settle_by=Instant::now()+Duration::from_millis(300);
                     final_by=Instant::now()+sec(2);
@@ -523,7 +525,7 @@ async fn conversation(
             timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
             closing=true;
             audio=playback::Playback::default();
-            final_by=Instant::now()+sec(3);
+            final_by=Instant::now()+live_drain;
             continue;
         }
         if k==16 && ready{

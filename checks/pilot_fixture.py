@@ -69,6 +69,9 @@ class Socket:
         return json.dumps(await self.output.get())
 
     async def send_json(self, event):
+        if event["type"] == "session.closed":
+            # The Live provider can drain audio after the phone has hung up.
+            await asyncio.sleep(4)
         if event["type"] == "input_audio_buffer.speech_started":
             await self.output.put(dict(type="response.created", response={"id": "cut"}))
             await self.output.put(event)
