@@ -250,7 +250,7 @@ def usable(samples):
     )
 
 
-def native_budget(root, i):
+def native_budget(root, i, *, quarantine=False):
     # Nanodollars. Reserve all observer requests, plus four native responses
     # and one in flight at disconnect at full context before admitting another.
     # Luna long standard $0.20/M input, conservatively $1/M output.
@@ -260,8 +260,20 @@ def native_budget(root, i):
             continue
         p = root / str(j)
         closed = p / "native-closed.json"
-        require(closed.is_file())
-        count = json.loads(closed.read_bytes())["count"]
+        if quarantine and not closed.exists():
+            from product_provider import native_overflow
+
+            require((root / f"{j}.uncertain").read_text() == schedule()[j]["id"])
+            require(
+                native_overflow(
+                    p, schedule()[j], json.loads((p / "status.json").read_bytes())
+                )
+            )
+            reserve += 1050000 * 200 + 96 * 1000
+            count = 4
+        else:
+            require(closed.is_file())
+            count = json.loads(closed.read_bytes())["count"]
         require(
             type(count) is int
             and 0 <= count <= 4
@@ -397,7 +409,19 @@ def main():
                 else "view"
             )
             view.mkdir(exist_ok=True)
-            prepare(root, sha, first)
+            recovery = (
+                native
+                and first > 0
+                and (root / "revision").read_text() != sha
+                and os.getenv("NATIVE_BASE")
+                == "dc27d189f376b9bee5f7a5abc889c46f7b328682"
+            )
+            prepare(root, os.environ["NATIVE_BASE"] if recovery else sha, first)
+            if recovery:
+                admission = root / f"controller-{first}-{sha}"
+                if not admission.exists():
+                    save(admission, b"quarantine; no retries")
+                require(admission.read_bytes() == b"quarantine; no retries")
             if native:
                 text_hold = root / "text-reserved.json"
                 limits = {
@@ -412,7 +436,7 @@ def main():
 
             def run(i):
                 if native:
-                    native_budget(root, i)
+                    native_budget(root, i, quarantine=recovery)
                 stack.diagnostics = (view, i)
                 try:
                     attempt(stack, root, i, key)
@@ -428,6 +452,19 @@ def main():
                     finally:
                         export(root, view, i)
 
+                if recovery:
+                    native_budget(root, first, quarantine=True)
+                    previous = root / str(first - 1)
+                    if (
+                        not (previous / "native-closed.json").exists()
+                        and variant(schedule()[first - 1]) == "N"
+                        and not (previous / "audio-review.json").exists()
+                    ):
+                        require(not any(previous.glob("*.response.json")))
+                        assess(first - 1)
+                        from product_access import publish
+
+                        publish(root, view, first - 1)
                 series(root, view, run, first, skip_isolated=True, review_failed=assess)
             finally:
                 bundle(view)

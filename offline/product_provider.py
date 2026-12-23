@@ -116,6 +116,44 @@ def record(path, value):
     save(path, json.dumps(value, ensure_ascii=False, allow_nan=False).encode())
 
 
+def native_overflow(p, row, status):
+    # Quarantine only the verified four-completion + fifth-start incident.
+    if not (
+        row.get("experiment") == "native-v1"
+        and row.get("arm") == "B"
+        and status.get("failure") == "ValueError"
+        and status.get("phase") == "live"
+        and status.get("location")
+        == ["serve:295", "media:743", "read:616", "require:20"]
+        and set(status.get("routes", [])) == {"caller", "live", "plan"}
+        and set(status.get("receipts", {})) == {"caller"}
+        and 0 < status["receipts"]["caller"]["seconds"] <= 150
+        and not any(
+            (p / name).exists()
+            for name in ("summary.started", "result.json", "native-closed.json")
+        )
+        and len(list(p.glob("native-*.started"))) == 4
+        and all((p / f"native-{n}.json").is_file() for n in range(1, 5))
+    ):
+        return False
+    events = [
+        json.loads(line) for line in (p / "events.jsonl").read_bytes().splitlines()
+    ]
+    times = [
+        e["ms"]
+        for e in events
+        if e["leg"] == "live" and e["type"] == "session.delegation.created"
+    ]
+    return (
+        len(times) == 5
+        and times == sorted(times)
+        and all(
+            json.loads((p / f"native-{n}.started").read_bytes())["ms"] == times[n - 1]
+            for n in range(1, 5)
+        )
+    )
+
+
 class Provider:
     def __init__(self, key, out):
         self.key = key
@@ -164,6 +202,7 @@ class Provider:
                 "LiveCloseTimeout",
                 "MediaInterrupted",
             }
+            or native_overflow(self.out, row, status)
         )
         ms = status["partial_ms"]
         require(type(ms) is int and 0 < ms <= 119000 and ms % 20 == 0)

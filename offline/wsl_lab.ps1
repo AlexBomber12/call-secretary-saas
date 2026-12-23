@@ -34,6 +34,12 @@ try {
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
     if (($NativeAB -and ($CheckAB -or $GoalAB -or $LiveAB)) -or ($LiveAB -and $GoalAB) -or ($CheckAB -and ($LiveAB -or $GoalAB))) { throw 'Select only one comparison' }
+    if ($NativeAB -and $First -gt 0) {
+        $base='dc27d189f376b9bee5f7a5abc889c46f7b328682'
+        git diff --exit-code --quiet $base $sha -- . ':(exclude)offline/wsl_lab.py' ':(exclude)offline/wsl_lab.ps1' ':(exclude)offline/product_provider.py' ':(exclude)checks/test_sufficiency.py' ':(exclude)docs'
+        if ($LASTEXITCODE) { throw 'Workload changed since native series admission' }
+        $entry="export NATIVE_BASE=$base; "+$entry
+    }
     $prefix=if ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -in 'inspect','replay') {

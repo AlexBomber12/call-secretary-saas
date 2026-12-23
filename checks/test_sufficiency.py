@@ -98,6 +98,39 @@ class Check(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wsl_lab.native_budget(root, 2)
 
+    def test_quarantine_requires_evidence(self):
+        from product_provider import native_overflow
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as d:
+            p = Path(d)
+            status = dict(
+                failure="ValueError",
+                phase="live",
+                location=["serve:295", "media:743", "read:616", "require:20"],
+                routes=["caller", "live", "plan"],
+                receipts={"caller": {"seconds": 76}},
+            )
+            row = dict(experiment="native-v1", arm="B")
+            for n in range(1, 5):
+                (p / f"native-{n}.started").write_text(json.dumps({"ms": n}))
+                (p / f"native-{n}.json").write_text(
+                    json.dumps({"ms": n, "input_tokens": 20, "output_tokens": 5})
+                )
+            events = [
+                dict(ms=n, leg="live", type="session.delegation.created")
+                for n in range(1, 6)
+            ]
+            for count in (4, 5):
+                (p / "events.jsonl").write_text(
+                    "\n".join(json.dumps(e) for e in events[:count])
+                )
+                self.assertEqual(native_overflow(p, row, status), count == 5)
+            self.assertFalse(native_overflow(p, dict(row, arm="A"), status))
+            self.assertFalse(native_overflow(p, row, dict(status, location=[])))
+            (p / "native-1.json").unlink()
+            self.assertFalse(native_overflow(p, row, status))
+
     def test_native_isolated(self):
         from unittest.mock import patch
         import wsl_lab
