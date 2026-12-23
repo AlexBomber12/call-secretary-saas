@@ -92,10 +92,13 @@ pub struct Fragments {
 }
 impl Fragments {
     pub fn started(&mut self, profile: Profile, event: &V) -> Result<()> {
+        self.start_timed(profile, event, false)
+    }
+    pub fn start_timed(&mut self, profile: Profile, event: &V, medium: bool) -> Result<()> {
         ensure!(profile.live() && self.id.is_empty());
         if profile == Profile::Live12 {
             ensure!(
-                event["session"]["speech_eagerness"] == "low",
+                event["session"]["speech_eagerness"] == if medium { "medium" } else { "low" },
                 "unconfirmed Live reply timing"
             );
         }

@@ -8,6 +8,18 @@ import wsl_lab as lab
 
 
 class Local(unittest.TestCase):
+    def test_timing_pairs(self):
+        from unittest.mock import patch
+        from product_provider import schedule
+        with patch.dict("os.environ", {"CS_LIVE_AB": "timing"}):
+            rows = schedule()
+            self.assertEqual(len({r["id"] for r in rows}), 12)
+            self.assertEqual([lab.variant(r) for r in rows], list("MQQM" * 3))
+            for a, b in zip(rows[::2], rows[1::2]):
+                self.assertEqual(a["experiment"], "timing-v1")
+                for key in ("scenario", "caller", "product", "profile"):
+                    self.assertEqual(a[key], b[key])
+
     def test_turn_triples(self):
         from unittest.mock import patch
         from product_provider import schedule

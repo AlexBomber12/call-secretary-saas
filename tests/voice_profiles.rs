@@ -15,6 +15,19 @@ fn live_timing_requires_provider_confirmation() {
 }
 
 #[test]
+fn medium_arm_checks_the_effective_setting() {
+    for timing in ["low", "medium", "high"] {
+        let event = json!({"session":{"model":"gpt-live-1.2","id":"a","speech_eagerness":timing}});
+        assert_eq!(
+            Fragments::default()
+                .start_timed(Profile::Live12, &event, true)
+                .is_ok(),
+            timing == "medium"
+        );
+    }
+}
+
+#[test]
 fn routes_and_contracts() {
     for name in [
         "gpt-live-1.1",

@@ -56,7 +56,7 @@ def worker_command(image, root, i, network, name, *, review=False):
     )
     out = root / str(i)
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency", "native", "turns"))
+    require(mode in (None, "1", "goals", "sufficiency", "native", "turns", "timing"))
     extra = ["-e", f"CS_LIVE_AB={mode}"] if mode else []
     if review:
         require(
@@ -126,6 +126,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") == "timing-v1":
+        return {"A": "M", "B": "Q"}[row["arm"]]
     if row.get("experiment") == "turns-v1":
         return {"A":"A", "B":"Q", "C":"S"}[row["arm"]]
     if row.get("experiment") == "native-v1":
@@ -302,12 +304,13 @@ def main():
     os.environ.pop("CS_LIVE_AB", None)
     goals = mode.startswith("goals-ab-")
     check = mode.startswith("check-ab-")
-    turns = mode.startswith("turns-ab-")
+    timing = mode.startswith("timing-ab-")
+    turns = timing or mode.startswith("turns-ab-")
     native = mode.startswith("native-ab-")
     ab = turns or native or check or goals or mode.startswith("live-ab-")
     if ab:
         os.environ["CS_LIVE_AB"] = (
-            "turns" if turns else "native"
+            "timing" if timing else "turns" if turns else "native"
             if native
             else "sufficiency"
             if check
@@ -316,7 +319,7 @@ def main():
             else "1"
         )
         mode = mode.removeprefix(
-            "turns-ab-" if turns else "native-ab-"
+            "timing-ab-" if timing else "turns-ab-" if turns else "native-ab-"
             if native
             else "check-ab-"
             if check
@@ -356,7 +359,7 @@ def main():
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
                     ] = (
-                        ("N" if native else "S" if check or turns else "G" if goals else "B")
+                        ("M" if timing else "N" if native else "S" if check or turns else "G" if goals else "B")
                         if model == MODELS[0]
                         else "A"
                     )
@@ -366,6 +369,8 @@ def main():
                     stack.config["services"]["acceptance"]["environment"][
                         "NATIVE_FIXTURE"
                     ] = "1"
+                if timing:
+                    stack.config["services"]["acceptance"]["environment"]["TIMING_FIXTURE"] = "1"
                 if turns:
                     stack.config["services"]["acceptance"]["environment"]["TURN_FIXTURE"] = "1"
                 if (check or turns) and model == MODELS[0]:
@@ -394,7 +399,7 @@ def main():
                 )
                 require(usable(json.loads((replay / "result.json").read_bytes())))
             root = BASE / (
-                "turns-v1" if turns else "native-v1"
+                "timing-v1" if timing else "turns-v1" if turns else "native-v1"
                 if native
                 else "sufficiency-v1"
                 if check
@@ -405,7 +410,7 @@ def main():
                 else "campaign"
             )
             view = BASE / (
-                "turns-view" if turns else "native-view"
+                "timing-view" if timing else "turns-view" if turns else "native-view"
                 if native
                 else "sufficiency-view"
                 if check

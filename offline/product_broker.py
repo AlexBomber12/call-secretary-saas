@@ -424,6 +424,7 @@ class Attempt:
                 require(self.row["arm"] in (("A","B","C") if experiment == "turns-v1" else ("A","B")) and kind == "live")
                 goals = self.row.get("experiment") == "goals-v1"
                 candidate = self.row["arm"] == "B" and experiment not in (
+                    "timing-v1",
                     "turns-v1",
                     "sufficiency-v1",
                     "native-v1",
@@ -451,7 +452,7 @@ class Attempt:
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
                     and session["delegation"] == config
-                    and session["speech_eagerness"] == "low"
+                    and session["speech_eagerness"] == ("medium" if experiment == "timing-v1" and arm == "A" else "low")
                     and set(session)
                     == {
                         "model",
@@ -481,6 +482,8 @@ class Attempt:
             advisor = None
             queries = []
             if kind == "live" and (experiment, arm) in (
+                ("timing-v1", "A"),
+                ("timing-v1", "B"),
                 ("turns-v1", "B"),
                 ("turns-v1", "C"),
                 ("sufficiency-v1", "B"),
@@ -498,7 +501,7 @@ class Attempt:
                     .read_text()
                     .strip(),
                 )
-                if experiment == "turns-v1" and arm == "B":
+                if experiment == "timing-v1" or (experiment == "turns-v1" and arm == "B"):
                     del expected["floor_once"]
                 hints = json.loads(
                     (
@@ -609,7 +612,7 @@ class Attempt:
                         )
                     ):
                         shot = advisor.observe(t, event["delta"], now())
-                        if shot:
+                        if shot and (experiment != "timing-v1" or shot[2] <= 4):
                             queries.append(asyncio.create_task(check(shot)))
                     if (
                         isinstance(t, str)

@@ -448,11 +448,13 @@ async fn conversation(
     let mut native = voice_profile::Native::default();
     let delegated = setting.as_deref() == Ok("N");
     let floor_enabled = setting.as_deref() == Ok("S");
-    let checking = floor_enabled || setting.as_deref() == Ok("Q");
+    let medium = setting.as_deref() == Ok("M");
+    let checking = medium || floor_enabled || setting.as_deref() == Ok("Q");
     match setting.as_deref() {
-        Ok("B" | "G" | "Q" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
+        Ok("M" | "B" | "G" | "Q" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
+        Ok("M") => start["session"]["speech_eagerness"] = serde_json::json!("medium"),
         Ok("N") => voice_profile::Native::configure(&mut start)?,
         Ok("B") => secretary::providers::initiative_variant(&mut start)?,
         Ok("G") => {
@@ -592,7 +594,7 @@ async fn conversation(
         ensure!(m.len()<131072);
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
-        "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
+        "session.started" if profile.live()=>{fragments.start_timed(profile,&v,medium)?;ready=true;},
         "session.updated" if !profile.live() && !closing=>{
            if !ready {
               let remote=v["session"]["id"].as_str().ok_or(anyhow::anyhow!("missing provider session"))?;

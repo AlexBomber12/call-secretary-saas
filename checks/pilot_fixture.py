@@ -50,6 +50,8 @@ if os.getenv("TURN_FIXTURE"):
     row.update(experiment="turns-v1")
     if live:
         row.update(arm="C")
+if live and os.getenv("TIMING_FIXTURE"):
+    row.update(experiment="timing-v1", arm="A")
 hangup = asyncio.Event()
 
 

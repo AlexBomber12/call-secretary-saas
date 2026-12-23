@@ -75,7 +75,9 @@ async def session(ws, lang, speak, model=None, receipts=None, *, native=False):
                 ):
                     raise ValueError("invalid live profile")
                 if model == "gpt-live-1.2":
-                    if s.get("speech_eagerness") != "low":
+                    import os
+                    expected = "medium" if os.getenv("TIMING_FIXTURE") else "low"
+                    if s.get("speech_eagerness") != expected:
                         raise ValueError("wrong reply timing")
                     identity["speech_eagerness"] = s["speech_eagerness"]
                 await ws.send_json({"type": "session.started", "session": identity})
