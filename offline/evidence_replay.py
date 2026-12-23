@@ -15,7 +15,8 @@ from product_provider import summary_request
 
 PIN = "1efaa28cc9bf0890f24322df97bc837ee7596026"
 FIRST = "14562e24c64e9de71a148aecb1eb1f3563e992fe"
-ROOT = BASE / "evidence-v2"
+SECOND = "bea6b61713db8ae96763200ceab49b79677442fd"
+ROOT = BASE / "evidence-v3"
 LIMIT = 1_000_000_000
 
 
@@ -77,14 +78,14 @@ def cases():
             data = json.loads(source.read_bytes())
             events = [json.loads(line) for line in stream.read_bytes().splitlines()]
             body = report(data)
-            maximum = hold(body) + sum(hold(row[3]) for row in snapshots(data["question"], events))
+            maximum = sum(hold(row[3]) for row in snapshots(data["question"], events))
             yield f"{group}-{i}", body, data["question"], events, maximum
 
 
 def run(case, key):
-    name, body, brief, events, maximum = case
-    send = lambda b: transport._responses(key, b)
-    spent = once(ROOT, name, body, send)
+    name, _, brief, events, maximum = case
+    # Reports stay frozen at v2. Only the observer prompt changes.
+    spent = 0
 
     def ask(n, request, snap):
         nonlocal spent
@@ -106,12 +107,13 @@ def run(case, key):
     return spent
 
 
-def prior_cost(root):
-    require((root / "revision").read_text() == FIRST)
+def prior_cost(root, revision=FIRST):
+    count, expected = {FIRST: (105, 144182400), SECOND: (107, 148714800)}[revision]
+    require((root / "revision").read_text() == revision)
     markers = list(root.glob("*.started"))
-    require(len(markers) == 105 and not list(root.glob("*.error")))
+    require(len(markers) == count and not list(root.glob("*.error")))
     total = sum(cost(json.loads(p.with_suffix(".json").read_bytes())) for p in markers)
-    require(total == 144182400)
+    require(total == expected)
     return total
 
 
@@ -119,7 +121,7 @@ def main():
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
     require(re.fullmatch("[a-f0-9]{40}", sha))
-    spent = prior_cost(BASE / "evidence-v1")
+    spent = prior_cost(BASE / "evidence-v1") + prior_cost(BASE / "evidence-v2", SECOND)
     jobs = list(cases())
     require(len(jobs) == 24)
     print("Validated archives", len(jobs), flush=True)
@@ -132,7 +134,7 @@ def main():
     ROOT.mkdir()
     save(ROOT / "revision", sha.encode())
     save(ROOT / "reserved.json", json.dumps(dict(
-        combined_usd=1, prior_nanodollars=spent, reports=24, checks_max=96
+        combined_usd=1, prior_nanodollars=spent, reports=0, checks_max=96
     )).encode())
     with ThreadPoolExecutor(4) as pool:
         while jobs:
