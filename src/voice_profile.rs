@@ -158,6 +158,85 @@ impl Fragments {
     }
 }
 
+/// Native responses are provider-managed. Never re-inject backend output or
+/// execute requested work. A call with zero delegations is a valid observation.
+#[derive(Default)]
+pub struct Native {
+    requests: std::collections::HashMap<String, (String, bool)>,
+}
+impl Native {
+    pub fn configure(start: &mut V) -> Result<()> {
+        let session = &mut start["session"];
+        ensure!(
+            session["model"] == Profile::Live12.name()
+                && session["delegation"] == json!({"type":"client"})
+        );
+        let config: V = serde_json::from_str(include_str!("native.json"))?;
+        let policy = session["instructions"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("missing policy"))?;
+        ensure!(policy.contains("Assistant name "));
+        session["instructions"] = json!(policy.replacen(
+            "Assistant name ",
+            &format!("{} Assistant name ", config["cue"].as_str().unwrap()),
+            1
+        ));
+        session["delegation"] = config["delegation"].clone();
+        Ok(())
+    }
+    pub fn accept(&mut self, v: &V) -> Result<()> {
+        if v["type"] == "session.delegation.created" {
+            let d = &v["delegation"];
+            let id = d["id"].as_str().unwrap_or_default();
+            let rid = d["response_id"].as_str().unwrap_or_default();
+            ensure!(d["target"] == "responses" && self.requests.len() < 4);
+            for k in [id, rid] {
+                ensure!((1..=256).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_graphic()));
+            }
+            ensure!(
+                !self.requests.contains_key(id) && !self.requests.values().any(|(r, _)| r == rid)
+            );
+            self.requests.insert(id.into(), (rid.into(), false));
+            return Ok(());
+        }
+        ensure!(v["type"] == "response.event");
+        let (rid, done) = self
+            .requests
+            .get_mut(v["delegation_id"].as_str().unwrap_or_default())
+            .ok_or_else(|| anyhow::anyhow!("unmatched delegation"))?;
+        let e = &v["event"];
+        let t = e["type"].as_str().unwrap_or_default();
+        ensure!(!*done && t.starts_with("response."));
+        ensure!(!matches!(
+            t,
+            "response.failed" | "response.incomplete" | "response.cancelled" | "response.canceled"
+        ));
+        if t.starts_with("response.output_item.") {
+            ensure!(matches!(
+                e["item"]["type"].as_str(),
+                Some("message" | "reasoning")
+            ));
+        }
+        let r = &e["response"];
+        if !r.is_null() {
+            ensure!(r["id"] == rid.as_str());
+        }
+        if t == "response.completed" {
+            ensure!(
+                r["model"] == "gpt-6-luna"
+                    && matches!(r["usage"]["input_tokens"].as_u64(), Some(1..=64000))
+                    && matches!(r["usage"]["output_tokens"].as_u64(), Some(0..=96))
+            );
+            *done = true;
+        }
+        Ok(())
+    }
+    pub fn finish(&self) -> Result<()> {
+        ensure!(self.requests.values().all(|(_, done)| *done));
+        Ok(())
+    }
+}
+
 /// No tools or side effects. Correlate each refusal with exactly one client request.
 #[derive(Default)]
 pub struct Delegations {

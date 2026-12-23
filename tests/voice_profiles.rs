@@ -338,6 +338,42 @@ fn goal_source_is_scoped_to_the_call() {
 }
 
 #[test]
+fn native_delegation_is_scoped_and_metered() {
+    use secretary::voice_profile::Native;
+    let mut start = Profile::Live12.start(
+        &json!({"language":"it","name":"Beta"}),
+        Some("Find an earlier time"),
+    );
+    let original = start.clone();
+    Native::configure(&mut start).unwrap();
+    let config = &start["session"]["delegation"]["responses"];
+    assert_eq!(config["model"], "gpt-6-luna");
+    assert_eq!(config["tool_choice"], "none");
+    assert_eq!(config["max_output_tokens"], 96);
+    assert!(
+        !config["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Find an earlier time")
+    );
+    assert_eq!(original["session"]["delegation"], json!({"type":"client"}));
+    assert!(Native::configure(&mut start).is_err());
+    let mut n = Native::default();
+    let event = json!({"type":"session.delegation.created","delegation":{"id":"a","target":"responses","response_id":"r"}});
+    let done = json!({"type":"response.event","delegation_id":"a","event":{"type":"response.completed","response":{"id":"r","model":"gpt-6-luna","usage":{"input_tokens":34,"output_tokens":10}}}});
+    assert!(n.accept(&done).is_err());
+    n.accept(&event).unwrap();
+    assert!(n.accept(&event).is_err());
+    assert!(n.finish().is_err());
+    let mut wrong = done.clone();
+    wrong["event"]["response"]["id"] = json!("foreign");
+    assert!(n.accept(&wrong).is_err());
+    n.accept(&done).unwrap();
+    assert!(n.accept(&done).is_err());
+    n.finish().unwrap();
+}
+
+#[test]
 fn separate_checks_cannot_relay_user_text_or_duplicate_hints() {
     use secretary::voice_profile::Delegations;
     let mut d = Delegations::default();

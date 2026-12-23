@@ -445,11 +445,14 @@ async fn conversation(
     };
     let mut start = start;
     let setting = std::env::var("CS_INITIATIVE");
+    let mut native = voice_profile::Native::default();
+    let delegated = setting.as_deref() == Ok("N");
     let checking = setting.as_deref() == Ok("S");
     match setting.as_deref() {
-        Ok("B" | "G" | "S") if probe != Some(voice_profile::Profile::Live12) => {
+        Ok("B" | "G" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
+        Ok("N") => voice_profile::Native::configure(&mut start)?,
         Ok("B") => secretary::providers::initiative_variant(&mut start)?,
         Ok("G") => {
             secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
@@ -675,9 +678,13 @@ async fn conversation(
           ensure!(closing);
           fragments.closed(&v)?;
           delegations.finish()?;
+          native.finish()?;
           if let Some(text)=fragments.flush(){transcript.live(p,c,&audio,&text).await?;}
           return Ok(transcript.seq>0)
         }
+        "session.delegation.created" | "response.event" if delegated && ready=>{
+           native.accept(&v)?;
+        },
         "local.sufficiency" if checking && ready && !closing=>{
            let hint=delegations.hint(v["gap"].as_str().unwrap_or_default())?;
            timeout(sec(1),ws.send(Message::text(hint.to_string()))).await??;
