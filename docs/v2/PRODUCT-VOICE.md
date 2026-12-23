@@ -1007,3 +1007,37 @@ will alter later turns. These are development cases used for selection.
   The courtyard reports cannot establish how to access a locked gate from
   a transcript that only describes the path. Review this separately on
   held-out calls before relying on overall goal completion.
+
+## Blind holdout protocol
+
+Freeze the twelve synthetic roles and rubric in offline/holdout.py before
+any paid run. The two blocks each contain six matched pairs, one per
+language, three incoming and three outgoing. The order is determined by
+ranking case positions by a fixed digest within each block. Each reviewer
+appears first three times. No selection by observed performance.
+
+A is the pre-evidence observer from 5c2d741 (original trigger and rules).
+B uses new-evidence timing and selects rules by presence of a brief.
+Both allow four text checks and two quiet hints on Live 1.2 low. Both
+use the same assistant prompt, new scoped Astra report, caller persona
+and role within each pair. The secretary receives no hidden role notes.
+The independent caller improvises. Audio need not match across a pair.
+
+Astra evaluates each call independently from the phone audio. The owner
+view includes the report and predeclared rubric. The peer view omits
+both. Neither receives the run identifier, arm, check events, or the
+other grade. Both views use the same model. The analyst can inspect the
+protocol and is not double-blinded.
+
+Primary endpoint: number of matched cases with verified owner completion
+(achieved versus all other outcomes). Show inconclusive cases separately.
+Secondary endpoints: peer OK, duration, overlap including backchannels,
+acknowledged hints and estimated cost. Do not retry ambiguous starts.
+Only publish paired comparisons once both sets of grades and audio
+hashes have been checked. Independent counts are descriptive with
+twelve pairs. Do not infer a production guarantee.
+
+Rehearse with `./offline/wsl_lab.ps1 rehearse -Holdout blind1` or
+`-Holdout blind2`. Validate schedules with `python3 -B checks/test_blind.py`.
+After both complete, use `python3 -IB offline/holdout_audit.py` in
+CSFamilyLab. The audit fails closed on missing completion records.

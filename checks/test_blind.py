@@ -13,6 +13,13 @@ import product_broker
 
 
 class Holdout(unittest.TestCase):
+    def test_partial_block_is_not_unblinded(self):
+        from tempfile import TemporaryDirectory
+        import holdout_audit
+        with TemporaryDirectory() as td:
+            with self.assertRaises(FileNotFoundError):
+                holdout_audit.collect(Path(td))
+
     def test_blind_pairs(self):
         names = set()
         ids = set()
