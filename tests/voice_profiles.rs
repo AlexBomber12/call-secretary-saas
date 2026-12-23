@@ -394,6 +394,62 @@ fn separate_checks_cannot_relay_user_text_or_duplicate_hints() {
 }
 
 #[test]
+fn turn_taking_waits_for_a_real_overlap() {
+    use secretary::playback::Floor;
+    let mut floor = Floor::default();
+    for _ in 0..15 {
+        assert!(!floor.frame(true, false));
+    }
+    for _ in 0..5 {
+        assert!(!floor.frame(true, true));
+    }
+    for _ in 0..20 {
+        assert!(!floor.frame(true, false));
+    }
+    assert!((0..30).any(|_| floor.frame(true, true)));
+    for _ in 0..100 {
+        assert!(!floor.frame(true, true));
+    }
+    let mut other = Floor::default();
+    for _ in 0..30 {
+        assert!(!other.frame(false, true));
+    }
+    for _ in 0..50 {
+        assert!(!other.frame(true, true));
+    }
+    let start = Profile::Live12.start(&json!({"language":"it","name":"Beta"}), None);
+    let s = start["session"]["instructions"].as_str().unwrap();
+    assert!(s.contains("unfinished thought"));
+    assert!(s.contains("owner decides"));
+}
+
+#[test]
+fn short_backchannel_alone_needs_no_advice() {
+    use secretary::playback::Floor;
+    let mut f = Floor::default();
+    for _ in 0..15 {
+        assert!(!f.frame(true, false));
+    }
+    for _ in 0..22 {
+        assert!(!f.frame(true, true));
+    }
+    for _ in 0..40 {
+        assert!(!f.frame(true, false));
+    }
+    assert!((0..20).any(|_| f.frame(true, true)));
+    assert!(!Floor::active(&[42; 320]));
+    assert!(!Floor::active(&[0; 321]));
+    let mut d = secretary::voice_profile::Delegations::default();
+    let cue = d.yield_floor().unwrap();
+    assert!(d.yield_floor().is_err());
+    assert!(cue["delegation_id"].is_null());
+    assert!(d.finish().is_err());
+    d.ack(&json!({"client_event_id":cue["event_id"]})).unwrap();
+    d.hint("reply").unwrap();
+    d.hint("route").unwrap();
+}
+
+#[test]
 fn late_punctuation_preserves_question_prefix() {
     use secretary::playback::Playback;
     let mut a = Playback::default();

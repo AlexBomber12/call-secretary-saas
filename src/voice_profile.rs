@@ -247,11 +247,21 @@ impl Native {
 /// No tools or side effects. Correlate each refusal with exactly one client request.
 #[derive(Default)]
 pub struct Delegations {
+    yielded: bool,
     hints: std::collections::HashSet<String>,
     seen: std::collections::HashSet<String>,
     pending: std::collections::HashSet<String>,
 }
 impl Delegations {
+    pub fn yield_floor(&mut self) -> Result<V> {
+        ensure!(!self.yielded);
+        self.yielded = true;
+        self.pending.insert("floor_once".into());
+        Ok(
+            json!({"type":"session.instructions.append","event_id":"floor_once","delegation_id":null,"content":include_str!("turn.txt").trim()}),
+        )
+    }
+
     // Separate from model requests. Only locally authored, session-scoped
     // prompts can pass this boundary. Never relay generated or spoken text.
     pub fn hint(&mut self, gap: &str) -> Result<V> {

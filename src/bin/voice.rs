@@ -469,6 +469,8 @@ async fn conversation(
 
     let mut read = Box::pin(next_frame(&mut r));
     let mut audio = playback::Playback::default();
+    let mut floor = playback::Floor::default();
+    let mut last_played = None;
     let mut clock = interval(Duration::from_millis(20));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut transcript = Transcript::default();
@@ -533,6 +535,7 @@ async fn conversation(
             }
         let Some(packet)=audio.packet() else {continue};
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
+        if checking {last_played=Some((Instant::now(),playback::Floor::active(&packet[3..])));}
         if speaking.is_none() { idle=Instant::now(); }
         }
         // The last append may still be in flight when the phone closes.
@@ -572,6 +575,13 @@ async fn conversation(
         let msg=json!({"type":profile.append(),"audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
         tail.sent(&b,Instant::now());
+        if checking && b.len()==320 {
+            let playing=last_played.is_some_and(|(at,active)|active && at.elapsed()<Duration::from_millis(35));
+            if floor.frame(playback::Floor::active(&b),playing) {
+                let cue=delegations.yield_floor()?;
+                timeout(sec(1),ws.send(Message::text(cue.to_string()))).await??;
+            }
+        }
         }
         }
         msg=ws.next()=>{

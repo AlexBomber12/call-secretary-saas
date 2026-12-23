@@ -19,6 +19,7 @@ FILES = (
     "owner.response.json",
     "peer.response.json",
     "native-closed.json",
+    "floor_once.ack",
     *(f"native-{i}.{ext}" for i in range(1, 5) for ext in ("started", "json")),
     *(f"check-{i}.{ext}" for i in range(1, 7) for ext in ("decision", "json")),
     *(f"check_{gap}.ack" for gap in ("reply", "scope", "route", "use")),
