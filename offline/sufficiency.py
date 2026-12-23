@@ -80,42 +80,63 @@ class Window:
         return snap
 
 
+class Duplicate(ValueError):
+    pass
+
+
 def unique(items):
     if len(dict(items)) != len(items):
-        raise ValueError()
+        raise Duplicate()
     return dict(items)
 
 
-def decision(snap, text):
+def diagnose(snap, text):
     try:
         d = json.loads(text, object_pairs_hook=unique)
-        if not isinstance(d, dict) or set(d) != {"gap", "quote"}:
-            return
-        if d["gap"] == "none" and d["quote"] == "":
-            return "none"
-        q = d["quote"]
-        if (
-            d["gap"] in GAPS
-            and isinstance(q, str)
-            and 4 <= len(q.strip()) <= 65
-            and any(q in t.get("other", "") for t in snap["turns"])
-        ):
-            return d["gap"]
+    except Duplicate:
+        return None, "duplicate"
     except (ValueError, TypeError, RecursionError):
-        return
+        return None, "json"
+    if not isinstance(d, dict) or set(d) != {"gap", "quote"}:
+        return None, "schema"
+    gap, q = d["gap"], d["quote"]
+    if gap == "none":
+        return ("none", None) if q == "" else (None, "none_with_quote")
+    if gap not in GAPS:
+        return None, "category"
+    if not isinstance(q, str) or not 4 <= len(q.strip()) <= 65:
+        return None, "length"
+    other = [t["other"] for t in snap["turns"] if "other" in t]
+    if any(q in turn for turn in other):
+        return gap, None
+    if any(" ".join(q.split()) in " ".join(turn.split()) for turn in other):
+        return None, "spacing"
+    if any(q in t.get("assistant", "") for t in snap["turns"]):
+        return None, "assistant"
+    return None, "absent"
 
 
-def request(n, snap, *, legacy=False):
+def decision(snap, text):
+    return diagnose(snap, text)[0]
+
+
+LUNA = "gpt-6-luna"
+TERRA = "gpt-6.1-terra"
+ASTRA = "gpt-6.3-astra"
+
+
+def request(n, snap, *, legacy=False, model=LUNA):
     from product_broker import require
 
     body = dict(
-        model="gpt-6-luna",
+        model=model,
         instructions=LEGACY_RULES if legacy else GOAL_RULES if snap["brief"] else MESSAGE_RULES,
         input=json.dumps(snap, ensure_ascii=False),
         store=False,
-        max_output_tokens=96,
-        reasoning={"effort": "none"},
+        max_output_tokens=96 if model == LUNA else 384,
+        reasoning={"effort": "none" if model == LUNA else "low"},
     )
+    require(model in (LUNA, TERRA, ASTRA))
     require(1 <= n <= MAX and len(body["input"].encode()) <= 7200)
     return body
 
@@ -137,7 +158,9 @@ def assess(key, folder, n, snap, *, legacy=False):
         (msg,) = [o for o in answer["output"] if o["type"] == "message"]
         (content,) = msg["content"]
         require(content["type"] == "output_text")
-        result["gap"] = decision(snap, content["text"])
+        result["gap"], reason = diagnose(snap, content["text"])
+        if reason:
+            result["reason"] = reason
     except Exception as error:
         result["error"] = type(error).__name__
     result["ms"] = int((time.monotonic() - start) * 1000)

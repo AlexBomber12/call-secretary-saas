@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports','inspect-short','short-reports','inspect-evidence','evidence-reports')][string]$Mode='rehearse',
+  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports','inspect-short','short-reports','inspect-observers','observer-replay','inspect-evidence','evidence-reports')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
@@ -9,6 +9,7 @@ param(
   [switch]$TimingAB,
   [ValidateSet('low','medium')][string]$ContextAB,
   [ValidateSet('blind1','blind2')][string]$Holdout,
+  [switch]$ObserverFiveDollarBudget,
   [switch]$EvidenceDollarBudget,
   [switch]$ShortDollarBudget,
   [switch]$DecisionDollarBudget,
@@ -31,6 +32,7 @@ if ($Mode -eq 'store-key') {
     return
 }
 if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB -or $TimingAB -or $ContextAB -or $Holdout))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if (($Mode -eq 'observer-replay') -ne $ObserverFiveDollarBudget.IsPresent) { throw 'Separate observer authorization required' }
 if (($Mode -eq 'evidence-reports') -ne $EvidenceDollarBudget.IsPresent) { throw 'Separate evidence replay authorization required' }
 if (($Mode -eq 'short-reports') -ne $ShortDollarBudget.IsPresent) { throw 'Separate short authorization required' }
 if (($Mode -eq 'decision-reports') -ne $DecisionDollarBudget.IsPresent) { throw 'Separate decision authorization required' }
@@ -62,7 +64,16 @@ try {
     }
     $prefix=if ($Holdout) {"$Holdout-ab-"} elseif ($ContextAB) {"context-$ContextAB-ab-"} elseif ($TimingAB) {'timing-ab-'} elseif ($TurnsAB) {'turns-ab-'} elseif ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
-    if ($Mode -in 'inspect-evidence','evidence-reports') {
+    if ($Mode -in 'inspect-observers','observer-replay') {
+        $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/observer_replay.py')
+        if ($Mode -eq 'inspect-observers') {
+            wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha
+        } else {
+            $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+            $cred=[pscredential]::new('lab',$secret)
+            $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive approved-observers-5 $sha
+        }
+    } elseif ($Mode -in 'inspect-evidence','evidence-reports') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/evidence_replay.py')
         if ($Mode -eq 'inspect-evidence') {
             wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha

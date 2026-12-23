@@ -39,6 +39,7 @@ def variant(arm, data):
 
 def cost(answer):
     normal, cached, write, out = {
+        "gpt-6.1-terra": (1000, 50, 1250, 5000),
         LUNA: (100, 10, 125, 500), ASTRA: (8000, 400, 10000, 40000)
     }[answer["model"]]
     usage = answer["usage"]
@@ -52,7 +53,7 @@ def cost(answer):
 
 def hold(body):
     size = len(json.dumps(body, ensure_ascii=False).encode()) + 512
-    rate = 10000 if body["model"] == ASTRA else 125
+    rate = {ASTRA: 10000, "gpt-6.1-terra": 1250, LUNA: 125}[body["model"]]
     return rate * (size + 4 * body["max_output_tokens"])
 
 
