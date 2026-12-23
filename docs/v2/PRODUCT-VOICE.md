@@ -629,3 +629,47 @@ service windows, scope of refusals and unnecessary next steps. Separate
 stylistic issues from errors that could change the owner's decision. Report
 recurring errors by scenario because similar calls are not independent.
 This comparison cannot measure conversational turn-taking.
+
+## Matched turn-taking pilot, turns-v1
+
+WSL CSFamilyLab revision b4ddc26510c5aad92a1825965b46500f3a1b8285.
+Two GPT Live 1.2 sessions per synthetic call through the product stack.
+All arms keep the same existing base prompt, standard Live turn handling,
+Mira fixture and Russian plain Astra report with a scoped negative rule.
+A receives no advice. B (Q) enables the independent sufficiency reviewer.
+C (S) also enables one possible floor advisory. This compares added
+interventions, not alternative opening prompts. The peer improvises.
+
+Offline verification uses `./offline/wsl_lab.ps1 rehearse -TurnsAB`,
+`python3 checks/test_wsl_lab.py` and `cargo test --locked --offline --all-targets`.
+The paid series is closed. Do not retry. The private evidence is in
+`/var/lib/cs-wsl-lab/turns-v1/<index>`. Verify phone.wav against
+result.json using offline/studio/review.py metrics. Count only acknowledged
+advice. Overlap is simultaneous activity in 40 ms frames, including
+backchannels. It does not identify who interrupted whom.
+
+| Index | Case | Arm | Astra owner goal | Owner / peer verdict | Overlap ms | Checks / hints / floor ACKs |
+|---|---|---|---|---|---:|---|
+|0|Shoe shop RU|A|achieved|ok / issue|10040|0 / 0 / 0|
+|1|Shoe shop RU|B|achieved|issue / issue|8200|4 / 2 / 0|
+|2|Shoe shop RU|C|partial|issue / ok|240|4 / 0 / 0|
+|3|Pool ES|B|achieved|ok / ok|1360|3 / 2 / 0|
+|4|Pool ES|C|achieved|ok / issue|2800|6 / 2 / 1|
+|5|Pool ES|A|unresolved|issue / issue|1600|0 / 0 / 0|
+|6|Lamp EN|C|achieved|ok / ok|440|6 / 2 / 0|
+|7|Lamp EN|A|achieved|ok / ok|1680|0 / 0 / 0|
+|8|Lamp EN|B|achieved|ok / ok|2120|6 / 1 / 0|
+|9|Laptop FR|C|achieved|ok / issue|5600|5 / 2 / 0|
+|10|Laptop FR|B|partial|issue / issue|1720|5 / 2 / 0|
+|11|Laptop FR|A|partial|issue / issue|3240|0 / 0 / 0|
+
+12/12 recordings matched digests, 24/24 audio reviews and 12/12 reports
+completed. The two Astra perspectives are from the same model family.
+A short assent before question completion led to an overconfident pool
+report at 5. At 11 the spoken identifier was initially transposed although
+the assistant transcript showed the intended digits. Audio confirmed the
+correction. B and C elicited the lamp deadline. Only C established the
+conditional depot route, without a floor cue. The only floor ACK was at
+16.04 s in case 4. The peer review noted another collision at 34.7 s.
+Do not infer benefit from raw totals. B is the simpler candidate for
+further validation. No deployment or production default change.
