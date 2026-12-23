@@ -91,7 +91,7 @@ class Socket:
             self.final_reply = True
         if event["type"] == "response.done" and getattr(self, "final_reply", False):
             await asyncio.wait_for(hangup.wait(), 15)
-            await asyncio.sleep(0.65)
+            await asyncio.sleep(3.2)
         await self.output.put(event)
         if event["type"] == "session.started":
             await self.output.put(

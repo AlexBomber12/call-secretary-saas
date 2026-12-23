@@ -415,6 +415,9 @@ async fn conversation(
     let mut delegations = voice_profile::Delegations::default();
     // Wait only for the Live close receipt. No new audio is sent during drain.
     let live_drain = sec(8);
+    // Realtime may finish metering the last response after the handset hangs up.
+    // The settle branch still exits early once all expected events have arrived.
+    let realtime_drain = sec(6);
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
     let mut ws = timeout(sec(3), realtime(p, probe)).await??;
@@ -487,7 +490,7 @@ async fn conversation(
                     final_by=Instant::now()+live_drain;
                 } else {
                     settle_by=Instant::now()+Duration::from_millis(300);
-                    final_by=Instant::now()+sec(2);
+                    final_by=Instant::now()+realtime_drain;
                 }
             }
             continue;
@@ -518,7 +521,7 @@ async fn conversation(
             if !profile.live(){
                 closing=true;
                 settle_by=tail.deadline(Instant::now(), !pending.is_empty());
-                final_by=Instant::now()+sec(2);
+                final_by=Instant::now()+realtime_drain;
                 continue;
             }
             ensure!(ready);
