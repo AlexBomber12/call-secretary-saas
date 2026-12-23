@@ -935,3 +935,75 @@ voice, timing and original instructions and requires provider storage.
 Keep store=false. For shorter openings, pace, language and pronunciation
 use separate [prompt tests](https://developers.openai.com/api/docs/guides/live-prompting).
 Do not conflate reply timing with speech rate or use Realtime VAD controls.
+
+## Text-only sufficiency and report replay on 24 synthetic conversations
+
+Sources are the two closed 12-call campaigns above. No new model audio
+or dialogue was requested. From the repository root in CSFamilyLab run
+`python3 -IB offline/evidence_replay.py audit` to validate the selected
+request digests against the private WSL archives. From Windows use
+`wsl -d CSFamilyLab --exec python3 -IB offline/evidence_replay.py audit`.
+The unqualified offline `./offline/wsl_lab.ps1 rehearse` now exercises
+Live 1.2 low with quiet advice. No production provider was switched.
+Do not rerun paid ledgers.
+
+### What changes
+
+The observer sees the brief if supplied and successive transcript deltas
+from the Live secretary leg. It cannot see the caller role or the judge.
+Check near clause boundaries with a fallback for long unpunctuated speech.
+Allow a short new answer after a question. Space checks by at least 3 s.
+The fourth check waits for sentence punctuation or 100 new alphanumeric
+characters. This is a timing heuristic. Punctuation may be late, mid-delta
+or missing. It cannot guarantee that the last fact has arrived.
+Only a validated quote from other-party speech can support a gap.
+A new assistant response invalidates pending checks. Keep at most two
+distinct quiet hints and four checks. The model receives only a local
+description of a possible gap. No generated instructions cross the relay.
+
+With a brief, ask whether the proposed solution satisfies the constraint
+and whether an alternative could change the result. Without a brief,
+look for a practical obligation created by what the caller said.
+The application selects the policy by the presence of the brief alone.
+Names, languages, industries and scenario IDs do not affect that decision.
+
+Report transport completion separately from success in the task.
+When one method fails, name it immediately and flag unverified alternatives
+if the goal remains unresolved. Never supply an alternative from the hidden
+test role. Keep short notices short. Both report paths share the instruction.
+Only Astra was evaluated on these archives. The legacy Luna report path
+has contract tests, without a new model benchmark.
+
+### Evidence and limits
+
+| WSL folder | Code revision | Luna attempts | Astra reports | USD charged or held |
+|---|---|---:|---:|---:|
+| evidence-v1 | 14562e24c64e9de71a148aecb1eb1f3563e992fe | 81 | 24 | 0.1441824 |
+| evidence-v2 | bea6b61713db8ae96763200ceab49b79677442fd | 83 | 24 | 0.1487148 |
+| evidence-v3 | 801ea6a150b224ea16c7369cbb60595ae8d4951c | 77 | 0 | 0.0043426 |
+
+The combined USD 0.2972398 includes a USD 0.000367 hold on the single
+unretried timeout (v3 context-11 check 3). The combined ceiling was USD 1.
+The second report revision and the two selected observer policies match
+stored request digests. The selection uses v2 with a brief and v3 without
+one. It reuses 82 attempted checks, 81 with available responses. Applying
+the time and stale-response guards left 14 potential hints in 13 calls.
+The replay uses broker timestamps and measured text request latency.
+It cannot measure how a live model will react or how a changed exchange
+will alter later turns. These are development cases used for selection.
+
+* All four earlier laptop reports generalized a store restriction.
+  V1 scoped the statement but left the unknown implicit. V2 scoped all
+  four and explicitly said that other methods were unverified.
+  Three of four selected streams admitted a route hint, previously zero.
+  The fourth missed it. No inference about actual pickup was made.
+* All four corrected amounts remained 85, with the explicit deadline
+  retained where present. Some reply hints arrived too early, including
+  context-6 before the caller had requested approval. The fact that a
+  quote is authentic does not prove that the inferred gap is useful.
+* No hint was emitted on the four simple notices. One check timed out
+  on one of them. A missing response is never scored as an explicit none.
+* A positive answer can still omit a prerequisite that was never discussed.
+  The courtyard reports cannot establish how to access a locked gate from
+  a transcript that only describes the path. Review this separately on
+  held-out calls before relying on overall goal completion.

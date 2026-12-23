@@ -117,9 +117,19 @@ def prior_cost(root, revision=FIRST):
     return total
 
 
+def receipt(stem, accepted):
+    error = stem.with_suffix(".error")
+    if error.exists():
+        require(accepted is None)
+        return error.read_text()
+    response = json.loads(stem.with_suffix(".json").read_bytes())
+    require(response["model"] == "gpt-6-luna" and response["status"] == "completed")
+
+
 def audit(jobs):
     """Match the selected policy against existing receipts without sending anything."""
     selected = 0
+    failures = []
     reports = BASE / "evidence-v2"
     for name, body, brief, events, _ in jobs:
         source = reports if brief else ROOT
@@ -128,14 +138,22 @@ def audit(jobs):
         require(response["status"] == "completed" and render(response, "D"))
         log = json.loads((source / (name + ".log")).read_bytes())
         checks = {n: ms for kind, n, ms, _ in log if kind == "check"}
+        outcomes = {n: gap for kind, n, _, gap in log if kind == "receipt"}
+        require(checks.keys() == outcomes.keys())
         for _, n, ms, request in snapshots(brief, events):
             if n in checks:
                 marker = source / f"{name}-check-{n}.started"
                 require(checks.pop(n) == ms and marker.read_bytes() == digest(request))
+                error = receipt(marker, outcomes[n])
+                if error:
+                    failures.append((name, n, error))
+                elif outcomes[n]:
+                    raw = render(json.loads(marker.with_suffix(".json").read_bytes()), "D")
+                    require(s.decision(json.loads(request["input"]), raw) == outcomes[n])
                 selected += 1
         require(not checks)
         print(name, [(t, gap) for _, _, t, gap in log if gap])
-    print("Selected checks", selected)
+    print("Selected checks", selected, "unavailable", failures)
 
 
 def main():
