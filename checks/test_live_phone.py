@@ -8,6 +8,17 @@ from live_phone import CALLER, Stream, expand, setup
 
 
 class Contract(unittest.TestCase):
+    def test_phone_profile_uses_a_synthetic_spoken_name(self):
+        from product_call import NUMBERS, phone_profile
+
+        for lang in NUMBERS:
+            original = {"name": "desk1", "voice": "test"}
+            profile = phone_profile(original, lang)
+            self.assertEqual(profile["name"], "Mira")
+            self.assertEqual(profile["voice"], "test")
+            self.assertEqual(profile["summary"], "ru")
+            self.assertEqual(original["name"], "desk1")
+
     def setUp(self):
         self.stream = Stream()
         self.identity = {"model": CALLER, "id": "test"}

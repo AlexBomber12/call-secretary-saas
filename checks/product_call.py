@@ -104,6 +104,14 @@ class Caller(Recording):
             raise ValueError("phone deadline") from exc
 
 
+def phone_profile(settings, lang):
+    # Same fictional identity in both arms. Leave the isolation fixtures intact.
+    return dict(
+        settings, name="Mira", language=lang if lang in ("it", "ru", "en") else "en",
+        summary="ru",
+    )
+
+
 def exercise(row, phone, owner, other):
     import requests
     import brief
@@ -114,7 +122,7 @@ def exercise(row, phone, owner, other):
     lang = row["lang"]
     number = NUMBERS[lang]
     settings = owner.get(BASE + "assistant", timeout=4).json()
-    settings.update(language=lang if lang in ("it", "ru", "en") else "en", summary="ru")
+    settings = phone_profile(settings, lang)
     owner.patch(
         BASE + "assistant",
         json=settings,
