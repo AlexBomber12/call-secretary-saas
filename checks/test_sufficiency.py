@@ -58,6 +58,26 @@ class Check(unittest.TestCase):
             self.assertEqual(a["caller"], b["caller"])
             self.assertEqual(a["product"], b["product"])
 
+    def test_failed_replay_does_not_authorize_calls(self):
+        import wsl_lab
+
+        samples = [
+            dict(
+                i=i,
+                n=1,
+                gap="none",
+                ms=100,
+                usage={"input_tokens": 10, "output_tokens": 5},
+            )
+            for i in range(12)
+        ]
+        self.assertFalse(wsl_lab.usable(samples))
+        samples[0]["gap"] = "route"
+        self.assertTrue(wsl_lab.usable(samples))
+        self.assertFalse(wsl_lab.usable(samples + samples))
+        samples[0]["ms"] = 8000
+        self.assertFalse(wsl_lab.usable(samples))
+
     def test_bounded(self):
         w = s.Window(None)
         self.assertIsNone(w.add(s.OUT, "What time?", 0))

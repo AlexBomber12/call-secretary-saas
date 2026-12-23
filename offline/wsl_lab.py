@@ -230,6 +230,24 @@ def review_probe(stack, trial):
     print("Offline one-sided audio withheld", flush=True)
 
 
+def usable(samples):
+    from sufficiency import GAPS, MAX_AGE, MAX
+
+    valid = [
+        d
+        for d in samples
+        if d.get("gap") in (*GAPS, "none")
+        and d.get("usage")
+        and 0 <= d["ms"] <= MAX_AGE
+    ]
+    return (
+        len(samples) <= 12 * MAX
+        and len({(d["i"], d["n"]) for d in samples}) == len(samples)
+        and {d["i"] for d in valid} == set(range(12))
+        and any(d["gap"] in GAPS for d in valid)
+    )
+
+
 def main():
     require(
         os.getuid() == 0
@@ -304,7 +322,7 @@ def main():
                     json.loads((replay / "reserved.json").read_bytes())
                     == {"text_usd": 2, "replay_max": 72, "live_max": 36}
                 )
-                require((replay / "result.json").is_file())
+                require(usable(json.loads((replay / "result.json").read_bytes())))
             root = BASE / (
                 "sufficiency-v1"
                 if check

@@ -622,7 +622,10 @@ class Attempt:
                         boundary.pending.remove(tag)
                         if tag.startswith("check_"):
                             require(advisor is not None)
-                            save(self.provider.out / (tag + ".ack"), b"")
+                            save(
+                                self.provider.out / (tag + ".ack"),
+                                json.dumps(dict(ms=self.partial.frames * 20)).encode(),
+                            )
                         if kind == "caller":
                             continue
                     if t == "session.closed":
