@@ -38,6 +38,10 @@ row = {
 }
 
 
+native_fixture = os.getenv("NATIVE_FIXTURE") == "1"
+if native_fixture:
+    assert live
+    row.update(experiment="native-v1", arm="B")
 check_fixture = os.getenv("CHECK_FIXTURE") == "1"
 if check_fixture:
     assert live
@@ -73,7 +77,10 @@ class Socket:
             )
             return
         if event["type"] == "session.close":
-            assert self.refused
+            if native_fixture:
+                assert not getattr(self, "refused", False)
+            else:
+                assert self.refused
         await self.input.put(data)
 
     async def recv(self):
@@ -118,7 +125,29 @@ class Socket:
             and len(event["delta"]) > 3
         ):
             await asyncio.sleep(0.25)
-        if event["type"] == "session.started":
+        if event["type"] == "session.started" and native_fixture:
+            await self.output.put(
+                dict(
+                    type="session.delegation.created",
+                    delegation=dict(id="d1", target="responses", response_id="r1"),
+                )
+            )
+            for nested in [
+                dict(type="response.created", response=dict(id="r1")),
+                dict(type="response.output_text.delta", delta="No further question."),
+                dict(
+                    type="response.completed",
+                    response=dict(
+                        id="r1",
+                        model="gpt-6-luna",
+                        usage=dict(input_tokens=86, output_tokens=4),
+                    ),
+                ),
+            ]:
+                await self.output.put(
+                    dict(type="response.event", delegation_id="d1", event=nested)
+                )
+        elif event["type"] == "session.started":
             await self.output.put(
                 dict(
                     type="session.delegation.created",
@@ -226,7 +255,7 @@ class Synthetic:
             return
         ws = Socket()
         runner = asyncio.create_task(
-            paired_provider.session(ws, lang, speak, model, [])
+            paired_provider.session(ws, lang, speak, model, [], native=native_fixture)
         )
         try:
             yield ws
@@ -302,6 +331,15 @@ if __name__ == "__main__":
     try:
         asyncio.run(serve(test, Path(PATH)))
         assert not os.getenv("WRONG_REPORT")
+        if native_fixture:
+            assert (
+                json.loads((provider.out / "native-1.json").read_bytes())[
+                    "input_tokens"
+                ]
+                == 86
+            )
+            assert not list(provider.out.glob("check*"))
+            print("PASS native completion metered without local advisor", flush=True)
         if check_fixture:
             assert (provider.out / "check_route.ack").exists()
             print("PASS independent hint acknowledged", flush=True)

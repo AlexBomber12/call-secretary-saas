@@ -78,6 +78,23 @@ class Check(unittest.TestCase):
         samples[0]["ms"] = 8000
         self.assertFalse(wsl_lab.usable(samples))
 
+    def test_native_isolated(self):
+        from unittest.mock import patch
+        import wsl_lab
+
+        with patch.dict("os.environ", {"CS_LIVE_AB": "sufficiency"}):
+            old = wsl_lab.schedule()
+        with patch.dict("os.environ", {"CS_LIVE_AB": "native"}):
+            rows = wsl_lab.schedule()
+        self.assertEqual(
+            [wsl_lab.variant(x) for x in rows], list("SN NSSN NSSN NS".replace(" ", ""))
+        )
+        self.assertFalse({x["id"] for x in old} & {x["id"] for x in rows})
+        for a, b in zip(rows, old):
+            self.assertEqual(a["caller"], b["caller"])
+            self.assertEqual(a["product"], b["product"])
+            self.assertEqual(a["profile"], b["profile"])
+
     def test_bounded(self):
         w = s.Window(None)
         self.assertIsNone(w.add(s.OUT, "What time?", 0))

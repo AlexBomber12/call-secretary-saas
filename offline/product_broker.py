@@ -400,6 +400,21 @@ class Attempt:
         first = json.loads(await channel.recv())
         session = first["session"]
         live = kind != "realtime"
+        experiment = self.row.get("experiment")
+        arm = self.row.get("arm")
+        native = kind == "live" and experiment == "native-v1" and arm == "B"
+        config = {"type": "client"}
+        requests = {}
+        if native:
+            from pathlib import Path
+
+            policy = json.loads(
+                (Path(__file__).resolve().parents[1] / "src/native.json").read_bytes()
+            )
+            config = policy["delegation"]
+            require(
+                policy["cue"] in session["instructions"].split("Assistant name ", 1)[0]
+            )
         if kind == "caller":
             require(first == self.row["caller"])
         else:
@@ -407,9 +422,9 @@ class Attempt:
                 prompt = session["instructions"].split("Assistant name ", 1)[0]
                 require(self.row["arm"] in ("A", "B") and kind == "live")
                 goals = self.row.get("experiment") == "goals-v1"
-                candidate = (
-                    self.row["arm"] == "B"
-                    and self.row.get("experiment") != "sufficiency-v1"
+                candidate = self.row["arm"] == "B" and experiment not in (
+                    "sufficiency-v1",
+                    "native-v1",
                 )
                 require(("goal remains blocked" in prompt) == (candidate and not goals))
                 require(("Goal test (silent)" in prompt) == (candidate and goals))
@@ -433,7 +448,7 @@ class Attempt:
                     first["type"] == "session.start"
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
-                    and session["delegation"] == {"type": "client"}
+                    and session["delegation"] == config
                     and set(session)
                     == {
                         "model",
@@ -461,10 +476,9 @@ class Attempt:
             requested = False
             advisor = None
             queries = []
-            if (
-                kind == "live"
-                and self.row.get("experiment") == "sufficiency-v1"
-                and self.row["arm"] == "B"
+            if kind == "live" and (experiment, arm) in (
+                ("sufficiency-v1", "B"),
+                ("native-v1", "A"),
             ):
                 from sufficiency import Advice
                 from pathlib import Path
@@ -596,7 +610,49 @@ class Attempt:
                     if t == "input_audio_buffer.speech_started" and not live:
                         meter.interrupt()
                     require(t != "error")
-                    if t.startswith("session.delegation"):
+                    if native and t == "session.delegation.created":
+                        d = event["delegation"]
+                        key = d["id"]
+                        require(
+                            identity
+                            and not requested
+                            and d["target"] == "responses"
+                            and key not in requests
+                            and len(requests) < 4
+                            and d["response_id"]
+                        )
+                        requests[key] = (d["response_id"], len(requests) + 1)
+                        save(
+                            self.provider.out / f"native-{len(requests)}.started",
+                            json.dumps(dict(ms=self.partial.frames * 20)).encode(),
+                        )
+                    elif native and t == "response.event":
+                        rid, n = requests[event["delegation_id"]]
+                        nested = event["event"]
+                        if nested["type"] == "response.completed":
+                            response = nested["response"]
+                            require(
+                                response["id"] == rid
+                                and response["model"] == "gpt-6-luna"
+                            )
+                            u = response["usage"]
+                            require(
+                                type(u["input_tokens"]) is int
+                                and 0 < u["input_tokens"] <= 64000
+                                and type(u["output_tokens"]) is int
+                                and 0 <= u["output_tokens"] <= 96
+                            )
+                            save(
+                                self.provider.out / f"native-{n}.json",
+                                json.dumps(
+                                    dict(
+                                        ms=self.partial.frames * 20,
+                                        input_tokens=u["input_tokens"],
+                                        output_tokens=u["output_tokens"],
+                                    )
+                                ).encode(),
+                            )
+                    elif t.startswith("session.delegation"):
                         require(identity and not requested)
                         if kind == "live":
                             reply = boundary.handle("caller", event)
@@ -630,6 +686,13 @@ class Attempt:
                             continue
                     if t == "session.closed":
                         require(not boundary.pending)
+                        if native:
+                            require(
+                                all(
+                                    (self.provider.out / f"native-{n}.json").exists()
+                                    for _, n in requests.values()
+                                )
+                            )
                     if t == ("session.started" if live else "session.updated"):
                         expected_model = "gpt-live-1.2" if live else self.row["profile"]
                         require(

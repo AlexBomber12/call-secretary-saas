@@ -9,7 +9,7 @@ from acoustic import classify, references
 from controlled import LINES, action
 
 
-async def session(ws, lang, speak, model=None, receipts=None):
+async def session(ws, lang, speak, model=None, receipts=None, *, native=False):
     live = bool(model and model.startswith("gpt-live-"))
     token = str(uuid.uuid4())
     identity = {"id": token, "model": model}
@@ -57,12 +57,20 @@ async def session(ws, lang, speak, model=None, receipts=None):
             ):
                 raise ValueError("voice or language")
             if live:
+                delegation = {"type": "client"}
+                if native:
+                    import json
+                    from pathlib import Path
+
+                    delegation = json.loads(Path("/src/native.json").read_text())[
+                        "delegation"
+                    ]
                 if (
                     s["model"] != model
                     or s["store"] is not False
                     or s["input"][0]["role"] != "developer"
                     or "Begin" not in s["input"][0]["content"][0]["text"]
-                    or s["delegation"] != {"type": "client"}
+                    or s["delegation"] != delegation
                     or "tools" in s
                 ):
                     raise ValueError("invalid live profile")

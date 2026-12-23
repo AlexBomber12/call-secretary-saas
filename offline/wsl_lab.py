@@ -56,7 +56,7 @@ def worker_command(image, root, i, network, name, *, review=False):
     )
     out = root / str(i)
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency"))
+    require(mode in (None, "1", "goals", "sufficiency", "native"))
     extra = ["-e", f"CS_LIVE_AB={mode}"] if mode else []
     if review:
         require(
@@ -126,6 +126,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") == "native-v1":
+        return {"A": "S", "B": "N"}[row["arm"]]
     if row.get("experiment") == "sufficiency-v1" and row["arm"] == "B":
         return "S"
     return (
@@ -259,11 +261,26 @@ def main():
     os.environ.pop("CS_LIVE_AB", None)
     goals = mode.startswith("goals-ab-")
     check = mode.startswith("check-ab-")
-    ab = check or goals or mode.startswith("live-ab-")
+    native = mode.startswith("native-ab-")
+    ab = native or check or goals or mode.startswith("live-ab-")
     if ab:
-        os.environ["CS_LIVE_AB"] = "sufficiency" if check else "goals" if goals else "1"
+        os.environ["CS_LIVE_AB"] = (
+            "native"
+            if native
+            else "sufficiency"
+            if check
+            else "goals"
+            if goals
+            else "1"
+        )
         mode = mode.removeprefix(
-            "check-ab-" if check else "goals-ab-" if goals else "live-ab-"
+            "native-ab-"
+            if native
+            else "check-ab-"
+            if check
+            else "goals-ab-"
+            if goals
+            else "live-ab-"
         )
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid)
@@ -295,17 +312,24 @@ def main():
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
                     ] = (
-                        ("S" if check else "G" if goals else "B")
+                        ("N" if native else "S" if check else "G" if goals else "B")
                         if model == MODELS[0]
                         else "A"
                     )
                 if model == MODELS[0]:
                     stack.run("build", timeout=2400)
+                if native and model == MODELS[0]:
+                    stack.config["services"]["acceptance"]["environment"][
+                        "NATIVE_FIXTURE"
+                    ] = "1"
                 if check and model == MODELS[0]:
                     stack.config["services"]["acceptance"]["environment"][
                         "CHECK_FIXTURE"
                     ] = "1"
                 stack.call()
+                stack.config["services"]["acceptance"]["environment"].pop(
+                    "NATIVE_FIXTURE", None
+                )
                 stack.config["services"]["acceptance"]["environment"].pop(
                     "CHECK_FIXTURE", None
                 )
@@ -324,7 +348,9 @@ def main():
                 )
                 require(usable(json.loads((replay / "result.json").read_bytes())))
             root = BASE / (
-                "sufficiency-v1"
+                "native-v1"
+                if native
+                else "sufficiency-v1"
                 if check
                 else "goals-v1"
                 if goals
@@ -333,7 +359,9 @@ def main():
                 else "campaign"
             )
             view = BASE / (
-                "sufficiency-view"
+                "native-view"
+                if native
+                else "sufficiency-view"
                 if check
                 else "goals-view"
                 if goals
@@ -343,6 +371,17 @@ def main():
             )
             view.mkdir(exist_ok=True)
             prepare(root, sha, first)
+            if native:
+                text_hold = root / "text-reserved.json"
+                limits = {
+                    "usd": 2,
+                    "observer_max": 36,
+                    "native_sessions": 6,
+                    "stop_after_per_session": 4,
+                }
+                if first == 0:
+                    save(text_hold, json.dumps(limits).encode())
+                require(json.loads(text_hold.read_bytes()) == limits)
 
             def run(i):
                 stack.diagnostics = (view, i)

@@ -33,8 +33,8 @@ WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 def schedule():
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency"))
-    goals = mode in ("goals", "sufficiency")
+    require(mode in (None, "1", "goals", "sufficiency", "native"))
+    goals = mode in ("goals", "sufficiency", "native")
     rows = list(
         product_compare.plan(
             True, selection=product_compare.GOALS if goals else product_compare.PILOT
@@ -42,7 +42,9 @@ def schedule():
     )
     if mode:
         experiment = (
-            "sufficiency-v1"
+            "native-v1"
+            if mode == "native"
+            else "sufficiency-v1"
             if mode == "sufficiency"
             else "goals-v1"
             if goals
@@ -132,7 +134,7 @@ class Provider:
     async def summary(self, body):
         summary_request(body)
         save(self.out / "summary.started", b"")
-        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency"):
+        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native"):
             record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)

@@ -32,7 +32,7 @@ FROM alpine:3.24 AS test
 RUN apk add --no-cache py3-requests espeak-ng sipp
 COPY checks /checks
 COPY offline/product_link.py offline/product_broker.py offline/sufficiency.py /checks/
-COPY src/sufficiency.json /src/
+COPY src/sufficiency.json src/native.json /src/
 
 FROM node:24-alpine AS site
 WORKDIR /app
