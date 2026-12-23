@@ -62,6 +62,15 @@ impl Playback {
         }
         self.spoken.push_str(text);
     }
+    // Late punctuation from the last speaker can arrive after output for
+    // the next question has started. It must not consume that prefix.
+    pub fn live_input(&mut self, new_turn: bool, delta: &str) -> Option<LiveBoundary> {
+        if !new_turn && !delta.chars().any(char::is_alphanumeric) {
+            return None;
+        }
+        let boundary = self.live_boundary()?;
+        (new_turn && boundary.text.chars().any(char::is_alphanumeric)).then_some(boundary)
+    }
     // Live sends continuous PCM including silence. Freeze the byte position
     // at input onset rather than requiring the entire future queue to empty.
     pub fn live_boundary(&mut self) -> Option<LiveBoundary> {

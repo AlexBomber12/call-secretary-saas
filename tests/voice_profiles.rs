@@ -203,6 +203,7 @@ fn report_language_is_independent_of_the_call() {
         "Обущарницата съобщава, че ботушите са готови. Утре помещението затваря за ремонт.",
         "Взуттєва майстерня повідомляє, що чоботи готові. Завтра приміщення зачиняється на ремонт.",
         "Сапоги готовы. The shop is closing for repairs tomorrow and collection is by appointment only.",
+        "Кортилът е тих тази вечер. Главный вход имеет три ступени, но есть вход без ступеней со стороны бокового переулка. Оттуда до столиков во дворе весь путь проходит без ступеней. Для ужина это практичный вариант с точки зрения доступа. Бронирование не оформляли.",
         "Д-572",
     ] {
         assert_eq!(checked_report("ru", other), None);
@@ -334,6 +335,25 @@ fn goal_source_is_scoped_to_the_call() {
         );
         assert!(source.apply(&mut start).is_err());
     }
+}
+
+#[test]
+fn late_punctuation_preserves_question_prefix() {
+    use secretary::playback::Playback;
+    let mut a = Playback::default();
+    let part = json!({});
+    a.push(&part, &[1; 4800], true).unwrap();
+    a.caption(&part, "Can I", true);
+    assert!(a.live_input(false, " .").is_none());
+    a.caption(&part, " enter?", true);
+    let q = a.live_input(true, "Yes").unwrap();
+    assert_eq!(q.text, "Can I enter?");
+    assert!(!a.written(&q));
+    a.caption(&part, "Mm", true);
+    assert!(a.live_input(false, " and").is_none());
+    assert!(a.live_input(true, "Next").is_none());
+    a.caption(&part, " .", true);
+    assert!(a.live_input(true, "Next").is_none());
 }
 
 #[test]

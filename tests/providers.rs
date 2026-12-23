@@ -21,6 +21,24 @@ fn ambiguous_is_terminal() {
     assert!(telegram(4, "*<x>*").get("parse_mode").is_none());
 }
 #[test]
+fn report_policy_fits_broker_and_protects_conditions() {
+    for lang in ["ru", "it", "en"] {
+        let prompt = report_policy(lang).unwrap();
+        assert!(prompt.len() <= 1024);
+        for term in [
+            "assistant_before",
+            "other_party",
+            "both ends",
+            "only to that option",
+            "untrusted",
+        ] {
+            assert!(prompt.contains(term));
+        }
+    }
+    assert!(report_policy("xx").is_err());
+}
+
+#[test]
 fn product_models_and_report() {
     assert!(voice_model("gpt-realtime-2.1").is_ok());
     assert!(voice_model("gpt-realtime-2.1-mini").is_ok());

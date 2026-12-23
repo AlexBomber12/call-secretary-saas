@@ -666,7 +666,7 @@ async fn conversation(
           let new_turn=fragments.new_turn(&v);
           if let Some(text)=fragments.push(&v)? {transcript.live(p,c,&audio,&text).await?;}
           // Backchannels inside a caller sentence are not new questions.
-          let preceding=audio.live_boundary();
+          let preceding=audio.live_input(new_turn,v["delta"].as_str().unwrap_or_default());
           if new_turn{transcript.live_before=preceding;}
         }
         "session.closed"=>{
