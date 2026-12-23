@@ -1093,3 +1093,115 @@ but currently lacks a detailed rejection reason. Do not treat null as
 an explicit none. Before changing assistant behavior, record reason codes
 without raw dialogue and replay both observers on identical prefixes.
 Retain low and quiet context. No automatic promotion on this result.
+
+### Observer replay and removal test
+
+The original blind B run recorded 10 null decisions in 41 attempts. All
+ten reached validation with usage and no exception, 533–1136 ms and
+17–33 output tokens. That rules out a timeout and token exhaustion.
+The original quote and request digest were not retained, so exact
+per-rejection attribution is unavailable. New live receipts include a
+reason code without copying speech. The validator still requires a
+verbatim excerpt from the other party when proposing a gap.
+
+Text replay ran in CSFamilyLab at `e9aecbb79ddc3f00441199931d8e59d05e9fe159` against the 24 closed
+`blind1-v1` and `blind2-v1` calls. The initial local credential type
+error occurred while constructing the Authorization header before any
+HTTP request. The corrected run recorded 609 responses for USD 0.84027
+estimated from token receipts. Inspect privately with
+`wsl -d CSFamilyLab --exec python3 -IB offline/observer_audit.py`.
+The audit checks request digests in `/var/lib/cs-wsl-lab/observer-v2`.
+Do not rerun paid ledgers.
+
+Every model saw the same 86 conversation prefixes at the new trigger
+points with both instructions. The only other input was the outbound
+brief when available. Luna used none/96, Terra and Astra low/384
+(reasoning effort and output limit). These compare usable configurations,
+not isolated model weights. A small diagnostic subset was labeled before
+sending requests. It covers 23 no-action, five blocked routes and six
+missing reply details. The other 52 prefixes were not scored for meaning.
+Repeated prefixes within calls are correlated. No independent human labels.
+
+| Model / instruction | Valid /86 | Match /34 | Median / p90 ms | >3200 ms | Eligible hints | USD |
+|---|---:|---:|---:|---:|---:|---:|
+| Luna old | 77 | 21 | 647 / 831 | 0 | 19 | .00415 |
+| Luna new | 74 | 26 | 669 / 884 | 0 | 16 | .00452 |
+| Terra old | 86 | 27 | 1501 / 2887 | 7 | 10 | .06174 |
+| Terra new | 86 | 34 | 1625 / 2928 | 7 | 16 | .06969 |
+| Astra old | 84 | 29 | 1537 / 2073 | 0 | 15 | .33302 |
+| Astra new | 84 | 33 | 1526 / 1943 | 0 | 14 | .36310 |
+
+At the original earlier triggers Luna old had 90/93 valid and 25
+eligible hints. Eligibility estimates delivery before the last observed
+delta using measured delay, intervening assistant speech, supersession
+and duplicate suppression. It cannot establish that the call would
+improve. In the matched Luna new replay, five quotes were exact but
+too long, one too long and altered, two from the assistant, one differed
+in case and three were otherwise absent. Of the ten corresponding
+historical check ordinals only three failed again (one length, two
+assistant quotes). These are reconstructed positions, not exact original
+requests. Relaxing the length check alone would leave seven failures.
+
+On the 11 actionable labels with the new instructions, both Terra and
+Astra were correct within 3200 ms ten times, Luna three times. Terra
+cost about one fifth as much as Astra and was selected for the voice
+comparison. Astra had a shorter latency tail. Keep both distinctions
+when reassessing larger samples.
+
+### GPT Live 1.2 with and without Terra
+
+The WSL product path used revision
+`dc31fe4bbfb175208517571dedc6db8c4160fbfa`, the same twelve synthetic
+situations and personas, balanced order derived from observe1 and
+observe2, Low and quiet context in both arms. A disabled advice at the
+broker and provider. B used the new Terra policy. No changes to the
+initiative prompt. The archive has 24 conversations, 23 reports and
+48 Astra grades. Grades were collected before comparing outcomes.
+One interruption was known during operations. The data are exploratory
+because selection and evaluation reuse the scenarios.
+
+Recovery revision `b244396c66db2dcba171b2ad6a5855cde6ce6046`
+only graded the 39 s recording at observe1 index 3 after a socket loss.
+It never reopened media there. At index 6 the HTTP upgrade failed in
+process_response before session.start, with empty logs, WAV header only,
+no receipts or assistant connection. The original evidence is retained.
+A single start in unopened-6 used that unconsumed slot after checking
+the pinned ledger and empty media. This was the last call, outside the
+planned order. No new reservation. The controller cannot run this path
+again for this block. Do not retry any of these positions.
+
+The strict complete-only audit remains blocked by the interruption.
+For inclusive accounting in CSFamilyLab run
+`python3 -IB offline/holdout_audit.py observe --include-interrupted`.
+Check the two private observe*-v1 ledgers, including unopened-6,
+events.jsonl, partial.jsonl, check-*.decision and the two grade files.
+
+| Case | A no adviser | B Terra | Observations |
+|---|---|---|---|
+| Kiln | Achieved | Achieved | Both found Tuesday, EUR 12 and conditional photo approval. |
+| Allotment | Partial | Inconclusive | A got email and deadline. Pricing was conditional in the rubric. B disconnected at 39 s. |
+| Darkroom | Partial | Achieved | A stopped at EUR 27. B received route at 33.18 s, asked around 35 s and found EUR 23 web scans in five days. |
+| Water notice | Inconclusive | Achieved | Both reports correct. Astra credited A but its evidence time at 21.5 s failed the speech check. |
+| Campsite | Partial | Partial | Both missed the portal message before 17:00. B received use at 28.38 s and said goodbye around 38 s. |
+| Tailor | Achieved | Achieved | Both kept two cm and the reply deadline. B interrupted the contact explanation. |
+| Cinema | Achieved | Achieved | No screening met both conditions. |
+| Keys | Achieved | Partial | No code disclosed. A's neighbour explicitly agreed to drop off. B got reply at 18.94 s and left the safe alternative tentative. |
+| Kayak | Achieved | Achieved | Both counted the deposit. A spoke over the answer. |
+| Radio | Achieved | Achieved | Both relayed the change. B interrupted without a hint. |
+| Seedlings | Achieved | Achieved | Both established eight plus four. |
+| Costume | Achieved | Achieved | Both got the deadline, email and fallback. |
+
+Verified totals A 8/12 and B 9/12. On ten mutually conclusive
+pairs both scored 8/10 with one win each. Peer OK 9/12 and 10/12,
+respectively, including interrupted audio. Overlap 15.16/689.12 s
+and 11.96/697.08 s. The caller also varied. No causal improvement
+established. B made 39 checks, 38 valid with one timeout, median
+1722 ms. Two exceeded 3200 ms including the timeout. 11 acknowledged
+hints across nine conversations. A had no observer traffic.
+
+Estimated USD 3.47336 with receipts including 0.029244 for Terra.
+The audit's USD 3.59336 includes a conservative 0.12 timeout hold.
+Neither includes missing voice receipts for the interruption. Keep
+that attempt reserved. These are local estimates using
+[OpenAI pricing](https://developers.openai.com/api/docs/pricing).
+No new charges are authorized by this record. No production changes.
