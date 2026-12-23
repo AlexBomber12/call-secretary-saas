@@ -1,5 +1,5 @@
 @echo off
-powershell.exe -NoProfile -File "%~dp0wsl_lab.ps1" -Mode store-key
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0wsl_lab.ps1" -Mode store-key
 if errorlevel 1 (
   echo Key was not saved.
 ) else (
