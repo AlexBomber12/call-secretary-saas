@@ -20,6 +20,18 @@ class Decision(unittest.TestCase):
         self.assertNotEqual(original.pop("instructions"), policy)
         self.assertEqual(original, candidate)
 
+    def test_short_keeps_the_matched_text_only(self):
+        context = dict(started_utc="now", outcome="complete", question=None,
+                       speech=[dict(other_party="test")])
+        original = dr.variant("D", "{}")
+        old = dr.request(context, original)
+        short = dr.request(context, original, short=True)
+        rule = short.pop("instructions")
+        self.assertIn("without adding recommendations", rule)
+        self.assertNotEqual(old.pop("instructions"), rule)
+        self.assertEqual(old, short)
+        self.assertNotEqual(dr.SHORT_ROOT, dr.ROOT)
+
     def test_forbid_extra_context(self):
         with self.assertRaises(ValueError):
             dr.request({"audio": "wav", "speech": []}, {})

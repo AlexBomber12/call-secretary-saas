@@ -8,8 +8,9 @@ use std::{
 };
 
 fn main() -> Result<()> {
-    let source = match std::env::args().nth(1).as_deref() {
-        Some("decision") => "offline/decision_reports.py",
+    let mode = std::env::args().nth(1);
+    let source = match mode.as_deref() {
+        Some("decision" | "short") => "offline/decision_reports.py",
         Some("audio") => "offline/audio_reports.py",
         None => "offline/report_matrix.py",
         _ => anyhow::bail!("unknown report set"),
@@ -22,7 +23,7 @@ fn main() -> Result<()> {
             "python3",
             "-IB",
             source,
-            "metrics",
+            if mode.as_deref() == Some("short") { "short-metrics" } else { "metrics" },
         ])
         .stdout(Stdio::piped())
         .spawn()?;

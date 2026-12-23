@@ -1,11 +1,12 @@
 param(
-  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports')][string]$Mode='rehearse',
+  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports','inspect-short','short-reports')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
   [switch]$CheckAB,
   [switch]$NativeAB,
   [switch]$TurnsAB,
+  [switch]$ShortDollarBudget,
   [switch]$DecisionDollarBudget,
   [switch]$AudioFiveDollarBudget,
   [switch]$MatrixSixDollarBudget,
@@ -26,6 +27,7 @@ if ($Mode -eq 'store-key') {
     return
 }
 if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if (($Mode -eq 'short-reports') -ne $ShortDollarBudget.IsPresent) { throw 'Separate short authorization required' }
 if (($Mode -eq 'decision-reports') -ne $DecisionDollarBudget.IsPresent) { throw 'Separate decision authorization required' }
 if (($Mode -eq 'audio-reports') -ne $AudioFiveDollarBudget.IsPresent) { throw 'Separate audio authorization required' }
 if (($Mode -eq 'report-matrix') -ne $MatrixSixDollarBudget.IsPresent) { throw 'Separate matrix authorization required' }
@@ -52,7 +54,16 @@ try {
     }
     $prefix=if ($TurnsAB) {'turns-ab-'} elseif ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
-    if ($Mode -in 'inspect-decision','decision-reports') {
+    if ($Mode -in 'inspect-short','short-reports') {
+        $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/decision_reports.py')
+        if ($Mode -eq 'inspect-short') {
+            wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect-short $sha
+        } else {
+            $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+            $cred=[pscredential]::new('lab',$secret)
+            $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive approved-short-1 $sha
+        }
+    } elseif ($Mode -in 'inspect-decision','decision-reports') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/decision_reports.py')
         if ($Mode -eq 'inspect-decision') {
             wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha
