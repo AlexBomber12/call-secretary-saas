@@ -303,6 +303,61 @@ os._exit(17)
         with self.assertRaises(ValueError):
             p.handle("caller", {"type": "session.delegation.video.delta"})
 
+    def test_interrupted_audio_review_is_blind_and_never_promoted(self):
+        import json
+        from unittest.mock import patch
+        import product_provider as p
+        from product_broker import Partial
+
+        row = p.schedule()[1]
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            partial = Partial(root)
+            for _ in range(51):
+                partial.frame(bytes([0, 0, 0, 0, 0, 8, 0, 8]) * 240)
+            partial.close()
+            (root / "status.json").write_text(
+                json.dumps({"partial_ms": 1020, "failure": "MissingFinalTranscript"})
+            )
+            seen = []
+
+            def exchange(_, body):
+                seen.append(json.loads(body["input"][0]["content"][1]["text"]))
+                return {}
+
+            with (
+                patch.object(p.transport, "exchange", exchange),
+                patch.object(
+                    p.review,
+                    "read",
+                    return_value={"goal": "achieved", "evidence_ms": 10},
+                ),
+            ):
+                p.Provider(None, root).assess_partial(row)
+                self.assertEqual(len(seen), 2)
+                self.assertNotIn("goal", seen[0])
+                self.assertIsNone(seen[1]["report"])
+                for view in p.review.VIEWS:
+                    answer = json.loads((root / (view + ".json")).read_bytes())
+                    self.assertEqual(answer["completion"], "inconclusive")
+                self.assertFalse((root / "result.json").exists())
+                with self.assertRaises((ValueError, FileExistsError)):
+                    p.Provider(None, root).assess_partial(row)
+                self.assertEqual(len(seen), 2)
+
+    def test_no_review_for_unverified_or_short_media(self):
+        import product_provider as p
+        import json
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            for failure in ("InvalidStatus", "MissingFinalTranscript"):
+                (root / "status.json").write_text(
+                    json.dumps(dict(failure=failure, partial_ms=0))
+                )
+                with self.assertRaises(ValueError):
+                    p.Provider(None, root).assess_partial(p.schedule()[1])
+
     def test_deadline_is_visible_to_both_reviewers_and_cannot_pass(self):
         import hashlib, io, json, wave
         from unittest.mock import patch

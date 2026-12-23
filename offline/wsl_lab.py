@@ -2,6 +2,7 @@
 
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -14,8 +15,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
-from product_broker import CONFIRM, require, save, reserve
-from product_provider import ROOT, WHEEL, admit
+from product_broker import CONFIRM, require, save, reserve, reservation
+from product_provider import ROOT, WHEEL, admit, schedule
 from product_recovery import resume, series
 from product_diagnostics import export, bundle
 
@@ -48,12 +49,25 @@ def claim(root, i):
     return row
 
 
-def worker_command(image, root, i, network, name):
+def worker_command(image, root, i, network, name, *, review=False):
     require(
         network in ("none", "bridge")
         and re.fullmatch("csp[0-9a-f]{16}-acceptance", image)
     )
     out = root / str(i)
+    extra = []
+    if review:
+        require(
+            json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM)
+        )
+        marker = root / f"{i}.uncertain"
+        require(
+            marker.read_text()
+            == (root / f"{i}.started").read_text()
+            == schedule()[i]["id"]
+        )
+        require(not (root / f"{i}.complete").exists())
+        extra = ["-v", f"{marker}:{ROOT}/{i}.uncertain:ro"]
     return [
         "docker",
         "--context",
@@ -86,13 +100,27 @@ def worker_command(image, root, i, network, name):
         f"{out}:{ROOT / str(i)}:rw",
         "-v",
         f"{root}/{i}.started:{ROOT}/{i}.started:ro",
+        *extra,
         "--entrypoint",
         "sh",
         image,
         "-ec",
         'umask 077; read -r key; printf %s "$key" > /keys/cs-lab-openai; unset key; '
-        f"exec timeout -k 5 420 python3 -IB /lab/offline/product_provider.py {i}",
+        f"exec timeout -k 5 420 python3 -IB /lab/offline/product_provider.py {i}"
+        + (" audio-review" if review else ""),
     ]
+
+
+def review_failed(stack, root, i, key, probe=False):
+    # Reuse the two unused judge slots. Never open a new media or summary route.
+    marker = root / f"{i}.uncertain"
+    marker.chmod(0o644)
+    image = stack.cmd[stack.cmd.index("-p") + 1] + "-acceptance"
+    name = "cs-review-" + secrets.token_hex(8)
+    cmd = worker_command(
+        image, root, i, "none" if probe else "bridge", name, review=True
+    )
+    subprocess.run(cmd, env=stack.env, input=key_line(key), check=True, timeout=440)
 
 
 def attempt(stack, root, i, key, probe=False):
@@ -120,8 +148,6 @@ def attempt(stack, root, i, key, probe=False):
             else:
                 raise TimeoutError("worker startup")
             if probe:
-                import json
-
                 reply = subprocess.check_output(
                     [
                         "docker",
@@ -161,6 +187,35 @@ def attempt(stack, root, i, key, probe=False):
                     check=True,
                 )
     save(root / f"{i}.complete", row["id"].encode())
+
+
+def review_probe(stack, trial):
+    # A one-sided capture must finish without a provider request or a voice retry.
+    from product_broker import Partial
+
+    i = 1
+    save(trial / "0.uncertain", (trial / "0.started").read_bytes())
+    row = claim(trial, i)
+    out = trial / str(i)
+    os.chown(out, 65534, 65534)
+    (trial / "1.started").chmod(0o644)
+    save(trial / "1.uncertain", row["id"].encode())
+    partial = Partial(out)
+    try:
+        for _ in range(51):
+            partial.frame(bytes([0, 0, 0, 0, 0, 8, 0, 0]) * 240)
+    finally:
+        partial.close()
+    save(
+        out / "status.json",
+        json.dumps(dict(failure="MediaInterrupted", partial_ms=1020)).encode(),
+    )
+    for name in ("status.json", "partial.wav"):
+        (out / name).chmod(0o644)
+    review_failed(stack, trial, i, b"sk-" + b"0" * 20, probe=True)
+    require(json.loads((out / "audio-review.json").read_bytes())["usable"] is False)
+    require(not list(out.glob("*.started")) and not (out / "result.json").exists())
+    print("Offline one-sided audio withheld", flush=True)
 
 
 def main():
@@ -204,6 +259,7 @@ def main():
             stack.call()
             del stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"]
             attempt(stack, trial, 0, b"sk-" + b"0" * 20, probe=True)
+            review_probe(stack, trial)
         if paid:
             first = int(paid[1])
             root = BASE / "campaign"
@@ -220,7 +276,14 @@ def main():
                         export(root, view, i)
 
             try:
-                series(root, view, run, first, skip_isolated=True)
+
+                def assess(i):
+                    try:
+                        review_failed(stack, root, i, key)
+                    finally:
+                        export(root, view, i)
+
+                series(root, view, run, first, skip_isolated=True, review_failed=assess)
             finally:
                 bundle(view)
 

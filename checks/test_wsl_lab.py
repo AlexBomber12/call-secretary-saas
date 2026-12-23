@@ -19,6 +19,49 @@ class Local(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.worker_command("other", Path("/tmp/lab"), 0, "host", "cs-test")
 
+    def test_review_cannot_dial_or_start_without_quarantine(self):
+        with TemporaryDirectory() as d:
+            root = Path(d) / "paid"
+            lab.prepare(root, "a" * 40, 0)
+            row = lab.claim(root, 0)
+
+            def command():
+                return lab.worker_command(
+                    "csp0123456789abcdef-acceptance",
+                    root,
+                    0,
+                    "bridge",
+                    "cs-test",
+                    review=True,
+                )
+
+            with self.assertRaises(FileNotFoundError):
+                command()
+            (root / "0.uncertain").write_text(row["id"])
+            cmd = command()
+            self.assertTrue(cmd[-1].endswith("0 audio-review"))
+            self.assertTrue(any("0.uncertain:ro" in arg for arg in cmd))
+            (root / "0.complete").write_text(row["id"])
+            with self.assertRaises(ValueError):
+                command()
+
+    def test_review_checks_unchanged_budget(self):
+        with TemporaryDirectory() as d:
+            root = Path(d) / "paid"
+            lab.prepare(root, "a" * 40, 0)
+            row = lab.claim(root, 0)
+            (root / "0.uncertain").write_text(row["id"])
+            (root / "reserved.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                lab.worker_command(
+                    "csp0123456789abcdef-acceptance",
+                    root,
+                    0,
+                    "bridge",
+                    "cs-test",
+                    review=True,
+                )
+
     def test_no_replay_or_second_reserve(self):
         with TemporaryDirectory() as d:
             root = Path(d) / "paid"

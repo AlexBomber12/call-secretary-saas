@@ -281,7 +281,14 @@ class Access(unittest.TestCase):
         self.assertIn("rejected 10", (self.view / "state").read_text())
 
     def _interruptions(
-        self, failures, *, enabled=True, deadline=False, first=7, **overrides
+        self,
+        failures,
+        *,
+        enabled=True,
+        deadline=False,
+        first=7,
+        review=None,
+        **overrides,
     ):
         import subprocess
         from product_recovery import series
@@ -343,7 +350,14 @@ class Access(unittest.TestCase):
                 ],
             )
 
-        series(self.root, self.view, run, first=first, skip_isolated=enabled)
+        series(
+            self.root,
+            self.view,
+            run,
+            first=first,
+            skip_isolated=enabled,
+            review_failed=review,
+        )
 
     def test_isolated_interruptions_keep_reservations(self):
         before = (self.root / "reserved.json").read_bytes()
@@ -439,6 +453,21 @@ class Access(unittest.TestCase):
                 receipts={"caller": {"seconds": 90}},
             )
         self.assertEqual(self.visited, [9])
+
+    def test_audio_review_requires_quarantine_and_does_not_resume_twice(self):
+        import subprocess
+
+        seen = []
+
+        def review(i):
+            self.assertTrue((self.root / f"{i}.uncertain").is_file())
+            self.assertFalse((self.root / f"{i}.complete").exists())
+            seen.append(i)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7, 8}, review=review)
+        self.assertEqual(seen, [7])
+        self.assertEqual(self.visited, [7, 8])
 
     def test_quarantine(self):
         a = self.a

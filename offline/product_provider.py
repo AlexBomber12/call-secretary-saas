@@ -1,6 +1,8 @@
 """One owner-admitted product attempt. No provider access on import."""
 
 import asyncio
+import io
+import wave
 import hashlib
 import json
 import os
@@ -104,6 +106,68 @@ class Provider:
             ),
         )
 
+    def assess_partial(self, row):
+        # Only the controller can admit a quarantined, synthetic recording.
+        status = json.loads((self.out / "status.json").read_bytes())
+        require(
+            status["failure"]
+            in {
+                "report_language",
+                "PhoneTimeLimit",
+                "MissingFinalTranscript",
+                "LiveCloseTimeout",
+                "MediaInterrupted",
+            }
+        )
+        ms = status["partial_ms"]
+        require(type(ms) is int and 0 < ms <= 119000 and ms % 20 == 0)
+        require(
+            not any(
+                (self.out / name).exists()
+                for name in (
+                    "result.json",
+                    "peer.started",
+                    "owner.started",
+                    "audio-review.json",
+                )
+            )
+        )
+        path = self.out / "partial.wav"
+        require(not path.is_symlink() and path.stat().st_size == 44 + 96 * ms)
+        with wave.open(str(path), "rb") as src:
+            require(
+                src.getparams()[:3] == (2, 2, 24000) and src.getnframes() == 24 * ms
+            )
+            pcm = src.readframes(24 * ms)
+        require(len(pcm) == ms * 96)
+        # Match the judge's 40 ms frame contract without modifying source evidence.
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(pcm + (bytes(1920) if ms % 40 else b""))
+        raw = buf.getvalue()
+        data = dict(
+            wav=raw,
+            wav_sha256=hashlib.sha256(raw).hexdigest(),
+            channels=["caller", "secretary"],
+            duration_ms=ms + ms % 40,
+            termination="interrupted",
+            report=None,
+        )
+        stats = review.metrics(data)
+        usable = bool(stats["caller_active_ms"] and stats["secretary_active_ms"])
+        record(
+            self.out / "audio-review.json",
+            dict(
+                source_ms=ms,
+                sha256=data["wav_sha256"],
+                usable=usable,
+                reason=status["failure"],
+            ),
+        )
+        if usable:
+            self.assess(row, data)
+
     def assess(self, row, evidence):
         case = row["scenario"].rsplit("_", 1)[0]
         lang, direction, role, goal = profiles.CASES[case]
@@ -113,7 +177,9 @@ class Provider:
             language=lang,
             direction=direction,
         )
-        require(data["termination"] in ("silence", "time_limit"))
+        require(data["termination"] in ("silence", "time_limit", "interrupted"))
+        if data["termination"] == "interrupted":
+            require(data["report"] is None)
         bodies = review.prepare(data, report=data["report"])
         for view in review.VIEWS:
             save(self.out / (view + ".started"), b"")
@@ -169,7 +235,7 @@ if __name__ == "__main__":
     try:
         require(
             os.getuid() != 0
-            and sys.argv[2:] in ([], ["recovery-12"])
+            and sys.argv[2:] in ([], ["recovery-12"], ["audio-review"])
             and len(sys.argv) >= 2
             and 0 <= int(sys.argv[1]) < COUNT
         )
@@ -179,6 +245,13 @@ if __name__ == "__main__":
             raise SystemExit(1)
 
         signal.signal(signal.SIGTERM, stop)
-        worker(int(sys.argv[1]), recovery=len(sys.argv) == 3)
+        if sys.argv[2:] == ["audio-review"]:
+            i = int(sys.argv[1])
+            row = schedule()[i]
+            for suffix in ("started", "uncertain"):
+                require((ROOT / f"{i}.{suffix}").read_text() == row["id"])
+            Provider(profiles.pilot.credential(), ROOT / str(i)).assess_partial(row)
+        else:
+            worker(int(sys.argv[1]), recovery=len(sys.argv) == 3)
     except Exception as exc:
         raise SystemExit("Stopped without retry: " + type(exc).__name__) from None

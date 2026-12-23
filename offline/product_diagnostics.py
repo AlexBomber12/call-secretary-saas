@@ -10,6 +10,7 @@ import tarfile
 MAX_TEXT = 4 * 1024 * 1024
 MAX_AUDIO = 120 * 96000 + 44
 FILES = (
+    "audio-review.json",
     "partial.wav",
     "phone.wav",
     "partial.jsonl",

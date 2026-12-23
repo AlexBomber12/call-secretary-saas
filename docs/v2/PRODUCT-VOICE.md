@@ -347,7 +347,19 @@ are needed. The wrapper must stay running through completion.
 Rehearsal exercises both product profiles against local fixtures, verifies
 the wrong-language fallback and sends a plan request from a separate
 network-disabled container to the provider worker with a dummy key.
-It makes no OpenAI requests. Synthetic fixtures cannot establish voice quality.
+The same network-disabled worker checks that a one-sided recording is
+withheld from review. Rehearsal makes no OpenAI requests. Synthetic fixtures
+cannot establish voice quality.
+
+After a verified interruption or withheld report in an authorized WSL
+campaign, quarantine the row before using its two unused review slots.
+A separate worker reads only that synthetic recording. Require both legs,
+consistent frame counts and no prior review start. Keep the report null,
+mark completion inconclusive and retain the original failure even if the
+spoken exchange sounds successful. Padding to 40 ms affects only the judge
+copy. Never re-dial, generate a replacement report or repeat an ambiguous
+judge request. The second consecutive interruption stops before review.
+Keep ambiguous provider, isolation and accounting failures out of this path.
 
 For a future paid campaign, double-click `offline/store-lab-key.cmd` once
 and enter a dedicated project key locally. It replaces the existing

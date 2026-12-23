@@ -197,7 +197,7 @@ def verified_interruption(root, view, i, exc):
     )
 
 
-def series(root, view, run, first=0, *, skip_isolated=False):
+def series(root, view, run, first=0, *, skip_isolated=False, review_failed=None):
     rejected = []
     interruptions = []
     for i in range(first, COUNT):
@@ -219,6 +219,12 @@ def series(root, view, run, first=0, *, skip_isolated=False):
                 save(root / f"{i}.uncertain", (root / f"{i}.started").read_bytes())
                 if interruptions[-2:] == [i - 1, i]:
                     raise
+                if review_failed is not None:
+                    share(view, "state", f"reviewing incomplete {i}\n".encode())
+                    try:
+                        review_failed(i)
+                    finally:
+                        publish(root, view, i)
         except BaseException:
             share(view, "state", f"stopped {i}\n".encode())
             raise
