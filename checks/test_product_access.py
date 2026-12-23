@@ -324,6 +324,11 @@ class Access(unittest.TestCase):
                     routes=["plan", "caller", arm, "summary"],
                     receipts={"caller": {"seconds": 120}},
                 )
+            if overrides.get("failure") == "MissingFinalTranscript":
+                code = 44
+                status.update(
+                    phase="summary", routes=["plan", "caller", arm, "summary"]
+                )
             status.update(overrides)
             (folder / "status.json").write_text(json.dumps(status))
             raise subprocess.CalledProcessError(
@@ -408,6 +413,32 @@ class Access(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self._interruptions({7}, deadline=True, partial_ms=118980)
         self.assertEqual(self.visited, [7])
+
+    def test_blank_final_requires_both_receipts(self):
+        receipts = {
+            "caller": {"seconds": 99},
+            "realtime": {
+                "responses": {"a": {"input_tokens": 10, "output_tokens": 5}},
+                "transcriptions": [{"type": "duration", "seconds": 2}],
+            },
+        }
+        self._interruptions(
+            {9}, first=9, failure="MissingFinalTranscript", receipts=receipts
+        )
+        self.assertEqual(self.visited, [9, 10, 11])
+        self.assertTrue((self.root / "9.uncertain").exists())
+
+    def test_blank_without_receipts_stops(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions(
+                {9},
+                first=9,
+                failure="MissingFinalTranscript",
+                receipts={"caller": {"seconds": 90}},
+            )
+        self.assertEqual(self.visited, [9])
 
     def test_quarantine(self):
         a = self.a

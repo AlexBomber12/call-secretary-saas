@@ -86,12 +86,6 @@ def verified_rejection(root, view, i, exc):
         seconds = receipts[leg].get("seconds")
         return type(seconds) in (float, int) and 0 < seconds <= 150
 
-    def tokens(usage):
-        return all(
-            type(usage.get(k)) is int and usage[k] >= 0
-            for k in ("input_tokens", "output_tokens")
-        )
-
     if (
         not duration("caller")
         or not tokens(receipts["summary"])
@@ -100,8 +94,19 @@ def verified_rejection(root, view, i, exc):
         return False
     if arm == "live":
         return duration(arm)
-    responses = receipts[arm].get("responses", {})
-    transcriptions = receipts[arm].get("transcriptions")
+    return verified_realtime(receipts[arm])
+
+
+def tokens(usage):
+    return all(
+        type(usage.get(k)) is int and usage[k] >= 0
+        for k in ("input_tokens", "output_tokens")
+    )
+
+
+def verified_realtime(receipt):
+    responses = receipt.get("responses", {})
+    transcriptions = receipt.get("transcriptions")
     if not isinstance(transcriptions, list) or not transcriptions:
         return False
     for usage in transcriptions:
@@ -141,10 +146,16 @@ def verified_interruption(root, view, i, exc):
     if exc.returncode in (44, 45):
         routes.add("summary")
         seconds = receipts.get("caller", {}).get("seconds")
+        blank = (
+            exc.returncode == 44
+            and arm == "realtime"
+            and status.get("failure") == "MissingFinalTranscript"
+        )
         matched = (
             phase == "summary"
             and (
-                (
+                blank
+                or (
                     exc.returncode == 44
                     and arm == "live"
                     and status.get("failure") == "LiveCloseTimeout"
@@ -155,7 +166,11 @@ def verified_interruption(root, view, i, exc):
                     and status.get("partial_ms") == 119000
                 )
             )
-            and set(receipts) == {"caller"}
+            and (
+                (set(receipts) == legs and verified_realtime(receipts[arm]))
+                if blank
+                else set(receipts) == {"caller"}
+            )
             and type(seconds) in (float, int)
             and 0 < seconds <= 140
         )

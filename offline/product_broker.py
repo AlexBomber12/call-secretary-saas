@@ -220,6 +220,10 @@ class MediaInterrupted(Exception):
     """The local phone leg closed after admission, before verified delivery."""
 
 
+class MissingFinalTranscript(Exception):
+    """Both legs settled, but the last Realtime transcription was blank."""
+
+
 class PhoneTimeLimit(Exception):
     """The synthetic phone reached its full recording limit with a partial result."""
 
@@ -246,6 +250,7 @@ class Attempt:
         self.phase = "start"
         self.evidence = None
         self.close_started = {}
+        self.blank_final = False
 
     def phone_cutoff(self):
         return (
@@ -305,6 +310,13 @@ class Attempt:
                         context["question"] == self.row["product"].get("title")
                         and context["speech"]
                     )
+                    if (
+                        context["outcome"] == "partial"
+                        and self.blank_final
+                        and self.arm == "realtime"
+                        and set(self.receipts) == {"caller", "realtime"}
+                    ):
+                        raise MissingFinalTranscript()
                     if context["outcome"] == "partial" and self.phone_cutoff():
                         raise PhoneTimeLimit()
                     if context["outcome"] == "partial" and self.close_overdue(
@@ -550,6 +562,7 @@ class Attempt:
                         require(
                             not live and identity and len(meter.transcriptions) < 64
                         )
+                        self.blank_final = not event["transcript"].strip()
                         meter.transcriptions.append(event.get("usage"))
                     if t == "session.closed":
                         require(
