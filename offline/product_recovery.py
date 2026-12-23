@@ -195,13 +195,9 @@ def series(root, view, run, first=0, *, skip_isolated=False):
                     if (root / str(i)).is_dir():
                         publish(root, view, i)
             except subprocess.CalledProcessError as exc:
-                if first and verified_rejection(root, view, i, exc):
+                if (first or skip_isolated) and verified_rejection(root, view, i, exc):
                     rejected.append(str(i))
-                elif (
-                    first
-                    and skip_isolated
-                    and verified_interruption(root, view, i, exc)
-                ):
+                elif skip_isolated and verified_interruption(root, view, i, exc):
                     interruptions.append(i)
                 else:
                     raise

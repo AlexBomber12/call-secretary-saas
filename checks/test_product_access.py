@@ -280,7 +280,9 @@ class Access(unittest.TestCase):
         self.assertFalse((self.root / "10.complete").exists())
         self.assertIn("rejected 10", (self.view / "state").read_text())
 
-    def _interruptions(self, failures, *, enabled=True, deadline=False, **overrides):
+    def _interruptions(
+        self, failures, *, enabled=True, deadline=False, first=7, **overrides
+    ):
         import subprocess
         from product_recovery import series
         from product_provider import schedule
@@ -336,7 +338,7 @@ class Access(unittest.TestCase):
                 ],
             )
 
-        series(self.root, self.view, run, first=7, skip_isolated=enabled)
+        series(self.root, self.view, run, first=first, skip_isolated=enabled)
 
     def test_isolated_interruptions_keep_reservations(self):
         before = (self.root / "reserved.json").read_bytes()
@@ -387,6 +389,13 @@ class Access(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self._interruptions({7}, receipts={})
         self.assertEqual(self.visited, [7])
+
+    def test_explicit_local_mode_also_handles_first_row(self):
+        (self.root / "0").rmdir()
+        (self.root / "0.started").unlink()
+        self._interruptions({0}, first=0, deadline=True)
+        self.assertEqual(self.visited, list(range(12)))
+        self.assertTrue((self.root / "0.uncertain").is_file())
 
     def test_phone_cutoff_on_either_arm(self):
         self._interruptions({7, 9}, deadline=True)

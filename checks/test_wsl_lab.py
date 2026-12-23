@@ -24,7 +24,7 @@ class Local(unittest.TestCase):
             root = Path(d) / "paid"
             sha = "a" * 40
             lab.prepare(root, sha, 0)
-            with self.assertRaises(Exception):
+            with self.assertRaises(FileExistsError):
                 lab.prepare(root, sha, 0)
             with self.assertRaises(ValueError):
                 lab.prepare(root, sha, 1)

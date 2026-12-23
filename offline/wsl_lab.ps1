@@ -10,6 +10,8 @@ if ($Mode -eq 'store-key') {
     [void][IO.Directory]::CreateDirectory($vault)
     $secret=Read-Host 'OpenAI lab project key' -AsSecureString
     if ($secret.Length -lt 19) { throw 'Empty or short key' }
+    $cred=[pscredential]::new('lab',$secret)
+    if ($cred.GetNetworkCredential().Password -cnotmatch '^sk-[A-Za-z0-9_-]{16,512}$') { throw 'Invalid key format' }
     [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
     return
 }

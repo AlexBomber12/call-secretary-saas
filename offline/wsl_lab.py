@@ -91,7 +91,7 @@ def worker_command(image, root, i, network, name):
         image,
         "-ec",
         'umask 077; read -r key; printf %s "$key" > /keys/cs-lab-openai; unset key; '
-        f"exec python3 -IB /lab/offline/product_provider.py {i}",
+        f"exec timeout -k 5 420 python3 -IB /lab/offline/product_provider.py {i}",
     ]
 
 
@@ -106,6 +106,7 @@ def attempt(stack, root, i, key, probe=False):
     name = "cs-wsl-" + secrets.token_hex(8)
     image = stack.cmd[stack.cmd.index("-p") + 1] + "-acceptance"
     cmd = worker_command(image, root, i, "none" if probe else "bridge", name)
+    print(f"{i + 1}/12 {row['scenario']} {row['profile']} probe={probe}", flush=True)
     stack.configure(row["profile"], out / "socket")
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, env=stack.env) as proc:
         try:
@@ -119,14 +120,35 @@ def attempt(stack, root, i, key, probe=False):
             else:
                 raise TimeoutError("worker startup")
             if probe:
-                import socket, json
+                import json
 
-                with socket.socket(socket.AF_UNIX) as client:
-                    client.settimeout(4)
-                    client.connect(str(out / "socket/attempt.sock"))
-                    client.sendall(b"plan\n{}\n")
-                    with client.makefile("rb") as stream:
-                        require(json.loads(stream.readline(65536))["id"] == row["id"])
+                reply = subprocess.check_output(
+                    [
+                        "docker",
+                        "--context",
+                        "default",
+                        "run",
+                        "--rm",
+                        "--network",
+                        "none",
+                        "--read-only",
+                        "--pull",
+                        "never",
+                        "-v",
+                        f"{out}/socket:/run/cs-product:ro",
+                        "--entrypoint",
+                        "python3",
+                        image,
+                        "-B",
+                        "-c",
+                        "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(4); "
+                        "s.connect('/run/cs-product/attempt.sock'); s.sendall(b'plan\\n{}\\n'); "
+                        "print(s.makefile().readline())",
+                    ],
+                    env=stack.env,
+                    timeout=15,
+                )
+                require(json.loads(reply)["id"] == row["id"])
                 print("Offline provider socket ready", flush=True)
                 return
             stack.call(rehearsal=False)
