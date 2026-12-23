@@ -673,3 +673,35 @@ conditional depot route, without a floor cue. The only floor ACK was at
 16.04 s in case 4. The peer review noted another collision at 34.7 s.
 Do not infer benefit from raw totals. B is the simpler candidate for
 further validation. No deployment or production default change.
+
+## Astra reports from audio versus transcripts
+
+Synthetic WSL run 35df94d3cc0ebd9903622a57ad5ecd91b1993186. Closed,
+59 starts, 59 responses, zero retries. No new calls. Read-only verification
+uses `./offline/wsl_lab.ps1 inspect-audio` and
+`cargo run --offline --locked --example report_matrix -- audio`.
+The latter verifies the exact request digest and emits metrics only.
+Keep the single-use audio-reports-v1 ledger and all recordings private.
+
+Compare 47 existing D responses and 12 turns-v1 responses against stereo
+audio using the same model, reasoning level, instructions per pair, brief,
+UTC start, outcome and language. The audio arm receives channel labels and
+no transcript. Twelve early text inputs omit secretary context. Seven
+recordings use the independently hashed, usable partial capture following
+a language rejection. Missing native-v1/6 has no text counterpart.
+The two prompt cohorts differ. No independent blind rating or repeat draws.
+
+| Group | Pairs | Archived text USD | Audio USD |
+|---|---:|---:|---:|
+| Older one-sided text | 12 | 0.066024 | 0.181136 |
+| Two-sided text including turns | 47 | 0.315904 | 0.810982 |
+| Total | 59 | 0.381928 | 0.992118 |
+
+Standard receipt estimate includes 60,691 audio-arm cache-write tokens,
+zero cache reads. Both passed Russian checks 59/59. Both retained the
+corrected lamp price in eight cases and operator hours in eight explicit
+answers. Both overclaimed confirmation in turns-v1/5 and overscoped the
+shop refusal in six older laptop cases. Audio also overgeneralized in
+turns-v1/11 before adding a caveat. Prefer text for routine reports.
+Separate verification of assent timing from report generation. No change
+to real-call retention, upload policy or production configuration.

@@ -8,6 +8,11 @@ use std::{
 };
 
 fn main() -> Result<()> {
+    let source = match std::env::args().nth(1).as_deref() {
+        Some("audio") => "offline/audio_reports.py",
+        None => "offline/report_matrix.py",
+        _ => anyhow::bail!("unknown report set"),
+    };
     let mut child = Command::new("wsl.exe")
         .args([
             "-d",
@@ -15,7 +20,7 @@ fn main() -> Result<()> {
             "--exec",
             "python3",
             "-IB",
-            "offline/report_matrix.py",
+            source,
             "metrics",
         ])
         .stdout(Stdio::piped())

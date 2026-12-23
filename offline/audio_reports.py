@@ -100,7 +100,27 @@ def once(root, name, body, send):
     return charge
 
 
+def metrics():
+    from report_matrix import render
+    require(not sys.stdout.isatty())
+    for name, folder, old, context in jobs():
+        raw = source(folder)
+        mark = ROOT / (name + ".started")
+        require(mark.read_bytes() == digest(request(context, raw, old["instructions"])))
+        path = ROOT / (name + ".json")
+        for arm, result in (("text", old), ("audio", read(path) if path.exists() else {})):
+            ok = result.get("status") == "completed" and result.get("model") == ASTRA
+            text = render(result, "D") if ok else ""
+            print(json.dumps(dict(case=name, arm=arm, text=text, chars=len(text),
+                                  duration_ms=(len(raw)-44)//96,
+                                  fallback=not (folder / "phone.wav").exists(),
+                                  cost=cost(result) if result else None,
+                                  usage=result.get("usage"))))
+
+
 def main():
+    if sys.argv[1:] == ["metrics"]:
+        return metrics()
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
     require(re.fullmatch("[a-f0-9]{40}", sha))
