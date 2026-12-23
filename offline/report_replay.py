@@ -1,6 +1,7 @@
 """Single-use text-only replay over the synthetic WSL archives."""
 
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -71,6 +72,23 @@ def cases():
             yield name + "-" + str(i), request(json.loads(p.read_bytes()))
 
 
+def digest(body):
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest().encode()
+
+
+def result(root, name, body):
+    path = root / (name + ".json")
+    if not path.exists():
+        return None
+    require(re.fullmatch("[a-f0-9]{40}", (root / "revision").read_text()))
+    mark = root / (name + ".started")
+    require(mark.is_file() and mark.read_bytes() == digest(body))
+    require(not (root / (name + ".error")).exists())
+    answer = json.loads(path.read_bytes())
+    require(answer["status"] == "completed" and answer["model"] == "gpt-6-luna")
+    return answer
+
+
 def main():
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
@@ -92,7 +110,7 @@ def main():
 
     def once(job):
         name, body = job
-        save(root / (name + ".started"), b"")
+        save(root / (name + ".started"), digest(body))
         try:
             result = transport._responses(key.decode(), body, timeout=18)
             require(

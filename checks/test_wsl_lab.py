@@ -8,6 +8,24 @@ import wsl_lab as lab
 
 
 class Local(unittest.TestCase):
+    def test_replay_provenance(self):
+        import report_replay as rr
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            name = "goals-v1-1"
+            body = {"input": "test"}
+            (root / "revision").write_text("a" * 40)
+            (root / (name + ".json")).write_text('{"status":"completed","model":"gpt-6-luna"}')
+            with self.assertRaises(ValueError):
+                rr.result(root, name, body)
+            (root / (name + ".started")).write_bytes(rr.digest(body))
+            self.assertTrue(rr.result(root, name, body))
+            with self.assertRaises(ValueError):
+                rr.result(root, name, {"input": "different"})
+            (root / (name + ".error")).touch()
+            with self.assertRaises(ValueError):
+                rr.result(root, name, body)
+
     def test_balanced_live_only(self):
         from product_provider import schedule
         from unittest.mock import patch

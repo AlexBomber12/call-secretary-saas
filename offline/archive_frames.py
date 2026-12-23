@@ -6,7 +6,7 @@ import sys
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from report_replay import BASE, SOURCES, request, require
+from report_replay import BASE, SOURCES, request, require, result
 
 
 def read(path):
@@ -31,7 +31,7 @@ def main():
                     context=data,
                     request=request(data) if data else None,
                     before=read(p / "summary.response.json"),
-                    after=read(BASE / "report-replay-v1" / f"{name}-{i}.json"),
+                    after=result(BASE / "report-replay-v1", f"{name}-{i}", request(data)) if data else None,
                 )
                 sys.stdout.buffer.write(json.dumps(meta).encode() + b"\n")
                 sys.stdout.buffer.write(audio.readframes(audio.getnframes()))

@@ -495,3 +495,13 @@ fn continuous_live_queue_uses_a_write_boundary() {
     }
     assert!(!a.written(&cut));
 }
+
+#[test]
+fn caller_resuming_after_a_pause_is_not_an_assistant_intrusion() {
+    let mut floor = secretary::playback::Floor::default();
+    for (n, caller, assistant) in [(8, true, false), (7, false, true), (32, true, true)] {
+        for _ in 0..n {
+            assert!(!floor.frame(caller, assistant));
+        }
+    }
+}

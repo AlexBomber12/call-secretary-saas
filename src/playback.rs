@@ -234,7 +234,7 @@ impl Floor {
         }
         if assistant {
             if !self.speaking {
-                self.entered = self.caller >= 8;
+                self.entered = caller && self.caller >= 8;
                 self.speaking = true;
             }
             self.assistant_gap = 0;
