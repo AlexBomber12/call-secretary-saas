@@ -1,9 +1,9 @@
 //! Run locally in Windows, stream synthetic WSL recordings without saving copies.
 use anyhow::{Result, ensure};
-use secretary::{
-    playback::Floor,
-    providers::{checked_report, report_request, report_text},
-};
+#[path = "support/archived_floor.rs"]
+mod archived_floor;
+use archived_floor::Floor;
+use secretary::providers::{checked_report, report_request, report_text};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Read},

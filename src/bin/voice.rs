@@ -447,7 +447,6 @@ async fn conversation(
     let setting = std::env::var("CS_INITIATIVE");
     let mut native = voice_profile::Native::default();
     let delegated = setting.as_deref() == Ok("N");
-    let floor_enabled = setting.as_deref() == Ok("S");
     let context = match setting.as_deref() {
         Ok("instruction-medium" | "instruction-low") => Some(false),
         Ok("quiet-medium" | "quiet-low") => Some(true),
@@ -457,9 +456,9 @@ async fn conversation(
         setting.as_deref(),
         Ok("M" | "instruction-medium" | "quiet-medium")
     );
-    let checking = context.is_some() || medium || floor_enabled || setting.as_deref() == Ok("Q");
+    let checking = context.is_some() || medium || setting.as_deref() == Ok("Q");
     match setting.as_deref() {
-        Ok("M" | "B" | "G" | "Q" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
+        Ok("M" | "B" | "G" | "Q" | "N") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
         _ if context.is_some() && probe == Some(voice_profile::Profile::Live12) => {
@@ -473,7 +472,7 @@ async fn conversation(
         Ok("G") => {
             secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
         }
-        Ok("A" | "Q" | "S") | Err(std::env::VarError::NotPresent) => (),
+        Ok("A" | "Q") | Err(std::env::VarError::NotPresent) => (),
         _ => anyhow::bail!("invalid initiative variant"),
     }
     ws.send(Message::text(start.to_string())).await?;
@@ -485,8 +484,6 @@ async fn conversation(
 
     let mut read = Box::pin(next_frame(&mut r));
     let mut audio = playback::Playback::default();
-    let mut floor = playback::Floor::default();
-    let mut last_played = None;
     let mut clock = interval(Duration::from_millis(20));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut transcript = Transcript::default();
@@ -551,7 +548,6 @@ async fn conversation(
             }
         let Some(packet)=audio.packet() else {continue};
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
-        if floor_enabled {last_played=Some((Instant::now(),playback::Floor::active(&packet[3..])));}
         if speaking.is_none() { idle=Instant::now(); }
         }
         // The last append may still be in flight when the phone closes.
@@ -588,18 +584,9 @@ async fn conversation(
             continue;
         }
         if k==16 && ready{
-        // Sample playback at input arrival, before any provider backpressure.
-        let advise=floor_enabled && b.len()==320 && floor.frame(
-            playback::Floor::active(&b),
-            last_played.is_some_and(|(at,active)|active && at.elapsed()<Duration::from_millis(35)),
-        );
         let msg=json!({"type":profile.append(),"audio":STANDARD.encode(resample(&b,true))});
         timeout(sec(1),ws.send(Message::text(msg.to_string()))).await??;
         tail.sent(&b,Instant::now());
-        if advise {
-                let cue=delegations.yield_floor()?;
-                timeout(sec(1),ws.send(Message::text(cue.to_string()))).await??;
-        }
         }
         }
         msg=ws.next()=>{

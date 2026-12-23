@@ -260,6 +260,7 @@ impl Native {
 /// No tools or side effects. Correlate each refusal with exactly one client request.
 #[derive(Default)]
 pub struct Delegations {
+    #[cfg(test)]
     yielded: bool,
     quiet: std::collections::HashSet<String>,
     hints: std::collections::HashSet<String>,
@@ -267,7 +268,8 @@ pub struct Delegations {
     pending: std::collections::HashSet<String>,
 }
 impl Delegations {
-    pub fn yield_floor(&mut self) -> Result<V> {
+    #[cfg(test)]
+    fn yield_floor(&mut self) -> Result<V> {
         ensure!(!self.yielded);
         self.yielded = true;
         self.pending.insert("floor_once".into());
@@ -396,4 +398,17 @@ impl Responses {
         ensure!(self.pending.is_none() && self.completed.len() > self.interrupted);
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn archived_floor_receipt_is_single_use() {
+    let mut d = Delegations::default();
+    let cue = d.yield_floor().unwrap();
+    assert!(d.yield_floor().is_err());
+    assert!(cue["delegation_id"].is_null());
+    assert!(d.finish().is_err());
+    d.ack(&json!({"client_event_id":cue["event_id"]})).unwrap();
+    d.hint("reply").unwrap();
+    d.hint("route").unwrap();
 }

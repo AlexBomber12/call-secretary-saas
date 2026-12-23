@@ -1,3 +1,5 @@
+#[path = "../examples/support/archived_floor.rs"]
+mod archived_floor;
 use secretary::voice_profile::{Fragments, Profile};
 use serde_json::json;
 
@@ -408,6 +410,15 @@ fn native_delegation_is_scoped_and_metered() {
 }
 
 #[test]
+fn floor_cannot_enter_either_advice_channel() {
+    let mut d = secretary::voice_profile::Delegations::default();
+    assert!(d.hint("floor_once").is_err());
+    assert!(d.context("floor_once", true).is_err());
+    assert!(d.context("floor_once", false).is_err());
+    assert!(d.finish().is_ok());
+}
+
+#[test]
 fn quiet_hints_hold_content_constant_and_require_matching_receipts() {
     use secretary::voice_profile::Delegations;
     for gap in ["route", "scope", "use", "reply"] {
@@ -451,7 +462,7 @@ fn separate_checks_cannot_relay_user_text_or_duplicate_hints() {
 
 #[test]
 fn turn_taking_waits_for_a_real_overlap() {
-    use secretary::playback::Floor;
+    use archived_floor::Floor;
     let mut floor = Floor::default();
     for _ in 0..15 {
         assert!(!floor.frame(true, false));
@@ -481,7 +492,7 @@ fn turn_taking_waits_for_a_real_overlap() {
 
 #[test]
 fn short_backchannel_alone_needs_no_advice() {
-    use secretary::playback::Floor;
+    use archived_floor::Floor;
     let mut f = Floor::default();
     for _ in 0..15 {
         assert!(!f.frame(true, false));
@@ -495,14 +506,6 @@ fn short_backchannel_alone_needs_no_advice() {
     assert!((0..20).any(|_| f.frame(true, true)));
     assert!(!Floor::active(&[42; 320]));
     assert!(!Floor::active(&[0; 321]));
-    let mut d = secretary::voice_profile::Delegations::default();
-    let cue = d.yield_floor().unwrap();
-    assert!(d.yield_floor().is_err());
-    assert!(cue["delegation_id"].is_null());
-    assert!(d.finish().is_err());
-    d.ack(&json!({"client_event_id":cue["event_id"]})).unwrap();
-    d.hint("reply").unwrap();
-    d.hint("route").unwrap();
 }
 
 #[test]
@@ -554,7 +557,7 @@ fn continuous_live_queue_uses_a_write_boundary() {
 
 #[test]
 fn caller_resuming_after_a_pause_is_not_an_assistant_intrusion() {
-    let mut floor = secretary::playback::Floor::default();
+    let mut floor = archived_floor::Floor::default();
     for (n, caller, assistant) in [(8, true, false), (7, false, true), (32, true, true)] {
         for _ in 0..n {
             assert!(!floor.frame(caller, assistant));

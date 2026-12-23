@@ -296,6 +296,12 @@ def native_budget(root, i, *, quarantine=False):
     require(reserve <= 2000000000)
 
 
+def validate_launch(campaign, *, paid):
+    # S identifies historic records only. Never relabel or replay those arms.
+    if paid:
+        require(campaign not in ("turns", "native", "sufficiency"))
+
+
 def main():
     require(
         os.getuid() == 0
@@ -333,6 +339,7 @@ def main():
         )
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid)
+    validate_launch(os.getenv("CS_LIVE_AB"), paid=bool(paid))
     os.umask(0o077)
     BASE.mkdir(mode=0o700, exist_ok=True)
     with (BASE / "lock").open("a") as lock:
@@ -363,7 +370,7 @@ def main():
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
                     ] = (
-                        (variant(dict(experiment=context + "-v1", arm="B")) if context else "M" if timing else "N" if native else "S" if check or turns else "G" if goals else "B")
+                        (variant(dict(experiment=context + "-v1", arm="B")) if context else "M" if timing else "N" if native else "Q" if check or turns else "G" if goals else "B")
                         if model == MODELS[0]
                         else "A"
                     )

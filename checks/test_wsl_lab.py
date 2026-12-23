@@ -34,6 +34,14 @@ class Local(unittest.TestCase):
                 for key in ("scenario", "caller", "product", "profile"):
                     self.assertEqual(a[key], b[key])
 
+    def test_floor_campaigns_are_archive_only(self):
+        for campaign in ("turns", "native", "sufficiency"):
+            with self.assertRaises(ValueError):
+                lab.validate_launch(campaign, paid=True)
+        for campaign in ("timing", "context-low", "context-medium"):
+            lab.validate_launch(campaign, paid=True)
+        lab.validate_launch("turns", paid=False)
+
     def test_turn_triples(self):
         from unittest.mock import patch
         from product_provider import schedule

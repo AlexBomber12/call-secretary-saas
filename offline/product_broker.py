@@ -500,16 +500,6 @@ class Attempt:
                 from pathlib import Path
 
                 advisor = Advice(self.row["product"].get("title"))
-                expected["floor_once"] = dict(
-                    type="session.instructions.append",
-                    event_id="floor_once",
-                    delegation_id=None,
-                    content=(Path(__file__).resolve().parents[1] / "src/turn.txt")
-                    .read_text()
-                    .strip(),
-                )
-                if context or experiment == "timing-v1" or (experiment == "turns-v1" and arm == "B"):
-                    del expected["floor_once"]
                 hints = json.loads(
                     (
                         Path(__file__).resolve().parents[1] / ("src/context.json" if context else "src/sufficiency.json")
@@ -705,7 +695,7 @@ class Attempt:
                             live and tag in boundary.pending and tag not in expected
                         )
                         boundary.pending.remove(tag)
-                        if tag.startswith("check_") or tag == "floor_once":
+                        if tag.startswith("check_"):
                             require(advisor is not None)
                             save(
                                 self.provider.out / (tag + ".ack"),

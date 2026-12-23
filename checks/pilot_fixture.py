@@ -71,12 +71,7 @@ class Socket:
             assert (event["type"] == "session.thinking.append") == bool(
                 context_fixture and event["event_id"] == "check_route"
             )
-            if check_fixture and event["event_id"] == "floor_once":
-                assert (
-                    event["delegation_id"] is None
-                    and event["content"] == Path("/src/turn.txt").read_text().strip()
-                )
-            elif check_fixture and event["delegation_id"] is None:
+            if check_fixture and event["delegation_id"] is None:
                 assert event["event_id"] == "check_route"
                 assert (
                     event["content"]
