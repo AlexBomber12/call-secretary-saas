@@ -705,3 +705,31 @@ shop refusal in six older laptop cases. Audio also overgeneralized in
 turns-v1/11 before adding a caveat. Prefer text for routine reports.
 Separate verification of assent timing from report generation. No change
 to real-call retention, upload policy or production configuration.
+
+## Decision wording versus ordinary summaries
+
+Closed WSL run da8b5970a4cf0b668da323e887a4c79c7189d1f5. No new calls,
+no audio inputs. Inspect with `./offline/wsl_lab.ps1 inspect-decision`
+and `cargo run --offline --locked --example report_matrix -- decision`.
+The private decision-reports-v1 directory is single-use. The control is
+the existing 47 matrix D summaries and 12 turns-v1 summaries. Within each
+pair replace only the focus sentence, preserving both policy cohorts.
+Twelve early inputs have no secretary context. No independent blind scoring.
+
+| Metric | Ordinary | Decision |
+|---|---:|---:|
+| Completed | 59 | 59 |
+| Accepted by language gate | 59 | 58 |
+| Median characters | 323 | 392 |
+| Estimated USD at standard token rates | 0.381928 | 0.431224 |
+| Lamp price retained | 8/8 | 8/8 |
+| Stated lamp deadline retained | 4/4 | 4/4 |
+
+The rejected sufficiency-v1/7 decision text was valid Russian on inspection.
+Decision versions grew in 40 pairs. They put conditional depot collection
+in the first two sentences in all three applicable calls. Both prompts
+overgeneralized the shop refusal in the same six older laptop cases.
+Both newer laptop cases without a confirmed alternative preserved scope
+under both prompts. In turns-v1/5 the decision version qualified the lift
+claim but still opened with tentative assent. Do not equate helpful ordering
+with factual validation. No product defaults changed.
