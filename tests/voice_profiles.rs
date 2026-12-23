@@ -255,3 +255,47 @@ fn separate_opening_from_private_brief() {
         }
     }
 }
+
+#[test]
+fn report_context_requires_played_audio() {
+    use secretary::playback::Playback;
+    let mut audio = Playback::default();
+    let part = json!({"item_id":"q","content_index":0});
+    audio.caption(&part, "Добавить просьбу подтвердить получение?", false);
+    audio.push(&part, &[1; 960], false).unwrap();
+    audio.end(&part);
+    audio.packet().unwrap();
+    assert_eq!(
+        audio.take_spoken().as_deref(),
+        Some("Добавить просьбу подтвердить получение?")
+    );
+    assert_eq!(audio.take_spoken(), None);
+    audio.caption(&part, "Never sent", true);
+    assert_eq!(audio.take_spoken(), None);
+    audio.push(&part, &[1; 1920], true).unwrap();
+    audio.caption(&part, "Partially played", true);
+    audio.packet().unwrap();
+    assert_eq!(audio.take_spoken(), None);
+    audio.interrupt();
+    assert_eq!(audio.take_spoken(), None);
+}
+
+#[test]
+fn brief_live_pair_changes_only_initiative() {
+    use secretary::providers::initiative_variant;
+    let base = Profile::Live12.start(
+        &json!({"language":"it","name":"Beta"}),
+        Some("Find the earliest pickup"),
+    );
+    let mut b = base.clone();
+    initiative_variant(&mut b).unwrap();
+    let a = base["session"]["instructions"].as_str().unwrap();
+    let variant = b["session"]["instructions"].as_str().unwrap();
+    assert!(a.contains("one short question"));
+    assert!(variant.contains("goal remains blocked"));
+    assert_eq!(
+        a.split("Private brief JSON:").last(),
+        variant.split("Private brief JSON:").last()
+    );
+    assert!(initiative_variant(&mut b).is_err());
+}

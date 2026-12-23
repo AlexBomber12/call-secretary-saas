@@ -327,6 +327,7 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
 }
 #[derive(Default)]
 struct Transcript {
+    assistant_before: Option<String>,
     seq: i32,
     bytes: usize,
 }
@@ -340,7 +341,7 @@ async fn utterance(p: &PgPool, c: &Call, transcript: &mut Transcript, text: &str
     let seq = &transcript.seq;
     let mut t = p.begin().await?;
     scope(&mut t, c.w).await?;
-    ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(*seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
+    ensure!(sqlx::query("insert into utterances(ws,id,seq,body,assistant_before) select ws,id,$3,$4,$5 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(*seq).bind(text).bind(transcript.assistant_before.take()).execute(&mut *t).await?.rows_affected()==1);
     t.commit().await?;
     Ok(())
 }
@@ -425,7 +426,13 @@ async fn conversation(
         Some(model) => model.start(&c.settings, c.approved.as_deref()),
         None => session(&c.settings, c.approved.as_deref()),
     };
+    let mut start = start;
+    if std::env::var("CS_INITIATIVE").as_deref() == Ok("B") {
+        ensure!(probe == Some(voice_profile::Profile::Live12));
+        secretary::providers::initiative_variant(&mut start)?;
+    }
     ws.send(Message::text(start.to_string())).await?;
+    let mut questions = std::collections::HashMap::new();
     if probe.is_none() {
         ws.send(Message::text(r#"{"type":"response.create"}"#))
             .await?;
@@ -565,6 +572,7 @@ async fn conversation(
            ensure!(pending.len()<=64);
            idle=Instant::now();
            if closing {continue;}
+           if let Some(q)=audio.take_spoken(){questions.insert(item.to_owned(),q);}
            for cut in audio.interrupt(){
              timeout(sec(1),ws.send(Message::text(cut.to_string()))).await??;
            }
@@ -582,6 +590,10 @@ async fn conversation(
           if speaking.as_deref()==Some(item){idle=Instant::now();speaking=None;}
         },
         "response.output_audio.done"=>audio.end(&v),
+        kind @ ("response.output_audio_transcript.delta"|"session.output_transcript.delta") if ready && !closing=>{
+            ensure!(profile.live()==kind.starts_with("session."));
+            if let Some(delta)=v["delta"].as_str(){audio.caption(&v,delta,profile.live());}
+        }
         "response.created" if probe.is_some() && !profile.live()=>responses.created(&v["response"])?,
         "response.done"=>{
         ensure!(!profile.live());
@@ -612,6 +624,7 @@ async fn conversation(
         if speaking.as_deref()==Some(item){speaking=None;}
         if speaking.is_none(){idle=Instant::now();}
         let text=v["transcript"].as_str().ok_or(anyhow::anyhow!("bad transcript"))?;
+        transcript.assistant_before=questions.remove(item);
         last_blank=text.trim().is_empty();
         if !last_blank{
             asked=false;
@@ -625,6 +638,10 @@ async fn conversation(
           asked=false;
           saying_goodbye=false;
           prompt=&[];
+          if audio.has_caption(){
+             if let Some(text)=fragments.flush(){utterance(p,c,&mut transcript,&text).await?;}
+             transcript.assistant_before=audio.take_spoken();
+          }
           if let Some(text)=fragments.push(&v)? {utterance(p,c,&mut transcript,&text).await?;}
         }
         "session.closed"=>{

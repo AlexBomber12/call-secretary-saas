@@ -131,6 +131,17 @@ async def speak(ws, text, lang, live=False):
 
 
 async def emit(ws, text, data, live):
+    await ws.send_json(
+        dict(
+            type="session.output_transcript.delta"
+            if live
+            else "response.output_audio_transcript.delta",
+            delta=text,
+            item_id=text,
+            content_index=0,
+        )
+    )
+    data += bytes(-len(data) % 960)
     for i in range(0, len(data), 9600):
         await ws.send_json(
             {
@@ -198,7 +209,9 @@ class Synthetic:
             await asyncio.gather(runner, return_exceptions=True)
 
     async def summary(self, body):
-        assert json.loads(body["input"])["speech"] == line
+        turns = json.loads(body["input"])["speech"]
+        assert " ".join(t["other_party"] for t in turns) == line
+        assert turns[0]["assistant_before"]
         return {
             "id": "summary",
             "status": "completed",

@@ -16,8 +16,55 @@ pub struct Playback {
     parts: VecDeque<Part>,
     discarded: HashSet<String>,
     bytes: usize,
+    spoken: String,
+    sent_audio: bool,
+    invalid_caption: bool,
+    caption_part: Option<(String, u64)>,
+    audio_part: Option<(String, u64)>,
 }
 impl Playback {
+    pub fn caption(&mut self, event: &Value, text: &str, live: bool) {
+        if !live {
+            let (Some(id), Some(index)) =
+                (event["item_id"].as_str(), event["content_index"].as_u64())
+            else {
+                self.invalid_caption = true;
+                return;
+            };
+            if self.discarded.contains(id) {
+                return;
+            }
+            if id.len() > 256 {
+                self.invalid_caption = true;
+                return;
+            }
+            let key = (id.to_owned(), index);
+            if self
+                .caption_part
+                .as_ref()
+                .is_some_and(|prior| prior != &key)
+            {
+                self.invalid_caption = true;
+            }
+            self.caption_part = Some(key);
+        }
+        if self.spoken.len() + text.len() > 4096 {
+            self.invalid_caption = true;
+            return;
+        }
+        self.spoken.push_str(text);
+    }
+    pub fn has_caption(&self) -> bool {
+        !self.spoken.is_empty()
+    }
+    // Call only at an input boundary following successful AudioSocket writes.
+    pub fn take_spoken(&mut self) -> Option<String> {
+        let text = std::mem::take(&mut self.spoken);
+        let sent = std::mem::take(&mut self.sent_audio);
+        let invalid = std::mem::take(&mut self.invalid_caption);
+        let same = self.caption_part.take() == self.audio_part.take();
+        (sent && same && !invalid && self.bytes == 0 && !text.trim().is_empty()).then_some(text)
+    }
     pub fn push(&mut self, event: &Value, pcm: &[u8], live: bool) -> Result<()> {
         let key = if live {
             (String::new(), 0)
@@ -80,6 +127,10 @@ impl Playback {
         let n = FRAME.min(p.data.len());
         let mut raw: Vec<_> = p.data.drain(..n).collect();
         p.sent += n;
+        self.sent_audio = true;
+        if !p.key.0.is_empty() {
+            self.audio_part = Some(p.key.clone());
+        }
         self.bytes -= n;
         raw.resize(FRAME, 0);
         let mut packet = vec![16, 1, 64];
@@ -87,6 +138,7 @@ impl Playback {
         Some(packet)
     }
     pub fn interrupt(&mut self) -> Vec<Value> {
+        self.take_spoken();
         self.bytes = 0;
         let mut cuts = vec![];
         for part in self.parts.drain(..) {
