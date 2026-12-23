@@ -282,7 +282,10 @@ The existing viewer expiry does not reset. No remote command capability.
 The owner can explicitly use `continue-N-isolated` for the same cursor.
 Exit 43 requires a matching local caller disconnect after both sessions
 were admitted. Exit 44 requires a partial result with verified fallback,
-a caller receipt and an overdue Live close without a receipt. Allow up
+a caller receipt and an overdue Live close without a receipt. Exit 45
+requires the phone time limit, an independent count of exactly 5950
+captured frames, both session identities, only the caller receipt and
+verified fallback. This counts as an interruption on either arm. Allow up
 to eight seconds for the close receipt without extending the 119-second
 phone recording. A partial result alone never authorizes continuation.
 Keep each interruption uncertain, preserve the full reservation and

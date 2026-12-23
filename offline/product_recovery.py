@@ -119,7 +119,7 @@ def verified_rejection(root, view, i, exc):
 
 
 def verified_interruption(root, view, i, exc):
-    if exc.returncode not in (43, 44) or exc.cmd[-4:] != [
+    if exc.returncode not in (43, 44, 45) or exc.cmd[-4:] != [
         "acceptance",
         "python3",
         "-u",
@@ -138,13 +138,23 @@ def verified_interruption(root, view, i, exc):
     legs = {"caller", arm}
     routes = legs | {"plan"}
     receipts = status["receipts"]
-    if exc.returncode == 44:
+    if exc.returncode in (44, 45):
         routes.add("summary")
         seconds = receipts.get("caller", {}).get("seconds")
         matched = (
-            arm == "live"
-            and phase == "summary"
-            and status.get("failure") == "LiveCloseTimeout"
+            phase == "summary"
+            and (
+                (
+                    exc.returncode == 44
+                    and arm == "live"
+                    and status.get("failure") == "LiveCloseTimeout"
+                )
+                or (
+                    exc.returncode == 45
+                    and status.get("failure") == "PhoneTimeLimit"
+                    and status.get("partial_ms") == 119000
+                )
+            )
             and set(receipts) == {"caller"}
             and type(seconds) in (float, int)
             and 0 < seconds <= 140

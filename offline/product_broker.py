@@ -220,6 +220,10 @@ class MediaInterrupted(Exception):
     """The local phone leg closed after admission, before verified delivery."""
 
 
+class PhoneTimeLimit(Exception):
+    """The synthetic phone reached its full recording limit with a partial result."""
+
+
 class LiveCloseTimeout(Exception):
     """Live failed to acknowledge an explicit close before the product deadline."""
 
@@ -242,6 +246,14 @@ class Attempt:
         self.phase = "start"
         self.evidence = None
         self.close_started = {}
+
+    def phone_cutoff(self):
+        return (
+            self.partial is not None
+            and self.partial.frames == 5950
+            and len(self.identities) == 2
+            and set(self.receipts) == {"caller"}
+        )
 
     def close_overdue(self, now):
         return (
@@ -293,6 +305,8 @@ class Attempt:
                         context["question"] == self.row["product"].get("title")
                         and context["speech"]
                     )
+                    if context["outcome"] == "partial" and self.phone_cutoff():
+                        raise PhoneTimeLimit()
                     if context["outcome"] == "partial" and self.close_overdue(
                         asyncio.get_running_loop().time()
                     ):

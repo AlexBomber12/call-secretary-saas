@@ -280,7 +280,7 @@ class Access(unittest.TestCase):
         self.assertFalse((self.root / "10.complete").exists())
         self.assertIn("rejected 10", (self.view / "state").read_text())
 
-    def _interruptions(self, failures, *, enabled=True, **overrides):
+    def _interruptions(self, failures, *, enabled=True, deadline=False, **overrides):
         import subprocess
         from product_recovery import series
         from product_provider import schedule
@@ -312,6 +312,15 @@ class Access(unittest.TestCase):
                     phase="caller",
                     routes=["plan", "caller", arm],
                     receipts={},
+                )
+            if deadline:
+                code = 45
+                status.update(
+                    failure="PhoneTimeLimit",
+                    phase="summary",
+                    partial_ms=119000,
+                    routes=["plan", "caller", arm, "summary"],
+                    receipts={"caller": {"seconds": 120}},
                 )
             status.update(overrides)
             (folder / "status.json").write_text(json.dumps(status))
@@ -377,6 +386,18 @@ class Access(unittest.TestCase):
 
         with self.assertRaises(subprocess.CalledProcessError):
             self._interruptions({7}, receipts={})
+        self.assertEqual(self.visited, [7])
+
+    def test_phone_cutoff_on_either_arm(self):
+        self._interruptions({7, 9}, deadline=True)
+        self.assertEqual(self.visited, list(range(7, 12)))
+        self.assertIn("interrupted 7,9", (self.view / "state").read_text())
+
+    def test_short_capture_is_not_a_cutoff(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7}, deadline=True, partial_ms=118980)
         self.assertEqual(self.visited, [7])
 
     def test_quarantine(self):

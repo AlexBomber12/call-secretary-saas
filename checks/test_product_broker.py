@@ -345,6 +345,18 @@ os._exit(17)
                     "inconclusive",
                 )
 
+    def test_cutoff_needs_both_sessions_and_exact_frame_count(self):
+        from types import SimpleNamespace
+
+        a = Attempt({"profile": "gpt-realtime-2.1"}, None)
+        a.partial = SimpleNamespace(frames=5950)
+        a.identities.update({"one", "two"})
+        self.assertFalse(a.phone_cutoff())
+        a.receipts["caller"] = {"seconds": 120}
+        self.assertTrue(a.phone_cutoff())
+        a.partial.frames -= 1
+        self.assertFalse(a.phone_cutoff())
+
     def test_partial_is_not_proof_of_live_timeout(self):
         a = Attempt({"profile": "gpt-live-1.2"}, None)
         a.identities.update({"one", "two"})

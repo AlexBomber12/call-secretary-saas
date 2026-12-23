@@ -185,6 +185,9 @@ def exercise(row, phone, owner, other):
         and not item["summary"]
         and brief.extract(sent, task or cid, False) == fallback
     ):
+        if phone.termination == "time_limit":
+            print("FAIL partial at phone time limit", flush=True)
+            raise SystemExit(45)
         print("FAIL partial phone session", flush=True)
         raise SystemExit(44)
     if not body or body != item["summary"] or item["outcome"] != "complete":
