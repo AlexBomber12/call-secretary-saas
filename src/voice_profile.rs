@@ -63,12 +63,16 @@ impl Profile {
             config["session"]["audio"]["input"]["transcription"]["model"] = json!("gpt-transcribe");
             return config;
         }
-        json!({"type":"session.start","session":{"model":self.name(),
+        let mut start = json!({"type":"session.start","session":{"model":self.name(),
    "instructions":config["session"]["instructions"], "store":false,
    "input":[{"type":"message","role":"developer","content":[{"type":"input_text",
    "text":"Begin now with the required disclosure and opening in the instructed language."}]}],
    "audio":{"format":{"type":"audio/pcm","rate":24000},"output":{"voice":"marin"}},
-   "delegation":{"type":"client"}}})
+   "delegation":{"type":"client"}}});
+        if self == Self::Live12 {
+            start["session"]["speech_eagerness"] = json!("low");
+        }
+        start
     }
     pub fn append(self) -> &'static str {
         if self.live() {
@@ -89,6 +93,12 @@ pub struct Fragments {
 impl Fragments {
     pub fn started(&mut self, profile: Profile, event: &V) -> Result<()> {
         ensure!(profile.live() && self.id.is_empty());
+        if profile == Profile::Live12 {
+            ensure!(
+                event["session"]["speech_eagerness"] == "low",
+                "unconfirmed Live reply timing"
+            );
+        }
         self.id = profile.identity(event)?.to_owned();
         self.model = profile.name().into();
         Ok(())

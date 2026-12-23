@@ -2,6 +2,19 @@ use secretary::voice_profile::{Fragments, Profile};
 use serde_json::json;
 
 #[test]
+fn live_timing_requires_provider_confirmation() {
+    for timing in [json!(null), json!("medium"), json!("high"), json!("low")] {
+        let event = json!({"session":{"model":"gpt-live-1.2","id":"a","speech_eagerness":timing}});
+        assert_eq!(
+            Fragments::default()
+                .started(Profile::Live12, &event)
+                .is_ok(),
+            timing == "low"
+        );
+    }
+}
+
+#[test]
 fn routes_and_contracts() {
     for name in [
         "gpt-live-1.1",
@@ -24,6 +37,11 @@ fn routes_and_contracts() {
             Some("Ask a price"),
         );
         let s = &start["session"];
+        if p == Profile::Live12 {
+            assert_eq!(s["speech_eagerness"], "low");
+        } else {
+            assert!(s.get("speech_eagerness").is_none());
+        }
         assert!(s["instructions"].as_str().unwrap().contains("Ask a price"));
         if name.starts_with("gpt-live-") {
             assert_eq!(p.path(), "/v1/live/sessions");

@@ -451,11 +451,13 @@ class Attempt:
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
                     and session["delegation"] == config
+                    and session["speech_eagerness"] == "low"
                     and set(session)
                     == {
                         "model",
                         "store",
                         "delegation",
+                        "speech_eagerness",
                         "instructions",
                         "input",
                         "audio",
