@@ -1,8 +1,9 @@
 param(
-  [ValidateSet('check','rehearse','store-key','paid')][string]$Mode='rehearse',
+  [ValidateSet('check','rehearse','store-key','paid','inspect','replay')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
+  [switch]$TextTwoDollarBudget,
   [switch]$NewThirtyDollarCampaign
 )
 $ErrorActionPreference='Stop'
@@ -17,6 +18,7 @@ if ($Mode -eq 'store-key') {
     [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
     return
 }
+if (($Mode -eq 'replay') -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
 if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
 if ($Mode -ne 'paid' -and $First) { throw 'Unexpected cursor' }
 $archive=$null
@@ -32,7 +34,16 @@ try {
     if ($LiveAB -and $GoalAB) { throw 'Select only one comparison' }
     $prefix=if ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
-    if ($Mode -eq 'paid') {
+    if ($Mode -in 'inspect','replay') {
+        $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/replay_sufficiency.py')
+        if ($Mode -eq 'inspect') {
+            wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha
+        } else {
+            $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+            $cred=[pscredential]::new('lab',$secret)
+            $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive approved-text-2 $sha
+        }
+    } elseif ($Mode -eq 'paid') {
         $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
         $cred=[pscredential]::new('lab',$secret)
         $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "${prefix}approved-new-30-$First" $sha

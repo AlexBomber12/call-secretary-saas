@@ -43,10 +43,10 @@ def exchange(key, body):
     return _responses(key, body)
 
 
-def _responses(key, body):
+def _responses(key, body, *, timeout=60):
     payload = json.dumps(body).encode()
     check(len(payload) < 24 * 1024 * 1024)
-    conn = HTTPSConnection("api.openai.com", timeout=60)
+    conn = HTTPSConnection("api.openai.com", timeout=timeout)
     try:
         conn.request(
             "POST",
