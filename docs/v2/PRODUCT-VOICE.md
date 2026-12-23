@@ -599,3 +599,33 @@ to measure changes in interruptions, repeated greetings, unnecessary
 paraphrases, goal completion and report fidelity. Keep the same spoken name
 in both arms. Do not compare directly against historical desk1 calls as a
 controlled trial.
+
+## Text-only report matrix
+
+Use the 47 inputs listed above. A is the historical response, not a fresh
+run of the current production prompt. It spans different prompt revisions.
+B and C use GPT-6 Luna with none and low reasoning respectively. D and E
+use GPT-6.3 Astra with low reasoning. Only E uses a strict schema with
+summary, unresolved and next_action. B through E have identical instructions
+and user input, an explicit Russian report language and a 1,200-token
+ceiling including reasoning. Only B vs C and D vs E isolate a single
+setting. B through E never receive the archive answers or audio.
+
+Run `./offline/wsl_lab.ps1 inspect-matrix` before any generation. Only with
+separate spending approval, run `./offline/wsl_lab.ps1 report-matrix -MatrixSixDollarBudget`
+once. The exclusive WSL directory report-matrix-v1 retains uncertain starts.
+Never remove it to retry. Run `cargo run --offline --locked --example report_matrix`
+to stream redacted per-case measurements. A missing row is unmeasured.
+Costs use token receipts and standard rates as of 2026-12-23. See
+[GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+and [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+Count incomplete responses and rejected language separately. The historical
+baseline has 18,822 input and 3,097 output tokens, with 10/12 and 29/35
+language acceptances for the older and bilateral groups.
+
+Review against the speech available in that specific input. Check material
+omissions, invented commitments, who is expected to act, corrected amounts,
+service windows, scope of refusals and unnecessary next steps. Separate
+stylistic issues from errors that could change the owner's decision. Report
+recurring errors by scenario because similar calls are not independent.
+This comparison cannot measure conversational turn-taking.
