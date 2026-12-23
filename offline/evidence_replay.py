@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sufficiency as s
 from report_matrix import BASE, ASTRA, cost, hold, once, render, require, save, transport
-from report_replay import RULES
+from report_replay import RULES, digest
 from product_provider import summary_request
 
 PIN = "1efaa28cc9bf0890f24322df97bc837ee7596026"
@@ -117,7 +117,30 @@ def prior_cost(root, revision=FIRST):
     return total
 
 
+def audit(jobs):
+    """Match the selected policy against existing receipts without sending anything."""
+    selected = 0
+    reports = BASE / "evidence-v2"
+    for name, body, brief, events, _ in jobs:
+        source = reports if brief else ROOT
+        require((reports / (name + ".started")).read_bytes() == digest(body))
+        response = json.loads((reports / (name + ".json")).read_bytes())
+        require(response["status"] == "completed" and render(response, "D"))
+        log = json.loads((source / (name + ".log")).read_bytes())
+        checks = {n: ms for kind, n, ms, _ in log if kind == "check"}
+        for _, n, ms, request in snapshots(brief, events):
+            if n in checks:
+                marker = source / f"{name}-check-{n}.started"
+                require(checks.pop(n) == ms and marker.read_bytes() == digest(request))
+                selected += 1
+        require(not checks)
+        print(name, [(t, gap) for _, _, t, gap in log if gap])
+    print("Selected checks", selected)
+
+
 def main():
+    if sys.argv[1:] == ["audit"]:
+        return audit(cases())
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
     require(re.fullmatch("[a-f0-9]{40}", sha))

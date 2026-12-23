@@ -302,6 +302,11 @@ def validate_launch(campaign, *, paid):
         require(campaign not in ("turns", "native", "sufficiency"))
 
 
+def default_mode(mode):
+    # The unqualified offline rehearsal exercises the selected Live policy.
+    return "context-low-ab-rehearse" if mode == "rehearse" else mode
+
+
 def main():
     require(
         os.getuid() == 0
@@ -310,6 +315,7 @@ def main():
     )
     mode, sha = sys.argv[1:]
     require(re.fullmatch("[a-f0-9]{40}", sha))
+    mode = default_mode(mode)
     os.environ.pop("CS_LIVE_AB", None)
     goals = mode.startswith("goals-ab-")
     check = mode.startswith("check-ab-")

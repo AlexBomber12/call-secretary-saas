@@ -22,6 +22,11 @@ class Local(unittest.TestCase):
                     for key in ("scenario", "caller", "product", "profile"):
                         self.assertEqual(a[key], b[key])
 
+    def test_unqualified_rehearsal_uses_selected_config_only_offline(self):
+        self.assertEqual(lab.default_mode("rehearse"), "context-low-ab-rehearse")
+        for mode in ("approved-new-30-0", "check", "timing-ab-rehearse"):
+            self.assertEqual(lab.default_mode(mode), mode)
+
     def test_timing_pairs(self):
         from unittest.mock import patch
         from product_provider import schedule
