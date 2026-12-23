@@ -197,6 +197,16 @@ def native_overflow(p, row, status):
     )
 
 
+def disconnected(row, status):
+    return (
+        row.get("experiment") in tuple(m + "-v1" for m in OBSERVE)
+        and status.get("failure") == "ConnectionClosedError"
+        and status.get("phase") in ("caller", "live")
+        and status.get("routes") == ["caller", "live", "plan"]
+        and status.get("receipts") == {}
+    )
+
+
 class Provider:
     def __init__(self, key, out):
         self.key = key
@@ -258,6 +268,7 @@ class Provider:
                 "MediaInterrupted",
             }
             or native_overflow(self.out, row, status)
+            or disconnected(row, status)
         )
         ms = status["partial_ms"]
         require(type(ms) is int and 0 < ms <= 119000 and ms % 20 == 0)

@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports','inspect-short','short-reports','inspect-observers','observer-replay','inspect-evidence','evidence-reports')][string]$Mode='rehearse',
+  [ValidateSet('start-unopened','grade-disconnect','check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix','inspect-audio','audio-reports','inspect-decision','decision-reports','inspect-short','short-reports','inspect-observers','observer-replay','inspect-evidence','evidence-reports')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
@@ -9,6 +9,8 @@ param(
   [switch]$TimingAB,
   [ValidateSet('low','medium')][string]$ContextAB,
   [ValidateSet('blind1','blind2','observe1','observe2')][string]$Holdout,
+  [switch]$UseUnopenedSlot,
+  [switch]$UseUnusedGrades,
   [switch]$ObserverFiveDollarBudget,
   [switch]$EvidenceDollarBudget,
   [switch]$ShortDollarBudget,
@@ -32,6 +34,8 @@ if ($Mode -eq 'store-key') {
     return
 }
 if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB -or $TimingAB -or $ContextAB -or $Holdout))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if (($Mode -eq 'start-unopened') -ne $UseUnopenedSlot.IsPresent) { throw 'Unopened slot authorization required' }
+if (($Mode -eq 'grade-disconnect') -ne $UseUnusedGrades.IsPresent) { throw 'Unused grade authorization required' }
 if (($Mode -eq 'observer-replay') -ne $ObserverFiveDollarBudget.IsPresent) { throw 'Separate observer authorization required' }
 if (($Mode -eq 'evidence-reports') -ne $EvidenceDollarBudget.IsPresent) { throw 'Separate evidence replay authorization required' }
 if (($Mode -eq 'short-reports') -ne $ShortDollarBudget.IsPresent) { throw 'Separate short authorization required' }
@@ -40,7 +44,7 @@ if (($Mode -eq 'audio-reports') -ne $AudioFiveDollarBudget.IsPresent) { throw 'S
 if (($Mode -eq 'report-matrix') -ne $MatrixSixDollarBudget.IsPresent) { throw 'Separate matrix authorization required' }
 if (($Mode -eq 'replay-reports') -ne $ReportDollarBudget.IsPresent) { throw 'Report replay requires separate authorization' }
 if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
-if ($Mode -ne 'paid' -and $First) { throw 'Unexpected cursor' }
+if ($Mode -notin 'paid','grade-disconnect','start-unopened' -and $First) { throw 'Unexpected cursor' }
 $archive=$null
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -136,6 +140,11 @@ try {
             $cred=[pscredential]::new('lab',$secret)
             $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive approved-text-2 $sha
         }
+    } elseif ($Mode -in 'grade-disconnect','start-unopened') {
+        if ($Holdout -notin 'observe1','observe2') { throw 'Unknown comparison' }
+        $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+        $cred=[pscredential]::new('lab',$secret)
+        $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "${prefix}${Mode}-$First" $sha
     } elseif ($Mode -eq 'paid') {
         $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
         $cred=[pscredential]::new('lab',$secret)

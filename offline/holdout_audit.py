@@ -1,4 +1,5 @@
 """Offline read-only unmasking after both blocks are graded. No raw dialogue output."""
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -10,7 +11,30 @@ from turn_audit import BASE, cost, read, require, review
 from product_broker import BLIND, OBSERVE, control
 
 
-def collect(base, modes=BLIND[:2]):
+def interrupted(root, i, row):
+    d = root / str(i)
+    for suffix in ("started", "uncertain"):
+        require((root / f"{i}.{suffix}").read_text() == row["id"])
+    require(not (d / "result.json").exists() and not (d / "summary.started").exists())
+    status = read(d / "status.json")
+    info = read(d / "audio-review.json")
+    require(info["usable"] and info["reason"] == status["failure"])
+    wav = (d / "partial.wav").read_bytes()
+    require(len(wav) == 44 + 96 * status["partial_ms"])
+    if status["partial_ms"] % 40:
+        import io
+        import wave
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(wav[44:] + bytes(1920))
+        wav = buf.getvalue()
+    require(info["sha256"] == hashlib.sha256(wav).hexdigest())
+    return dict(wav=wav, wav_sha256=info["sha256"], channels=["caller", "secretary"],
+                duration_ms=(len(wav)-44)//96, termination="interrupted", report=None)
+
+
+def collect(base, modes=BLIND[:2], *, include_interrupted=False):
     records = []
     revisions = set()
     for mode in modes:
@@ -18,16 +42,31 @@ def collect(base, modes=BLIND[:2]):
         revisions.add((root / "revision").read_text())
         with patch.dict(os.environ, {"CS_LIVE_AB": mode}):
             schedule = provider.schedule()
+        source = root
         for i, row in enumerate(schedule):
+            root = source
+            if (source / f"unopened-{i}").exists():
+                from wsl_lab import refused_upgrade
+                require(include_interrupted and mode in OBSERVE and refused_upgrade(source / str(i)))
+                require((source / f"{i}.uncertain").read_text() == row["id"])
+                require(not (source / f"{i}.complete").exists())
+                root = source / f"unopened-{i}"
+                require((root / f"{i}.started").read_text() == row["id"])
             d = root / str(i)
-            require((root / f"{i}.complete").read_text() == row["id"])
-            result = read(d / "result.json")
-            require(result["row"] == row)
-            evidence = dict(result["evidence"], wav=(d / "phone.wav").read_bytes())
+            partial = (root / f"{i}.uncertain").exists()
+            if partial:
+                require(include_interrupted and mode in OBSERVE and not (root / f"{i}.complete").exists())
+                evidence = interrupted(root, i, row)
+                usd = 0  # No final voice receipts. Exclude from usage estimate.
+            else:
+                require((root / f"{i}.complete").read_text() == row["id"])
+                result = read(d / "result.json")
+                require(result["row"] == row)
+                evidence = dict(result["evidence"], wav=(d / "phone.wav").read_bytes())
+                usd = sum(result["receipts"][k]["seconds"] for k in ("caller", "live")) / 1200
+                usd += cost(read(d / "summary.response.json")) / 1e9
             stats = review.metrics(evidence)
             grades = {}
-            usd = sum(result["receipts"][k]["seconds"] for k in ("caller", "live")) / 1200
-            usd += cost(read(d / "summary.response.json")) / 1e9
             for view in ("owner", "peer"):
                 raw = read(d / (view + ".response.json"))
                 answer = review.read(raw, stats["duration_ms"])
@@ -61,8 +100,9 @@ def collect(base, modes=BLIND[:2]):
 
 
 if __name__ == "__main__":
-    require(sys.argv[1:] in ([], ["observe"]))
-    data = collect(BASE, OBSERVE if sys.argv[1:] else BLIND[:2])
+    require(sys.argv[1:] in ([], ["observe"], ["observe", "--include-interrupted"]))
+    data = collect(BASE, OBSERVE if sys.argv[1:] else BLIND[:2],
+                   include_interrupted="--include-interrupted" in sys.argv)
     for record in data:
         print(*record.values())
     for arm in "AB":

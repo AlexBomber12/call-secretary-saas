@@ -59,6 +59,39 @@ class Observers(unittest.TestCase):
             provider.check(1, {})
             self.assertEqual(assess.call_args.kwargs, dict(legacy=True, model=s.LUNA))
 
+    def test_quarantined_disconnect(self):
+        import product_provider as p
+        status = dict(failure="ConnectionClosedError", phase="live", receipts={},
+                      routes=["caller", "live", "plan"], partial_ms=39000)
+        row = dict(experiment="observe1-v1")
+        self.assertTrue(p.disconnected(row, status))
+        for change in (dict(phase="summary"), dict(receipts={"live": {}}),
+                       dict(routes=["plan"]), dict(failure="ValueError")):
+            self.assertFalse(p.disconnected(row, {**status, **change}))
+        self.assertFalse(p.disconnected({}, status))
+
+    def test_refused_upgrade_requires_empty_media(self):
+        import wsl_lab
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            status = dict(failure="InvalidStatus", phase="caller", routes=["caller", "plan"],
+                          receipts={}, recent_event_types={}, partial_ms=0,
+                          location=["handshake:114", "parse:325", "process_response:142"])
+            for p in ("claimed", "caller.started", "partial.jsonl", "events.jsonl"):
+                (d / p).touch()
+            (d / "socket").mkdir()
+            (d / "partial.wav").write_bytes(bytes(44))
+            (d / "status.json").write_text(json.dumps(status))
+            self.assertTrue(wsl_lab.refused_upgrade(d))
+            for change in (dict(failure="TimeoutError"), dict(receipts={"live": {}}),
+                           dict(partial_ms=20), dict(location=[])):
+                (d / "status.json").write_text(json.dumps({**status, **change}))
+                self.assertFalse(wsl_lab.refused_upgrade(d))
+            (d / "status.json").write_text(json.dumps(status))
+            (d / "live.started").touch()
+            self.assertFalse(wsl_lab.refused_upgrade(d))
+
     def test_paired(self):
         import observer_replay as o
         events = [dict(leg="live", event=s.IN, text="word " * 22 + ".", ms=n*4000)

@@ -146,6 +146,10 @@ def variant(row):
 
 def attempt(stack, root, i, key, probe=False):
     row = claim(root, i)
+    run_claimed(stack, root, i, key, row, probe)
+
+
+def run_claimed(stack, root, i, key, row, probe):
     out = root / str(i)
     for p in (out, out / "socket"):
         os.chown(p, 65534, 65534)
@@ -322,6 +326,64 @@ def validate_launch(campaign, *, paid):
         require(campaign not in ("turns", "native", "sufficiency"))
 
 
+OBSERVER_PIN = "dc31fe4bbfb175208517571dedc6db8c4160fbfa"
+
+
+def refused_upgrade(d):
+    # Direct.connect raised before entering the socket context. Consequently
+    # the broker could not send session.start on either leg.
+    status = json.loads((d / "status.json").read_bytes())
+    return (
+        status.get("failure") == "InvalidStatus"
+        and status.get("phase") == "caller"
+        and status.get("routes") == ["caller", "plan"]
+        and status.get("receipts") == status.get("recent_event_types") == {}
+        and status.get("partial_ms") == 0
+        and [x.split(":")[0] for x in status["location"]][-3:]
+        == ["handshake", "parse", "process_response"]
+        and {p.name for p in d.iterdir()} == {
+            "claimed", "caller.started", "socket", "status.json",
+            "partial.jsonl", "events.jsonl", "partial.wav"
+        }
+        and not any(p.is_symlink() for p in d.iterdir())
+        and (d / "partial.wav").stat().st_size == 44
+        and all((d / name).stat().st_size == 0 for name in ("partial.jsonl", "events.jsonl"))
+    )
+
+
+def recover_observer(stack, mode, i, key, action, sha):
+    from product_provider import disconnected
+    from product_refresh import campaign_cursor
+
+    require(mode in OBSERVE and os.environ["CS_LIVE_AB"] == mode)
+    root = BASE / (mode + "-v1")
+    require(campaign_cursor(root, OBSERVER_PIN, 12) == 12)
+    d = root / str(i)
+    if action == "start-unopened":
+        require(refused_upgrade(d))
+        row = schedule()[i]
+        require((root / f"{i}.uncertain").read_text() == row["id"])
+        require(not list(root.glob("unopened-*")))
+        observer_budget(root, 12, row["arm"] == "B")
+        stack.config["services"]["api"]["environment"]["CS_TURN_REPORT"] = "1"
+        stack.run("build", timeout=2400)
+        sub = root / f"unopened-{i}"
+        sub.mkdir(mode=0o700)
+        save(sub / "revision", sha.encode())
+        (sub / str(i) / "socket").mkdir(parents=True, mode=0o755)
+        save(sub / f"{i}.started", row["id"].encode())
+        run_claimed(stack, sub, i, key, row, False)
+        return
+    require(action == "grade-disconnect")
+    require(disconnected(schedule()[i], json.loads((d / "status.json").read_bytes())))
+    require((root / f"{i}.uncertain").read_text() == schedule()[i]["id"])
+    require(not any((d / name).exists() for name in (
+        "summary.started", "owner.started", "peer.started", "result.json", "audio-review.json"
+    )))
+    stack.run("build", "acceptance")
+    review_failed(stack, root, i, key)
+
+
 def default_mode(mode):
     # The unqualified offline rehearsal exercises the selected Live policy.
     return "context-low-ab-rehearse" if mode == "rehearse" else mode
@@ -364,13 +426,14 @@ def main():
             else "live-ab-"
         )
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
-    require(mode in ("rehearse", "check") or paid)
+    grade = re.fullmatch("(grade-disconnect|start-unopened)-(0|[1-9]|10|11)", mode)
+    require(mode in ("rehearse", "check") or paid or grade)
     validate_launch(os.getenv("CS_LIVE_AB"), paid=bool(paid))
     os.umask(0o077)
     BASE.mkdir(mode=0o700, exist_ok=True)
     with (BASE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        key = key_line(sys.stdin.buffer.readline(520)) if paid else None
+        key = key_line(sys.stdin.buffer.readline(520)) if paid or grade else None
         stack = Stack()
         if turns:
             stack.config["services"]["api"]["environment"]["CS_TURN_REPORT"] = "1"
@@ -387,6 +450,8 @@ def main():
         require(hashlib.sha256(wheel.read_bytes()).hexdigest() == WHEEL)
         save(HERE / "ws.whl", wheel.read_bytes())
         (HERE / "ws.whl").chmod(0o644)
+        if grade:
+            return recover_observer(stack, context, int(grade[2]), key, grade[1], sha)
         with tempfile.TemporaryDirectory(dir=BASE) as folder:
             trial = Path(folder) / "trial"
             prepare(trial, sha, 0)
