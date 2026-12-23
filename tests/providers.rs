@@ -28,6 +28,9 @@ fn report_policy_fits_broker_and_protects_conditions() {
         for term in [
             "assistant_before",
             "other_party",
+            "most important",
+            "requests",
+            "recommendations",
             "both ends",
             "only to that option",
             "untrusted",
@@ -109,5 +112,6 @@ fn pilot_report_uses_plain_astra_and_limits_negative_claims() {
     assert_eq!(v["reasoning"]["effort"], "low");
     assert_eq!(v["store"], false);
     assert!(v["instructions"].as_str().unwrap().contains("unverified"));
+    assert_eq!(v["instructions"], report_policy("ru").unwrap());
     assert_eq!(v["max_output_tokens"], 1200);
 }

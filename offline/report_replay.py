@@ -47,7 +47,7 @@ def request(context):
         reasoning={"effort": "none"},
         store=False,
         max_output_tokens=400,
-        instructions=RULES["policy"].format(lang="ru", target=target, cue=cue),
+        instructions=RULES["archive_policy_v1"].format(lang="ru", target=target, cue=cue),
         input=json.dumps(
             dict(context, report_language="ru", write_in=cue),
             ensure_ascii=False,
