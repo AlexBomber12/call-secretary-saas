@@ -1,10 +1,11 @@
 param(
-  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports')][string]$Mode='rehearse',
+  [ValidateSet('check','rehearse','store-key','paid','inspect','replay','inspect-reports','replay-reports','inspect-matrix','report-matrix')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
   [switch]$CheckAB,
   [switch]$NativeAB,
+  [switch]$MatrixSixDollarBudget,
   [switch]$ReportDollarBudget,
   [switch]$TextTwoDollarBudget,
   [switch]$NewThirtyDollarCampaign
@@ -22,6 +23,7 @@ if ($Mode -eq 'store-key') {
     return
 }
 if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if (($Mode -eq 'report-matrix') -ne $MatrixSixDollarBudget.IsPresent) { throw 'Separate matrix authorization required' }
 if (($Mode -eq 'replay-reports') -ne $ReportDollarBudget.IsPresent) { throw 'Report replay requires separate authorization' }
 if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
 if ($Mode -ne 'paid' -and $First) { throw 'Unexpected cursor' }
@@ -44,7 +46,16 @@ try {
     }
     $prefix=if ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
-    if ($Mode -in 'inspect-reports','replay-reports') {
+    if ($Mode -in 'inspect-matrix','report-matrix') {
+        $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/report_matrix.py')
+        if ($Mode -eq 'inspect-matrix') {
+            wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha
+        } else {
+            $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+            $cred=[pscredential]::new('lab',$secret)
+            $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive approved-matrix-6 $sha
+        }
+    } elseif ($Mode -in 'inspect-reports','replay-reports') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/report_replay.py')
         if ($Mode -eq 'inspect-reports') {
             wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive inspect $sha
