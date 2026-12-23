@@ -282,7 +282,10 @@ The existing viewer expiry does not reset. No remote command capability.
 The owner can explicitly use `continue-N-isolated` for the same cursor.
 Exit 43 requires a matching local caller disconnect after both sessions
 were admitted. Exit 44 requires a partial result with verified fallback,
-a caller receipt and an overdue Live close without a receipt. Exit 45
+a caller receipt and an overdue Live close without a receipt. For Realtime
+the matching exit 44 case requires both receipts, verified response and
+ASR usage, and an empty final transcript. Never assume a blank segment
+contained only a farewell. Keep the whole result uncertain. Exit 45
 requires the phone time limit, an independent count of exactly 5950
 captured frames, both session identities, only the caller receipt and
 verified fallback. This counts as an interruption on either arm. Allow up
@@ -329,3 +332,40 @@ After a stop or completion, `diagnostics.tar.gz` in the same directory
 contains text evidence without WAVs (available separately). To export
 privately from the owner shell use
 `(umask 077; f=$(mktemp --suffix=.tar.gz); sudo cat /run/cs-pv6-recovery/diagnostics.tar.gz > "$f" && echo "$f")`.
+
+### Local Windows controller
+
+Use `./offline/wsl_lab.ps1 check` or `./offline/wsl_lab.ps1 rehearse` from
+PowerShell. The default is rehearsal. Use the dedicated CSFamilyLab Alpine
+WSL2 distro with Docker Engine, Compose, Python 3, wget, flock and tar.
+Run from a trusted checkout. The controller archives committed HEAD,
+starts the private Unix-socket engine if needed and stops only an engine
+it started. A first build needs registry, Cargo and wheel downloads.
+No Windows startup service, public ports, production accounts or GPU
+are needed. The wrapper must stay running through completion.
+
+Rehearsal exercises both product profiles against local fixtures, verifies
+the wrong-language fallback and sends a plan request from a separate
+network-disabled container to the provider worker with a dummy key.
+It makes no OpenAI requests. Synthetic fixtures cannot establish voice quality.
+
+For a future paid campaign, double-click `offline/store-lab-key.cmd` once
+and enter a dedicated project key locally. It replaces the existing
+Windows user DPAPI value in `%LOCALAPPDATA%/CSFamilyLab/openai.dpapi`.
+The same Windows user can decrypt it. Keep the workstation, WSL root,
+Docker and this checkout trusted. The key travels via stdin to a non-root
+worker with a private tmpfs. Only that worker needs upstream access.
+The product and simulated telephone use internal networks and a Unix
+socket. Never copy a Spark key or ledger to initialize this controller.
+
+Only after independent owner authorization for a fresh $30 reservation,
+run `./offline/wsl_lab.ps1 paid -NewThirtyDollarCampaign`. It runs the
+preflight first. One persistent 12-row ledger lives under
+`/var/lib/cs-wsl-lab/campaign` and diagnostics under
+`/var/lib/cs-wsl-lab/view` inside CSFamilyLab. Use the same command with
+`-First N` for the exact next untouched index on the same revision after
+investigating a stop. A continuation uses the existing reservation.
+The isolated interruption rule applies from the first row. No automatic
+retries, ledger reset or cross-host budget synchronization. Do not start
+the same campaign on another host. Apply the same 30-day evidence
+retention as Spark. Keep reservation and start markers for replay protection.
