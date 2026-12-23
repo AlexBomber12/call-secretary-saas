@@ -1,0 +1,40 @@
+param(
+  [ValidateSet('check','rehearse','store-key','paid')][string]$Mode='rehearse',
+  [ValidateRange(0,11)][int]$First=0,
+  [switch]$NewThirtyDollarCampaign
+)
+$ErrorActionPreference='Stop'
+$vault=Join-Path $env:LOCALAPPDATA 'CSFamilyLab'
+$file=Join-Path $vault 'openai.dpapi'
+if ($Mode -eq 'store-key') {
+    [void][IO.Directory]::CreateDirectory($vault)
+    $secret=Read-Host 'OpenAI lab project key' -AsSecureString
+    if ($secret.Length -lt 19) { throw 'Empty or short key' }
+    [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
+    return
+}
+if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
+if ($Mode -ne 'paid' -and $First) { throw 'Unexpected cursor' }
+$archive=$null
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    $sha=git rev-parse --verify HEAD
+    if ($LASTEXITCODE -or $sha -notmatch '^[a-f0-9]{40}$') { throw 'Missing revision' }
+    $archive='.run/wsl-'+[guid]::NewGuid().ToString('N')+'.tar'
+    [void][IO.Directory]::CreateDirectory((Join-Path $PWD '.run'))
+    git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
+    if ($LASTEXITCODE) { throw 'Archive failed' }
+    $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
+    Write-Output "WSL CSFamilyLab $sha $Mode"
+    if ($Mode -eq 'paid') {
+        $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
+        $cred=[pscredential]::new('lab',$secret)
+        $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "approved-new-30-$First" $sha
+    } else {
+        wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive $Mode $sha
+    }
+    if ($LASTEXITCODE) { throw 'Lab stopped. Check state before any continuation.' }
+} finally {
+    if ($archive -and (Test-Path -LiteralPath $archive)) { Remove-Item -LiteralPath $archive }
+    Pop-Location
+}

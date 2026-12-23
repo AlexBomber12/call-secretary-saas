@@ -1,0 +1,207 @@
+"""Run the product lab in the dedicated WSL distro. Never import Spark holds."""
+
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from product_stack import Stack, MODELS
+from product_broker import CONFIRM, require, save, reserve
+from product_provider import ROOT, WHEEL, admit
+from product_recovery import resume, series
+from product_diagnostics import export, bundle
+
+BASE = Path("/var/lib/cs-wsl-lab")
+URL = "https://files.pythonhosted.org/packages/fa/a8/5b41e0da817d64113292ab1f8247140aac61cbf6cfd085d6a0fa77f4984f/websockets-15.0.1-py3-none-any.whl"
+
+
+def key_line(data):
+    require(re.fullmatch(rb"sk-[A-Za-z0-9_-]{16,512}", data.strip()))
+    return data.strip() + b"\n"
+
+
+def prepare(root, sha, first):
+    require(re.fullmatch("[a-f0-9]{40}", sha))
+    if first == 0:
+        root.mkdir(mode=0o700)
+        reserve(root, CONFIRM)
+        save(root / "revision", sha.encode())
+        save(root / "recovery-base", sha.encode())
+    else:
+        require((root / "revision").read_text() == sha)
+        resume(root, first)
+
+
+def claim(root, i):
+    out = root / str(i)
+    out.mkdir(mode=0o700)
+    (out / "socket").mkdir(mode=0o755)
+    row = admit(root, i, after_uncertain=i > 0)
+    return row
+
+
+def worker_command(image, root, i, network, name):
+    require(
+        network in ("none", "bridge")
+        and re.fullmatch("csp[0-9a-f]{16}-acceptance", image)
+    )
+    out = root / str(i)
+    return [
+        "docker",
+        "--context",
+        "default",
+        "run",
+        "-i",
+        "--rm",
+        "--pull",
+        "never",
+        "--name",
+        name,
+        "--network",
+        network,
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user",
+        "65534:65534",
+        "--pids-limit=32",
+        "--memory=512m",
+        "--ulimit",
+        "core=0",
+        "--tmpfs",
+        "/keys:rw,noexec,nosuid,nodev,size=4096,uid=65534,gid=65534,mode=0700",
+        "-e",
+        "CREDENTIALS_DIRECTORY=/keys",
+        "-v",
+        f"{HERE.parent}:/lab:ro",
+        "-v",
+        f"{out}:{ROOT / str(i)}:rw",
+        "-v",
+        f"{root}/{i}.started:{ROOT}/{i}.started:ro",
+        "--entrypoint",
+        "sh",
+        image,
+        "-ec",
+        'umask 077; read -r key; printf %s "$key" > /keys/cs-lab-openai; unset key; '
+        f"exec python3 -IB /lab/offline/product_provider.py {i}",
+    ]
+
+
+def attempt(stack, root, i, key, probe=False):
+    row = claim(root, i)
+    out = root / str(i)
+    for p in (out, out / "socket"):
+        os.chown(p, 65534, 65534)
+    (out / "socket").chmod(0o755)
+    marker = root / f"{i}.started"
+    marker.chmod(0o644)
+    name = "cs-wsl-" + secrets.token_hex(8)
+    image = stack.cmd[stack.cmd.index("-p") + 1] + "-acceptance"
+    cmd = worker_command(image, root, i, "none" if probe else "bridge", name)
+    stack.configure(row["profile"], out / "socket")
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, env=stack.env) as proc:
+        try:
+            proc.stdin.write(key_line(key))
+            proc.stdin.close()
+            for _ in range(150):
+                require(proc.poll() is None)
+                if (out / "socket/attempt.sock").is_socket():
+                    break
+                time.sleep(0.1)
+            else:
+                raise TimeoutError("worker startup")
+            if probe:
+                import socket, json
+
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(4)
+                    client.connect(str(out / "socket/attempt.sock"))
+                    client.sendall(b"plan\n{}\n")
+                    with client.makefile("rb") as stream:
+                        require(json.loads(stream.readline(65536))["id"] == row["id"])
+                print("Offline provider socket ready", flush=True)
+                return
+            stack.call(rehearsal=False)
+            require(proc.wait(timeout=160) == 0)
+        finally:
+            if proc.poll() is None:
+                subprocess.run(
+                    ["docker", "--context", "default", "stop", "-t", "5", name],
+                    timeout=20,
+                    check=True,
+                )
+    save(root / f"{i}.complete", row["id"].encode())
+
+
+def main():
+    require(
+        os.getuid() == 0
+        and os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab"
+        and "microsoft" in os.uname().release
+    )
+    mode, sha = sys.argv[1:]
+    require(re.fullmatch("[a-f0-9]{40}", sha))
+    paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
+    require(mode in ("rehearse", "check") or paid)
+    os.umask(0o077)
+    BASE.mkdir(mode=0o700, exist_ok=True)
+    with (BASE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        key = key_line(sys.stdin.buffer.readline(520)) if paid else None
+        stack = Stack()
+        if mode == "check":
+            for model in MODELS:
+                stack.configure(model)
+                stack.run("config", "--quiet")
+            return
+        wheel = BASE / "ws.whl"
+        if not wheel.exists():
+            data = subprocess.check_output(["wget", "-qO-", URL], timeout=45)
+            require(hashlib.sha256(data).hexdigest() == WHEEL)
+            save(wheel, data)
+        require(hashlib.sha256(wheel.read_bytes()).hexdigest() == WHEEL)
+        save(HERE / "ws.whl", wheel.read_bytes())
+        (HERE / "ws.whl").chmod(0o644)
+        with tempfile.TemporaryDirectory(dir=BASE) as folder:
+            trial = Path(folder) / "trial"
+            prepare(trial, sha, 0)
+            for model in MODELS:
+                stack.configure(model)
+                if model == MODELS[0]:
+                    stack.run("build", timeout=2400)
+                stack.call()
+            stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"] = "1"
+            stack.call()
+            del stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"]
+            attempt(stack, trial, 0, b"sk-" + b"0" * 20, probe=True)
+        if paid:
+            first = int(paid[1])
+            root = BASE / "campaign"
+            view = BASE / "view"
+            view.mkdir(exist_ok=True)
+            prepare(root, sha, first)
+
+            def run(i):
+                stack.diagnostics = (view, i)
+                try:
+                    attempt(stack, root, i, key)
+                finally:
+                    if (root / str(i)).is_dir():
+                        export(root, view, i)
+
+            try:
+                series(root, view, run, first, skip_isolated=True)
+            finally:
+                bundle(view)
+
+
+if __name__ == "__main__":
+    main()

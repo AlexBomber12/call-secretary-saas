@@ -1,0 +1,51 @@
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "offline"))
+import wsl_lab as lab
+
+
+class Local(unittest.TestCase):
+    def test_isolation(self):
+        cmd = lab.worker_command(
+            "csp0123456789abcdef-acceptance", Path("/tmp/lab"), 0, "none", "cs-test"
+        )
+        self.assertIn("none", cmd)
+        self.assertIn("--read-only", cmd)
+        self.assertIn("65534:65534", cmd)
+        self.assertFalse(any("docker.sock" in v or "host" == v for v in cmd))
+        with self.assertRaises(ValueError):
+            lab.worker_command("other", Path("/tmp/lab"), 0, "host", "cs-test")
+
+    def test_no_replay_or_second_reserve(self):
+        with TemporaryDirectory() as d:
+            root = Path(d) / "paid"
+            sha = "a" * 40
+            lab.prepare(root, sha, 0)
+            with self.assertRaises(Exception):
+                lab.prepare(root, sha, 0)
+            with self.assertRaises(ValueError):
+                lab.prepare(root, sha, 1)
+            lab.claim(root, 0)
+            before = (root / "reserved.json").read_bytes()
+            lab.prepare(root, sha, 1)
+            self.assertTrue((root / "0.uncertain").exists())
+            self.assertEqual(before, (root / "reserved.json").read_bytes())
+            with self.assertRaises(ValueError):
+                lab.prepare(root, "b" * 40, 1)
+
+    def test_no_secret_in_arguments(self):
+        for value in (
+            b"",
+            b"sk-short",
+            b"sk-" + b"a" * 600,
+            b"sk-" + b"b" * 20 + b" x",
+        ):
+            with self.assertRaises(ValueError):
+                lab.key_line(value)
+
+
+if __name__ == "__main__":
+    unittest.main()
