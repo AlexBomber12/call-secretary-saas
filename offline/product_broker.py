@@ -15,8 +15,16 @@ COUNT = 12
 CAP = 100_000_000
 
 
+BLIND = ("blind1", "blind2")
+BLIND_RUNS = tuple(mode + "-v1" for mode in BLIND)
+
+
+def quiet_arm(experiment, arm):
+    return experiment in BLIND_RUNS or (experiment in ("context-medium-v1", "context-low-v1") and arm == "B")
+
+
 def astra_report(experiment):
-    return experiment in ("turns-v1", "timing-v1", "context-low-v1", "context-medium-v1")
+    return experiment in (*BLIND_RUNS, "turns-v1", "timing-v1", "context-low-v1", "context-medium-v1")
 
 
 def require(ok):
@@ -407,8 +415,9 @@ class Attempt:
         live = kind != "realtime"
         experiment = self.row.get("experiment")
         arm = self.row.get("arm")
-        context = experiment in ("context-medium-v1", "context-low-v1")
-        quiet = context and arm == "B"
+        blind = experiment in BLIND_RUNS
+        context = blind or experiment in ("context-medium-v1", "context-low-v1")
+        quiet = quiet_arm(experiment, arm)
         medium = experiment == "context-medium-v1" or (experiment == "timing-v1" and arm == "A")
         native = kind == "live" and experiment == "native-v1" and arm == "B"
         config = {"type": "client"}
@@ -499,7 +508,8 @@ class Attempt:
                 from sufficiency import Advice
                 from pathlib import Path
 
-                advisor = Advice(self.row["product"].get("title"), evidence=context and not medium)
+                advisor = Advice(self.row["product"].get("title"),
+                                 evidence=context and not medium and (not blind or arm == "B"))
                 hints = json.loads(
                     (
                         Path(__file__).resolve().parents[1] / ("src/context.json" if context else "src/sufficiency.json")

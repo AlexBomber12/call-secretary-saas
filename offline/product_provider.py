@@ -12,6 +12,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
 from product_broker import (
+    BLIND, BLIND_RUNS,
     Partial,
     Attempt,
     COUNT,
@@ -31,7 +32,33 @@ RECOVERY = Path("/var/lib/cs-product-recovery-12")
 WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 
-CONTEXT = ("context-medium", "context-low")
+CONTEXT = ("context-medium", "context-low", *BLIND)
+
+
+def review_case(row):
+    name = row["scenario"].rsplit("_", 1)[0]
+    if row.get("experiment") in BLIND_RUNS:
+        from holdout import CASES
+        lang, direction, role, goal, criteria = CASES[name]
+        return lang, direction, role, goal + " Evaluation criteria: " + criteria
+    return profiles.CASES[name]
+
+
+def holdout_rows(mode):
+    from holdout import CASES
+    from live_phone import setup
+    offset = 6 * BLIND.index(mode)
+    cases = list(CASES.items())[offset:offset + 6]
+    for i, (name, (lang, direction, role, goal, _)) in enumerate(cases):
+        style = tuple(profiles.STYLES)[i % 3]
+        persona = role + " Give conditional details only on relevant enquiry. " + profiles.STYLES[style]
+        row = dict(scenario=name + "_" + style, style=style, lang=lang, direction=direction,
+                   caller=setup(profiles.studio.LANGUAGES[lang], direction, persona),
+                   product=dict(language=lang), profile="gpt-live-1.2")
+        if direction == "outbound":
+            row["product"]["title"] = goal
+        yield row
+        yield row
 
 
 def schedule():
@@ -39,7 +66,7 @@ def schedule():
     require(mode in (None, "1", "goals", "sufficiency", "native", "turns", "timing", *CONTEXT))
     goals = mode in ("goals", "sufficiency", "native", "turns", "timing", *CONTEXT)
     rows = list(
-        product_compare.plan(
+        holdout_rows(mode) if mode in BLIND else product_compare.plan(
             True, selection=product_compare.GOALS if goals else product_compare.PILOT
         )
     )
@@ -65,6 +92,10 @@ def schedule():
                 and a["caller"] == b["caller"]
             )
             order = "AB" if n % 4 == 0 else "BA"
+            if mode in BLIND:
+                # A fixed permutation per block, independent of grades and history.
+                ranks = sorted(range(6), key=lambda k: hashlib.sha256(f"{mode}/{k}/order".encode()).digest())
+                order = "AB" if n // 2 in ranks[:3] else "BA"
             if mode == "turns":
                 order = {"shoe_shop_rushed":"ABC", "pool_lift_chatty":"BCA",
                          "electrician_terse":"CAB", "repair_depot_rushed":"CBA"}.get(a["scenario"], "")
@@ -173,7 +204,7 @@ class Provider:
     def check(self, n, snap):
         from sufficiency import assess
 
-        return assess(self.key, self.out, n, snap)
+        return assess(self.key, self.out, n, snap, legacy=getattr(self, "legacy", False))
 
     def socket(self, kind):
         require(kind in ("caller", "live", "realtime"))
@@ -267,8 +298,7 @@ class Provider:
             self.assess(row, data)
 
     def assess(self, row, evidence):
-        case = row["scenario"].rsplit("_", 1)[0]
-        lang, direction, role, goal = profiles.CASES[case]
+        lang, direction, role, goal = review_case(row)
         data = dict(
             evidence,
             scenario=(role, goal),
@@ -303,6 +333,7 @@ def worker(i, *, recovery=False):
     out = root / str(i)
     save(out / "claimed", b"")
     provider = Provider(profiles.pilot.credential(), out)
+    provider.legacy = row.get("experiment") in BLIND_RUNS and row["arm"] == "A"
     provider.partial = Partial(out)
     attempt = Attempt(row, provider)
     try:

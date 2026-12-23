@@ -8,6 +8,7 @@ param(
   [switch]$TurnsAB,
   [switch]$TimingAB,
   [ValidateSet('low','medium')][string]$ContextAB,
+  [ValidateSet('blind1','blind2')][string]$Holdout,
   [switch]$EvidenceDollarBudget,
   [switch]$ShortDollarBudget,
   [switch]$DecisionDollarBudget,
@@ -29,7 +30,7 @@ if ($Mode -eq 'store-key') {
     [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
     return
 }
-if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB -or $TimingAB -or $ContextAB))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB -or $TimingAB -or $ContextAB -or $Holdout))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
 if (($Mode -eq 'evidence-reports') -ne $EvidenceDollarBudget.IsPresent) { throw 'Separate evidence replay authorization required' }
 if (($Mode -eq 'short-reports') -ne $ShortDollarBudget.IsPresent) { throw 'Separate short authorization required' }
 if (($Mode -eq 'decision-reports') -ne $DecisionDollarBudget.IsPresent) { throw 'Separate decision authorization required' }
@@ -48,6 +49,7 @@ try {
     git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
+    if ($Holdout -and ($ContextAB -or $TimingAB -or $TurnsAB -or $NativeAB -or $CheckAB -or $GoalAB -or $LiveAB)) { throw "Select only one comparison" }
     if ($ContextAB -and ($TimingAB -or $TurnsAB -or $NativeAB -or $CheckAB -or $GoalAB -or $LiveAB)) { throw "Select only one comparison" }
     if ($TimingAB -and ($TurnsAB -or $NativeAB -or $CheckAB -or $GoalAB -or $LiveAB)) { throw "Select only one comparison" }
     if ($TurnsAB -and ($NativeAB -or $CheckAB -or $GoalAB -or $LiveAB)) { throw "Select only one comparison" }
@@ -58,7 +60,7 @@ try {
         if ($LASTEXITCODE) { throw 'Workload changed since native series admission' }
         $entry="export NATIVE_BASE=$base; "+$entry
     }
-    $prefix=if ($ContextAB) {"context-$ContextAB-ab-"} elseif ($TimingAB) {'timing-ab-'} elseif ($TurnsAB) {'turns-ab-'} elseif ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
+    $prefix=if ($Holdout) {"$Holdout-ab-"} elseif ($ContextAB) {"context-$ContextAB-ab-"} elseif ($TimingAB) {'timing-ab-'} elseif ($TurnsAB) {'turns-ab-'} elseif ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -in 'inspect-evidence','evidence-reports') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/evidence_replay.py')

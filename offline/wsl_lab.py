@@ -15,7 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
-from product_broker import CONFIRM, require, save, reserve, reservation
+from product_broker import BLIND, BLIND_RUNS, CONFIRM, require, save, reserve, reservation
 from product_provider import CONTEXT, ROOT, WHEEL, admit, schedule
 from product_recovery import resume, series
 from product_diagnostics import export, bundle
@@ -126,6 +126,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") in BLIND_RUNS:
+        return "quiet-low"
     for mode in CONTEXT:
         if row.get("experiment") == mode + "-v1":
             return {"A": "instruction-", "B": "quiet-"}[row["arm"]] + mode.split("-")[1]
@@ -418,7 +420,7 @@ def main():
                 )
                 require(usable(json.loads((replay / "result.json").read_bytes())))
             root = BASE / (
-                "context-v1" if context else "timing-v1" if timing else "turns-v1" if turns else "native-v1"
+                context + "-v1" if context in BLIND else "context-v1" if context else "timing-v1" if timing else "turns-v1" if turns else "native-v1"
                 if native
                 else "sufficiency-v1"
                 if check
@@ -429,7 +431,7 @@ def main():
                 else "campaign"
             )
             view = BASE / (
-                "context-view" if context else "timing-view" if timing else "turns-view" if turns else "native-view"
+                context + "-view" if context in BLIND else "context-view" if context else "timing-view" if timing else "turns-view" if turns else "native-view"
                 if native
                 else "sufficiency-view"
                 if check
