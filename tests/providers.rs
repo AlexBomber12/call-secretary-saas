@@ -33,6 +33,7 @@ fn report_policy_fits_broker_and_protects_conditions() {
             "recommendations",
             "transport",
             "unresolved",
+            "other methods",
             "both ends",
             "only to that option",
             "untrusted",

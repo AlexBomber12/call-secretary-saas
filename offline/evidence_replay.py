@@ -9,12 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sufficiency as s
-from report_matrix import BASE, ASTRA, hold, once, render, require, save, transport
+from report_matrix import BASE, ASTRA, cost, hold, once, render, require, save, transport
 from report_replay import RULES
 from product_provider import summary_request
 
 PIN = "1efaa28cc9bf0890f24322df97bc837ee7596026"
-ROOT = BASE / "evidence-v1"
+FIRST = "14562e24c64e9de71a148aecb1eb1f3563e992fe"
+ROOT = BASE / "evidence-v2"
 LIMIT = 1_000_000_000
 
 
@@ -105,10 +106,20 @@ def run(case, key):
     return spent
 
 
+def prior_cost(root):
+    require((root / "revision").read_text() == FIRST)
+    markers = list(root.glob("*.started"))
+    require(len(markers) == 105 and not list(root.glob("*.error")))
+    total = sum(cost(json.loads(p.with_suffix(".json").read_bytes())) for p in markers)
+    require(total == 144182400)
+    return total
+
+
 def main():
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
     require(re.fullmatch("[a-f0-9]{40}", sha))
+    spent = prior_cost(BASE / "evidence-v1")
     jobs = list(cases())
     require(len(jobs) == 24)
     print("Validated archives", len(jobs), flush=True)
@@ -120,8 +131,9 @@ def main():
     os.umask(0o077)
     ROOT.mkdir()
     save(ROOT / "revision", sha.encode())
-    save(ROOT / "reserved.json", b'{"usd":1,"reports":24,"checks_max":96}')
-    spent = 0
+    save(ROOT / "reserved.json", json.dumps(dict(
+        combined_usd=1, prior_nanodollars=spent, reports=24, checks_max=96
+    )).encode())
     with ThreadPoolExecutor(4) as pool:
         while jobs:
             batch = []
