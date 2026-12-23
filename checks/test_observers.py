@@ -17,6 +17,15 @@ class Observers(unittest.TestCase):
             self.assertEqual(s.decision(snap, text), "reply" if not why else None)
         self.assertEqual(s.diagnose(snap, '{"gap":"none","quote":"","quote":""}')[1], "duplicate")
 
+    def test_text_transport(self):
+        import observer_replay as o
+        from unittest.mock import patch
+        with patch.object(o, "save"), patch.object(o.transport, "HTTPSConnection") as conn:
+            with patch.object(o, "once", lambda root, name, body, send: send(body)):
+                with self.assertRaises(ValueError):
+                    o.run(b"synthetic", ("case", {}))
+            conn.return_value.request.assert_called_once()
+
     def test_paired(self):
         import observer_replay as o
         events = [dict(leg="live", event=s.IN, text="word " * 22 + ".", ms=n*4000)

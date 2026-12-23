@@ -12,7 +12,7 @@ import sufficiency as s
 from report_matrix import BASE, hold, once, require, save, transport
 from evidence_replay import report
 
-ROOT = BASE / "observer-v1"
+ROOT = BASE / "observer-v2"
 PIN = "1f87dee516640795124446cd23b9512e402119ad"
 LIMIT = 5_000_000_000
 # Pre-run small diagnostic subset. n=no action, r=route, p=reply, -=ambiguous.
@@ -66,7 +66,7 @@ def run(key, job):
 
     def send(data):
         start = time.monotonic()
-        answer = transport._responses(key, data, timeout=15)
+        answer = transport._responses(key.decode(), data, timeout=15)
         save(ROOT / (name + ".ms"), str(round(1000*(time.monotonic()-start))).encode())
         return answer
 
