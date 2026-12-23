@@ -407,7 +407,10 @@ class Attempt:
                 prompt = session["instructions"].split("Assistant name ", 1)[0]
                 require(self.row["arm"] in ("A", "B") and kind == "live")
                 goals = self.row.get("experiment") == "goals-v1"
-                candidate = self.row["arm"] == "B"
+                candidate = (
+                    self.row["arm"] == "B"
+                    and self.row.get("experiment") != "sufficiency-v1"
+                )
                 require(("goal remains blocked" in prompt) == (candidate and not goals))
                 require(("Goal test (silent)" in prompt) == (candidate and goals))
                 if candidate and goals:
@@ -419,9 +422,7 @@ class Attempt:
                         )
                         in prompt
                     )
-                require(
-                    ("Ask a concise follow-up" in prompt) == (self.row["arm"] == "A")
-                )
+                require(("Ask a concise follow-up" in prompt) == (not candidate))
             require(f"Opening language: {self.row['lang']}." in session["instructions"])
             require(
                 not session.get("tools")
@@ -458,6 +459,45 @@ class Attempt:
             boundary = PeerBoundary()
             expected = {}
             requested = False
+            advisor = None
+            queries = []
+            if (
+                kind == "live"
+                and self.row.get("experiment") == "sufficiency-v1"
+                and self.row["arm"] == "B"
+            ):
+                from sufficiency import Advice
+                from pathlib import Path
+
+                advisor = Advice(self.row["product"].get("title"))
+                hints = json.loads(
+                    (
+                        Path(__file__).resolve().parents[1] / "src/sufficiency.json"
+                    ).read_bytes()
+                )
+
+            def now():
+                return int(asyncio.get_running_loop().time() * 1000)
+
+            async def check(shot):
+                _, start, n, snap = shot
+                result = await asyncio.to_thread(self.provider.check, n, snap)
+                gap = advisor.accept(shot, result["gap"], now())
+                if gap:
+                    tag = "check_" + gap
+                    expected[tag] = dict(
+                        type="session.instructions.append",
+                        event_id=tag,
+                        delegation_id=None,
+                        content=hints[gap],
+                    )
+                    await channel.send(
+                        json.dumps(dict(type="local.sufficiency", gap=gap))
+                    )
+                save(
+                    self.provider.out / f"check-{n}.decision",
+                    json.dumps(dict(sent=gap, elapsed=now() - start)).encode(),
+                )
 
             async def write():
                 nonlocal requested
@@ -501,6 +541,9 @@ class Attempt:
                         and event["type"] == "session.instructions.append"
                     ):
                         require(event == expected.pop(event.get("event_id"), None))
+                        if event["delegation_id"] is None:
+                            require(advisor is not None)
+                            boundary.pending.add(event["event_id"])
                         await upstream.send(raw)
                         continue
                     require(event["type"] in allowed)
@@ -508,6 +551,8 @@ class Attempt:
                         require(set(event) == {"type"})
                     if event["type"] == "session.close":
                         requested = True
+                        if advisor:
+                            advisor.stop()
                     await upstream.send(raw)
                     if requested:
                         if not boundary.pending:
@@ -522,6 +567,20 @@ class Attempt:
                     require(len(raw) <= 1048576)
                     event = json.loads(raw)
                     t = event["type"]
+                    require(t != "local.sufficiency")
+                    if (
+                        advisor
+                        and identity
+                        and not requested
+                        and t
+                        in (
+                            "session.input_transcript.delta",
+                            "session.output_transcript.delta",
+                        )
+                    ):
+                        shot = advisor.observe(t, event["delta"], now())
+                        if shot:
+                            queries.append(asyncio.create_task(check(shot)))
                     if (
                         isinstance(t, str)
                         and t.isascii()
@@ -561,6 +620,9 @@ class Attempt:
                             live and tag in boundary.pending and tag not in expected
                         )
                         boundary.pending.remove(tag)
+                        if tag.startswith("check_"):
+                            require(advisor is not None)
+                            save(self.provider.out / (tag + ".ack"), b"")
                         if kind == "caller":
                             continue
                     if t == "session.closed":
@@ -614,6 +676,9 @@ class Attempt:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
+                if advisor:
+                    advisor.stop()
+                await asyncio.gather(*queries)
 
 
 async def serve(attempt, path):

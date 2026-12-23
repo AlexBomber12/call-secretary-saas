@@ -161,10 +161,26 @@ impl Fragments {
 /// No tools or side effects. Correlate each refusal with exactly one client request.
 #[derive(Default)]
 pub struct Delegations {
+    hints: std::collections::HashSet<String>,
     seen: std::collections::HashSet<String>,
     pending: std::collections::HashSet<String>,
 }
 impl Delegations {
+    // Separate from model requests. Only locally authored, session-scoped
+    // prompts can pass this boundary. Never relay generated or spoken text.
+    pub fn hint(&mut self, gap: &str) -> Result<V> {
+        let cues: V = serde_json::from_str(include_str!("sufficiency.json"))?;
+        let cue = cues[gap]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("unknown gap"))?;
+        ensure!(self.hints.len() < 2 && self.hints.insert(gap.to_owned()));
+        let tag = format!("check_{}", gap);
+        self.pending.insert(tag.clone());
+        Ok(
+            json!({"type":"session.instructions.append","event_id":tag,"delegation_id":null,"content":cue}),
+        )
+    }
+
     pub fn decline(&mut self, event: &V) -> Result<V> {
         let d = &event["delegation"];
         let key = d["id"].as_str().unwrap_or_default();

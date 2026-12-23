@@ -33,15 +33,21 @@ WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 def schedule():
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals"))
-    goals = mode == "goals"
+    require(mode in (None, "1", "goals", "sufficiency"))
+    goals = mode in ("goals", "sufficiency")
     rows = list(
         product_compare.plan(
             True, selection=product_compare.GOALS if goals else product_compare.PILOT
         )
     )
     if mode:
-        experiment = "goals-v1" if goals else "initiative-v1"
+        experiment = (
+            "sufficiency-v1"
+            if mode == "sufficiency"
+            else "goals-v1"
+            if goals
+            else "initiative-v1"
+        )
         paired = []
         for n in range(0, len(rows), 2):
             a, b = rows[n : n + 2]
@@ -113,6 +119,11 @@ class Provider:
         self.key = key
         self.out = out
 
+    def check(self, n, snap):
+        from sufficiency import assess
+
+        return assess(self.key, self.out, n, snap)
+
     def socket(self, kind):
         require(kind in ("caller", "live", "realtime"))
         save(self.out / (kind + ".started"), b"")
@@ -121,7 +132,7 @@ class Provider:
     async def summary(self, body):
         summary_request(body)
         save(self.out / "summary.started", b"")
-        if os.getenv("CS_LIVE_AB") in ("1", "goals"):
+        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency"):
             record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)

@@ -444,15 +444,17 @@ async fn conversation(
         None => session(&c.settings, c.approved.as_deref()),
     };
     let mut start = start;
-    match std::env::var("CS_INITIATIVE").as_deref() {
-        Ok("B" | "G") if probe != Some(voice_profile::Profile::Live12) => {
+    let setting = std::env::var("CS_INITIATIVE");
+    let checking = setting.as_deref() == Ok("S");
+    match setting.as_deref() {
+        Ok("B" | "G" | "S") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
         Ok("B") => secretary::providers::initiative_variant(&mut start)?,
         Ok("G") => {
             secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
         }
-        Ok("A") | Err(std::env::VarError::NotPresent) => (),
+        Ok("A" | "S") | Err(std::env::VarError::NotPresent) => (),
         _ => anyhow::bail!("invalid initiative variant"),
     }
     ws.send(Message::text(start.to_string())).await?;
@@ -676,6 +678,10 @@ async fn conversation(
           if let Some(text)=fragments.flush(){transcript.live(p,c,&audio,&text).await?;}
           return Ok(transcript.seq>0)
         }
+        "local.sufficiency" if checking && ready && !closing=>{
+           let hint=delegations.hint(v["gap"].as_str().unwrap_or_default())?;
+           timeout(sec(1),ws.send(Message::text(hint.to_string()))).await??;
+        },
         "session.delegation.created" if profile.live() && ready && !closing=>{
            let refusal=delegations.decline(&v)?;
            timeout(sec(1),ws.send(Message::text(refusal.to_string()))).await??;

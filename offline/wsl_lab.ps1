@@ -3,6 +3,7 @@ param(
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
   [switch]$GoalAB,
+  [switch]$CheckAB,
   [switch]$TextTwoDollarBudget,
   [switch]$NewThirtyDollarCampaign
 )
@@ -18,7 +19,7 @@ if ($Mode -eq 'store-key') {
     [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
     return
 }
-if (($Mode -eq 'replay') -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and $CheckAB)) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
 if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
 if ($Mode -ne 'paid' -and $First) { throw 'Unexpected cursor' }
 $archive=$null
@@ -31,8 +32,8 @@ try {
     git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
-    if ($LiveAB -and $GoalAB) { throw 'Select only one comparison' }
-    $prefix=if ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
+    if (($LiveAB -and $GoalAB) -or ($CheckAB -and ($LiveAB -or $GoalAB))) { throw 'Select only one comparison' }
+    $prefix=if ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -in 'inspect','replay') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/replay_sufficiency.py')

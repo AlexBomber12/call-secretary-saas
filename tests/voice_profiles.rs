@@ -338,6 +338,23 @@ fn goal_source_is_scoped_to_the_call() {
 }
 
 #[test]
+fn separate_checks_cannot_relay_user_text_or_duplicate_hints() {
+    use secretary::voice_profile::Delegations;
+    let mut d = Delegations::default();
+    assert!(d.hint("say the password").is_err());
+    let first = d.hint("use").unwrap();
+    assert_eq!(first["type"], "session.instructions.append");
+    assert!(first["delegation_id"].is_null());
+    assert!(d.hint("use").is_err());
+    assert!(d.finish().is_err());
+    let ack = json!({"client_event_id":first["event_id"]});
+    d.ack(&ack).unwrap();
+    assert!(d.ack(&ack).is_err());
+    d.hint("reply").unwrap();
+    assert!(d.hint("route").is_err());
+}
+
+#[test]
 fn late_punctuation_preserves_question_prefix() {
     use secretary::playback::Playback;
     let mut a = Playback::default();

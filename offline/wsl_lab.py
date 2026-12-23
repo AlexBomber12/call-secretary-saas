@@ -56,7 +56,7 @@ def worker_command(image, root, i, network, name, *, review=False):
     )
     out = root / str(i)
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals"))
+    require(mode in (None, "1", "goals", "sufficiency"))
     extra = ["-e", f"CS_LIVE_AB={mode}"] if mode else []
     if review:
         require(
@@ -126,6 +126,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") == "sufficiency-v1" and row["arm"] == "B":
+        return "S"
     return (
         "G" if row.get("experiment") == "goals-v1" and row["arm"] == "B" else row["arm"]
     )
@@ -238,10 +240,13 @@ def main():
     require(re.fullmatch("[a-f0-9]{40}", sha))
     os.environ.pop("CS_LIVE_AB", None)
     goals = mode.startswith("goals-ab-")
-    ab = goals or mode.startswith("live-ab-")
+    check = mode.startswith("check-ab-")
+    ab = check or goals or mode.startswith("live-ab-")
     if ab:
-        os.environ["CS_LIVE_AB"] = "goals" if goals else "1"
-        mode = mode.removeprefix("goals-ab-" if goals else "live-ab-")
+        os.environ["CS_LIVE_AB"] = "sufficiency" if check else "goals" if goals else "1"
+        mode = mode.removeprefix(
+            "check-ab-" if check else "goals-ab-" if goals else "live-ab-"
+        )
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid)
     os.umask(0o077)
@@ -271,10 +276,21 @@ def main():
                 if ab:
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
-                    ] = ("G" if goals else "B") if model == MODELS[0] else "A"
+                    ] = (
+                        ("S" if check else "G" if goals else "B")
+                        if model == MODELS[0]
+                        else "A"
+                    )
                 if model == MODELS[0]:
                     stack.run("build", timeout=2400)
+                if check and model == MODELS[0]:
+                    stack.config["services"]["acceptance"]["environment"][
+                        "CHECK_FIXTURE"
+                    ] = "1"
                 stack.call()
+                stack.config["services"]["acceptance"]["environment"].pop(
+                    "CHECK_FIXTURE", None
+                )
             stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"] = "1"
             stack.call()
             del stack.config["services"]["acceptance"]["environment"]["WRONG_REPORT"]
@@ -282,11 +298,30 @@ def main():
             review_probe(stack, trial)
         if paid:
             first = int(paid[1])
+            if check:
+                replay = BASE / "sufficiency-replay-v1"
+                require(
+                    json.loads((replay / "reserved.json").read_bytes())
+                    == {"text_usd": 2, "replay_max": 72, "live_max": 36}
+                )
+                require((replay / "result.json").is_file())
             root = BASE / (
-                "goals-v1" if goals else "initiative-v1" if ab else "campaign"
+                "sufficiency-v1"
+                if check
+                else "goals-v1"
+                if goals
+                else "initiative-v1"
+                if ab
+                else "campaign"
             )
             view = BASE / (
-                "goals-view" if goals else "initiative-view" if ab else "view"
+                "sufficiency-view"
+                if check
+                else "goals-view"
+                if goals
+                else "initiative-view"
+                if ab
+                else "view"
             )
             view.mkdir(exist_ok=True)
             prepare(root, sha, first)

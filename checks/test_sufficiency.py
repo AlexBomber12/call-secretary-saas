@@ -31,6 +31,33 @@ class Check(unittest.TestCase):
         monitor.add(s.IN, " Actually it is open.", 600)
         self.assertNotIn("Actually", str(snap))
 
+    def test_stale_and_duplicate(self):
+        h = s.Advice(None)
+        shot = h.observe(s.IN, "Please decide on the revised offer", 100)
+        self.assertIsNotNone(shot)
+        self.assertIsNone(h.accept(shot, "scope", 150))
+        h.observe(s.OUT, "Okay", 200)
+        self.assertIsNone(h.accept(shot, "reply", 400))
+        shot = h.observe(s.IN, "Only the second offer is still open now", 4000)
+        self.assertIsNone(h.accept(shot, "reply", 8000))
+        self.assertIsNone(h.accept(shot, "untrusted", 4100))
+        self.assertEqual(h.accept(shot, "reply", 4200), "reply")
+        self.assertIsNone(h.accept(shot, "reply", 4300))
+        h.stop()
+        self.assertIsNone(h.accept(shot, "route", 4350))
+
+    def test_arms(self):
+        from unittest.mock import patch
+        import wsl_lab
+
+        with patch.dict("os.environ", {"CS_LIVE_AB": "sufficiency"}):
+            rows = wsl_lab.schedule()
+        self.assertEqual([wsl_lab.variant(x) for x in rows], list("ASSAASSAASSA"))
+        self.assertTrue(all(x["experiment"] == "sufficiency-v1" for x in rows))
+        for a, b in zip(rows[::2], rows[1::2]):
+            self.assertEqual(a["caller"], b["caller"])
+            self.assertEqual(a["product"], b["product"])
+
     def test_bounded(self):
         w = s.Window(None)
         self.assertIsNone(w.add(s.OUT, "What time?", 0))

@@ -435,3 +435,33 @@ Keep owner and peer audio judgments separate. Compare each summary input with bo
 speakers and its delivered report, checking question/answer alignment, corrections
 and conditions. A missing report is not an unsuccessful conversation by definition.
 Six pairs are exploratory and do not automatically promote the candidate.
+
+## Separate sufficiency review v1 (synthetic WSL only)
+
+The goal is to catch a premature conclusion before a farewell. Use existing
+goals-v1 Live input and output fragments in arrival order. Never expose caller
+role, gold answers, report or later transcript to the reviewer. Independent
+labels are the six owner outcomes and constraints above. Measure timeliness
+separately from usefulness. Count unnecessary prompts on complete notices,
+unwarranted commitments, lost conditions and actual working alternatives.
+A generic cue or API acknowledgement alone is not success.
+
+Run offline/wsl_lab.ps1 inspect for a read-only count. Replay requires replay
+-TextTwoDollarBudget and a new explicit $2 authorization shared with the
+subsequent CheckAB. Use rehearse -CheckAB offline. Paid requires paid -CheckAB
+-NewThirtyDollarCampaign -TextTwoDollarBudget with separate $30 media/review
+authority. No retries. Two isolated ledgers sufficiency-replay-v1 and
+sufficiency-v1. Max 72 + 36 Luna requests, each at most 7200 UTF-8 bytes of
+context plus fixed instructions, 96 output tokens. Even at $1/M input and
+$2/M output with 12k input tokens each, under $2. Recheck rates before reuse.
+Only the provider broker sees the key. Retain only timing, class and usage
+for the extra checker. Original synthetic recording retention remains unchanged.
+
+Use the same A policy for both arms. Only B gets a parallel Luna observer in
+the sandbox relay, with up to two distinct conditional reminders chosen from
+fixed Rust-approved text. Reject unknown codes, missing evidence, late results
+(over 3.2 s), superseded samples and results crossing assistant speech. A
+fragment can change while a check runs. Reminders require checking the current
+answer and do not authorize any action. Require correlated acknowledgement.
+No forced extension or retry. Live can still end the conversation first.
+Disable CheckAB for rollback. No schema or production defaults change.

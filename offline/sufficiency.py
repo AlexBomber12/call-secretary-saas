@@ -101,3 +101,39 @@ def assess(key, folder, n, snap):
     result["ms"] = int((time.monotonic() - start) * 1000)
     save(folder / f"check-{n}.json", json.dumps(result).encode())
     return result
+
+
+class Advice:
+    def __init__(self, brief):
+        self.window = Window(brief)
+        self.generation = 0
+        self.sent = set()
+        self.closed = False
+
+    def stop(self):
+        self.closed = True
+
+    def observe(self, event, text, ms):
+        if self.closed or len(self.sent) >= 2:
+            return
+        if event == OUT and any(c.isalnum() for c in text):
+            self.generation += 1
+        snap = self.window.add(event, text, ms)
+        if snap:
+            return self.generation, ms, self.window.count, snap
+
+    def accept(self, shot, gap, now):
+        generation, ms, n, _ = shot
+        if (
+            self.closed
+            or generation != self.generation
+            or not 0 <= now - ms <= MAX_AGE
+            or n != self.window.count
+            or (n == 1 and gap == "scope")  # Too little context for a generic doubt.
+            or gap not in GAPS
+            or gap in self.sent
+            or len(self.sent) >= 2
+        ):
+            return
+        self.sent.add(gap)
+        return gap

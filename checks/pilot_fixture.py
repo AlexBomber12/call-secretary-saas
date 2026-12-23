@@ -38,6 +38,10 @@ row = {
 }
 
 
+check_fixture = os.getenv("CHECK_FIXTURE") == "1"
+if check_fixture:
+    assert live
+    row.update(experiment="sufficiency-v1", arm="B")
 hangup = asyncio.Event()
 
 
@@ -51,9 +55,16 @@ class Socket:
     async def send(self, data):
         event = json.loads(data)
         if event["type"] == "session.instructions.append":
-            assert event["delegation_id"] == "del_secretary"
-            assert "No external action" in event["content"]
-            self.refused = True
+            if check_fixture and event["delegation_id"] is None:
+                assert event["event_id"] == "check_route"
+                assert (
+                    event["content"]
+                    == json.loads(Path("/src/sufficiency.json").read_text())["route"]
+                )
+            else:
+                assert event["delegation_id"] == "del_secretary"
+                assert "No external action" in event["content"]
+                self.refused = True
             await self.output.put(
                 dict(
                     type="session.instructions.appended",
@@ -101,6 +112,12 @@ class Socket:
             await asyncio.wait_for(hangup.wait(), 15)
             await asyncio.sleep(3.2)
         await self.output.put(event)
+        if (
+            check_fixture
+            and event["type"] == "session.input_transcript.delta"
+            and len(event["delta"]) > 3
+        ):
+            await asyncio.sleep(0.25)
         if event["type"] == "session.started":
             await self.output.put(
                 dict(
@@ -198,6 +215,10 @@ class DelegatingCaller(ScriptedSocket):
 
 
 class Synthetic:
+    def check(self, n, snap):
+        assert check_fixture and n == 1 and snap["brief"] == row["product"]["title"]
+        return {"gap": "route"}
+
     @contextlib.asynccontextmanager
     async def socket(self, kind):
         if kind == "caller":
@@ -275,11 +296,15 @@ if __name__ == "__main__":
             raise SystemExit("isolated rehearsal only")
     tmp = tempfile.TemporaryDirectory()
     provider = Synthetic()
+    provider.out = Path(tmp.name)
     provider.partial = Partial(Path(tmp.name))
     test = Attempt(row, provider)
     try:
         asyncio.run(serve(test, Path(PATH)))
         assert not os.getenv("WRONG_REPORT")
+        if check_fixture:
+            assert (provider.out / "check_route.ack").exists()
+            print("PASS independent hint acknowledged", flush=True)
     except ValueError:
         if not os.getenv("WRONG_REPORT") or test.failure != "report_language":
             raise
