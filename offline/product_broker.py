@@ -499,7 +499,7 @@ class Attempt:
                 from sufficiency import Advice
                 from pathlib import Path
 
-                advisor = Advice(self.row["product"].get("title"))
+                advisor = Advice(self.row["product"].get("title"), evidence=context and not medium)
                 hints = json.loads(
                     (
                         Path(__file__).resolve().parents[1] / ("src/context.json" if context else "src/sufficiency.json")

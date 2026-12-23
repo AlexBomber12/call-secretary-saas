@@ -31,6 +31,8 @@ fn report_policy_fits_broker_and_protects_conditions() {
             "most important",
             "requests",
             "recommendations",
+            "transport",
+            "unresolved",
             "both ends",
             "only to that option",
             "untrusted",
