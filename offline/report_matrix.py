@@ -70,7 +70,42 @@ def once(root, name, body, send):
     return charge
 
 
+def render(answer, arm):
+    text, = [c["text"] for item in answer["output"] if item["type"] == "message"
+             for c in item["content"] if c["type"] == "output_text"]
+    if arm != "E":
+        return text
+    parts = json.loads(text)
+    require(set(parts) == set(SCHEMA["required"]) and parts["summary"])
+    return "\n".join(parts[k] for k in SCHEMA["required"] if parts[k])
+
+
+def metrics():
+    require(not sys.stdout.isatty())
+    root = BASE / "report-matrix-v1"
+    for name, old in cases():
+        group, index = name.rsplit("-", 1)
+        data = json.loads(old["input"])
+        del data["write_in"]
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        for arm in "ABCDE":
+            if arm == "A":
+                path = BASE / group / index / "summary.response.json"
+            else:
+                stem = name + "-" + arm
+                path = root / (stem + ".json")
+                if not path.exists():
+                    continue
+                require((root / (stem + ".started")).read_bytes() == digest(variant(arm, payload)))
+            answer = json.loads(path.read_bytes())
+            text = render(answer, arm) if answer["status"] == "completed" else ""
+            print(json.dumps(dict(arm=arm, case=name, text=text, cost=cost(answer),
+                                  tokens=answer["usage"]["output_tokens"])))
+
+
 def main():
+    if sys.argv[1:] == ["metrics"]:
+        return metrics()
     mode, sha = sys.argv[1:]
     require(os.getenv("WSL_DISTRO_NAME") == "CSFamilyLab" and os.getuid() == 0)
     require(re.fullmatch("[a-f0-9]{40}", sha))

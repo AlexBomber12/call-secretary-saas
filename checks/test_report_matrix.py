@@ -32,6 +32,14 @@ class Reports(unittest.TestCase):
                 m.once(root, "D0", body, fail)
             self.assertEqual(len(calls), 1)
 
+    def test_render(self):
+        v = {"output":[{"type":"message","content":[{"type":"output_text",
+            "text":'{"summary":"result","unresolved":null,"next_action":"reply"}'}]}]}
+        self.assertEqual(m.render(v, "E"), "result\nreply")
+        v["output"][0]["content"][0]["text"] = '{"summary":"result"}'
+        with self.assertRaises(ValueError):
+            m.render(v, "E")
+
     def test_price(self):
         answer = dict(model=m.ASTRA, usage=dict(input_tokens=1000, output_tokens=200,
             input_tokens_details=dict(cached_tokens=100, cache_write_tokens=0)))
