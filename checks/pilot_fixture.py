@@ -52,6 +52,9 @@ if os.getenv("TURN_FIXTURE"):
         row.update(arm="C")
 if live and os.getenv("TIMING_FIXTURE"):
     row.update(experiment="timing-v1", arm="A")
+context_fixture = os.getenv("CONTEXT_FIXTURE")
+if live and context_fixture:
+    row.update(experiment=context_fixture + "-v1", arm="B")
 hangup = asyncio.Event()
 
 
@@ -64,7 +67,10 @@ class Socket:
 
     async def send(self, data):
         event = json.loads(data)
-        if event["type"] == "session.instructions.append":
+        if event["type"] in ("session.instructions.append", "session.thinking.append"):
+            assert (event["type"] == "session.thinking.append") == bool(
+                context_fixture and event["event_id"] == "check_route"
+            )
             if check_fixture and event["event_id"] == "floor_once":
                 assert (
                     event["delegation_id"] is None
@@ -74,7 +80,7 @@ class Socket:
                 assert event["event_id"] == "check_route"
                 assert (
                     event["content"]
-                    == json.loads(Path("/src/sufficiency.json").read_text())["route"]
+                    == json.loads(Path("/src/context.json" if context_fixture else "/src/sufficiency.json").read_text())["route"]
                 )
             else:
                 assert event["delegation_id"] == "del_secretary"
@@ -82,7 +88,7 @@ class Socket:
                 self.refused = True
             await self.output.put(
                 dict(
-                    type="session.instructions.appended",
+                    type=event["type"] + "ed",
                     client_event_id=event["event_id"],
                 )
             )

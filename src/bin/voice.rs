@@ -448,13 +448,26 @@ async fn conversation(
     let mut native = voice_profile::Native::default();
     let delegated = setting.as_deref() == Ok("N");
     let floor_enabled = setting.as_deref() == Ok("S");
-    let medium = setting.as_deref() == Ok("M");
-    let checking = medium || floor_enabled || setting.as_deref() == Ok("Q");
+    let context = match setting.as_deref() {
+        Ok("instruction-medium" | "instruction-low") => Some(false),
+        Ok("quiet-medium" | "quiet-low") => Some(true),
+        _ => None,
+    };
+    let medium = matches!(
+        setting.as_deref(),
+        Ok("M" | "instruction-medium" | "quiet-medium")
+    );
+    let checking = context.is_some() || medium || floor_enabled || setting.as_deref() == Ok("Q");
     match setting.as_deref() {
         Ok("M" | "B" | "G" | "Q" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
-        Ok("M") => start["session"]["speech_eagerness"] = serde_json::json!("medium"),
+        _ if context.is_some() && probe == Some(voice_profile::Profile::Live12) => {
+            if medium {
+                start["session"]["speech_eagerness"] = json!("medium");
+            }
+        }
+        Ok("M") => start["session"]["speech_eagerness"] = json!("medium"),
         Ok("N") => voice_profile::Native::configure(&mut start)?,
         Ok("B") => secretary::providers::initiative_variant(&mut start)?,
         Ok("G") => {
@@ -701,14 +714,18 @@ async fn conversation(
            native.accept(&v)?;
         },
         "local.sufficiency" if checking && ready && !closing=>{
-           let hint=delegations.hint(v["gap"].as_str().unwrap_or_default())?;
+           let gap=v["gap"].as_str().unwrap_or_default();
+           let hint=match context {
+               Some(quiet)=>delegations.context(gap,quiet)?,
+               None=>delegations.hint(gap)?,
+           };
            timeout(sec(1),ws.send(Message::text(hint.to_string()))).await??;
         },
         "session.delegation.created" if profile.live() && ready && !closing=>{
            let refusal=delegations.decline(&v)?;
            timeout(sec(1),ws.send(Message::text(refusal.to_string()))).await??;
         },
-        "session.instructions.appended" if profile.live()=>delegations.ack(&v)?,
+        "session.thinking.appended" | "session.instructions.appended" if profile.live()=>delegations.ack(&v)?,
         kind if profile.live() && (kind.starts_with("session.delegation") || kind.starts_with("response."))=>bail!("unexpected delegation"),
         "error"=>bail!("upstream"),_=>{}
         }

@@ -8,6 +8,20 @@ import wsl_lab as lab
 
 
 class Local(unittest.TestCase):
+    def test_context_pairs(self):
+        from unittest.mock import patch
+        from product_provider import schedule
+        for timing in ("medium", "low"):
+            with patch.dict("os.environ", {"CS_LIVE_AB": "context-" + timing}):
+                rows = schedule()
+                self.assertEqual(len({r["id"] for r in rows}), 12)
+                for a, b in zip(rows[::2], rows[1::2]):
+                    self.assertEqual(a["experiment"], "context-" + timing + "-v1")
+                    self.assertEqual({lab.variant(a), lab.variant(b)},
+                                     {"instruction-" + timing, "quiet-" + timing})
+                    for key in ("scenario", "caller", "product", "profile"):
+                        self.assertEqual(a[key], b[key])
+
     def test_timing_pairs(self):
         from unittest.mock import patch
         from product_provider import schedule

@@ -1,0 +1,6 @@
+{
+  "route": "Possible open point, only if still relevant: whether another workable route exists if the first route is blocked.",
+  "use": "Possible open point, only if still relevant: how the owner can use the proposed option and what arrangements it requires.",
+  "reply": "Possible open point, only if still relevant: how and by when the owner can respond.",
+  "scope": "Possible open point, only if still relevant: which options the answer covers and what remains uncertain."
+}

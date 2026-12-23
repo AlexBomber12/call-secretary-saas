@@ -403,6 +403,9 @@ class Attempt:
         live = kind != "realtime"
         experiment = self.row.get("experiment")
         arm = self.row.get("arm")
+        context = experiment in ("context-medium-v1", "context-low-v1")
+        quiet = context and arm == "B"
+        medium = experiment == "context-medium-v1" or (experiment == "timing-v1" and arm == "A")
         native = kind == "live" and experiment == "native-v1" and arm == "B"
         config = {"type": "client"}
         requests = {}
@@ -423,7 +426,7 @@ class Attempt:
                 prompt = session["instructions"].split("Assistant name ", 1)[0]
                 require(self.row["arm"] in (("A","B","C") if experiment == "turns-v1" else ("A","B")) and kind == "live")
                 goals = self.row.get("experiment") == "goals-v1"
-                candidate = self.row["arm"] == "B" and experiment not in (
+                candidate = not context and self.row["arm"] == "B" and experiment not in (
                     "timing-v1",
                     "turns-v1",
                     "sufficiency-v1",
@@ -452,7 +455,7 @@ class Attempt:
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
                     and session["delegation"] == config
-                    and session["speech_eagerness"] == ("medium" if experiment == "timing-v1" and arm == "A" else "low")
+                    and session["speech_eagerness"] == ("medium" if medium else "low")
                     and set(session)
                     == {
                         "model",
@@ -481,14 +484,14 @@ class Attempt:
             requested = False
             advisor = None
             queries = []
-            if kind == "live" and (experiment, arm) in (
+            if kind == "live" and (context or (experiment, arm) in (
                 ("timing-v1", "A"),
                 ("timing-v1", "B"),
                 ("turns-v1", "B"),
                 ("turns-v1", "C"),
                 ("sufficiency-v1", "B"),
                 ("native-v1", "A"),
-            ):
+            )):
                 from sufficiency import Advice
                 from pathlib import Path
 
@@ -501,11 +504,11 @@ class Attempt:
                     .read_text()
                     .strip(),
                 )
-                if experiment == "timing-v1" or (experiment == "turns-v1" and arm == "B"):
+                if context or experiment == "timing-v1" or (experiment == "turns-v1" and arm == "B"):
                     del expected["floor_once"]
                 hints = json.loads(
                     (
-                        Path(__file__).resolve().parents[1] / "src/sufficiency.json"
+                        Path(__file__).resolve().parents[1] / ("src/context.json" if context else "src/sufficiency.json")
                     ).read_bytes()
                 )
 
@@ -519,7 +522,7 @@ class Attempt:
                 if gap:
                     tag = "check_" + gap
                     expected[tag] = dict(
-                        type="session.instructions.append",
+                        type="session.thinking.append" if quiet else "session.instructions.append",
                         event_id=tag,
                         delegation_id=None,
                         content=hints[gap],
@@ -571,7 +574,7 @@ class Attempt:
                         raw = json.dumps(event)
                     if (
                         kind == "live"
-                        and event["type"] == "session.instructions.append"
+                        and event["type"] in ("session.instructions.append", "session.thinking.append")
                     ):
                         require(event == expected.pop(event.get("event_id"), None))
                         if event["delegation_id"] is None:
@@ -612,7 +615,7 @@ class Attempt:
                         )
                     ):
                         shot = advisor.observe(t, event["delta"], now())
-                        if shot and (experiment != "timing-v1" or shot[2] <= 4):
+                        if shot and (shot[2] <= 4 or (not context and experiment != "timing-v1")):
                             queries.append(asyncio.create_task(check(shot)))
                     if (
                         isinstance(t, str)
@@ -689,8 +692,11 @@ class Attempt:
                                 json.dumps(boundary.handle(kind, event))
                             )
                         continue
-                    if t == "session.instructions.appended":
+                    if t in ("session.instructions.appended", "session.thinking.appended"):
                         tag = event.get("client_event_id")
+                        require(isinstance(tag, str))
+                        require((t == "session.thinking.appended") ==
+                                (kind == "live" and quiet and tag.startswith("check_")))
                         require(
                             live and tag in boundary.pending and tag not in expected
                         )

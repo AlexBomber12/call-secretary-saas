@@ -26,7 +26,7 @@ VIEW = Path("/run/cs-product-refresh")
 REPO = "AlexBomber12/call-secretary-saas"
 FIXED = ("Dockerfile", ".dockerignore", "compose.yaml")
 ALLOWED = re.compile(
-    r"(?:src/[\w./-]+\.rs|src/[\w./-]+\.txt|src/(?:report|native|sufficiency)\.json|src/fallback/[\w-]+\.sln|checks/[\w-]+\.py|gateway/[\w.-]+|migrations/[\w.-]+\.sql|offline/(?:peer|smtp_peer|registrar|product_link|product_broker|sufficiency)\.py|offline/(?:roles|checkpoint)\.sh|offline/(?:seed|checkpoint)\.sql|Cargo.toml|Cargo.lock|rust-toolchain.toml|openapi.json)",
+    r"(?:src/[\w./-]+\.rs|src/[\w./-]+\.txt|src/(?:report|native|context|sufficiency)\.json|src/fallback/[\w-]+\.sln|checks/[\w-]+\.py|gateway/[\w.-]+|migrations/[\w.-]+\.sql|offline/(?:peer|smtp_peer|registrar|product_link|product_broker|sufficiency)\.py|offline/(?:roles|checkpoint)\.sh|offline/(?:seed|checkpoint)\.sql|Cargo.toml|Cargo.lock|rust-toolchain.toml|openapi.json)",
     re.ASCII,
 )
 

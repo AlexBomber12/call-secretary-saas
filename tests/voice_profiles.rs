@@ -408,6 +408,31 @@ fn native_delegation_is_scoped_and_metered() {
 }
 
 #[test]
+fn quiet_hints_hold_content_constant_and_require_matching_receipts() {
+    use secretary::voice_profile::Delegations;
+    for gap in ["route", "scope", "use", "reply"] {
+        let mut d = Delegations::default();
+        assert!(d.context("injected", true).is_err());
+        let silent = d.context(gap, true).unwrap();
+        let control = Delegations::default().context(gap, false).unwrap();
+        assert_eq!(silent["content"], control["content"]);
+        assert_eq!(control["type"], "session.instructions.append");
+        assert_eq!(silent["type"], "session.thinking.append");
+        assert!(silent["delegation_id"].is_null());
+        let tag = &silent["event_id"];
+        assert!(
+            d.ack(&json!({"type":"session.instructions.appended","client_event_id":tag}))
+                .is_err()
+        );
+        assert!(d.finish().is_err());
+        let ack = json!({"type":"session.thinking.appended","client_event_id":tag});
+        d.ack(&ack).unwrap();
+        assert!(d.ack(&ack).is_err());
+        d.finish().unwrap();
+    }
+}
+
+#[test]
 fn separate_checks_cannot_relay_user_text_or_duplicate_hints() {
     use secretary::voice_profile::Delegations;
     let mut d = Delegations::default();

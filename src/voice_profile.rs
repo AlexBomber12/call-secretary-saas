@@ -261,6 +261,7 @@ impl Native {
 #[derive(Default)]
 pub struct Delegations {
     yielded: bool,
+    quiet: std::collections::HashSet<String>,
     hints: std::collections::HashSet<String>,
     seen: std::collections::HashSet<String>,
     pending: std::collections::HashSet<String>,
@@ -278,16 +279,26 @@ impl Delegations {
     // Separate from model requests. Only locally authored, session-scoped
     // prompts can pass this boundary. Never relay generated or spoken text.
     pub fn hint(&mut self, gap: &str) -> Result<V> {
-        let cues: V = serde_json::from_str(include_str!("sufficiency.json"))?;
+        self.make_hint(gap, include_str!("sufficiency.json"), false)
+    }
+    pub fn context(&mut self, gap: &str, quiet: bool) -> Result<V> {
+        self.make_hint(gap, include_str!("context.json"), quiet)
+    }
+    fn make_hint(&mut self, gap: &str, source: &str, quiet: bool) -> Result<V> {
+        let cues: V = serde_json::from_str(source)?;
         let cue = cues[gap]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("unknown gap"))?;
         ensure!(self.hints.len() < 2 && self.hints.insert(gap.to_owned()));
         let tag = format!("check_{}", gap);
         self.pending.insert(tag.clone());
-        Ok(
-            json!({"type":"session.instructions.append","event_id":tag,"delegation_id":null,"content":cue}),
-        )
+        let kind = if quiet {
+            self.quiet.insert(tag.clone());
+            "session.thinking.append"
+        } else {
+            "session.instructions.append"
+        };
+        Ok(json!({"type":kind,"event_id":tag,"delegation_id":null,"content":cue}))
     }
 
     pub fn decline(&mut self, event: &V) -> Result<V> {
@@ -307,10 +318,10 @@ impl Delegations {
         )
     }
     pub fn ack(&mut self, event: &V) -> Result<()> {
-        ensure!(
-            self.pending
-                .remove(event["client_event_id"].as_str().unwrap_or_default())
-        );
+        let tag = event["client_event_id"].as_str().unwrap_or_default();
+        ensure!(self.quiet.contains(tag) == (event["type"] == "session.thinking.appended"));
+        ensure!(self.pending.remove(tag));
+        self.quiet.remove(tag);
         Ok(())
     }
     pub fn finish(&self) -> Result<()> {

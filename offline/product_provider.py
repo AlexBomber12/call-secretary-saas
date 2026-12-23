@@ -31,10 +31,13 @@ RECOVERY = Path("/var/lib/cs-product-recovery-12")
 WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 
+CONTEXT = ("context-medium", "context-low")
+
+
 def schedule():
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency", "native", "turns", "timing"))
-    goals = mode in ("goals", "sufficiency", "native", "turns", "timing")
+    require(mode in (None, "1", "goals", "sufficiency", "native", "turns", "timing", *CONTEXT))
+    goals = mode in ("goals", "sufficiency", "native", "turns", "timing", *CONTEXT)
     rows = list(
         product_compare.plan(
             True, selection=product_compare.GOALS if goals else product_compare.PILOT
@@ -42,6 +45,7 @@ def schedule():
     )
     if mode:
         experiment = (
+            mode + "-v1" if mode in CONTEXT else
             "timing-v1" if mode == "timing" else
             "turns-v1" if mode == "turns" else
             "native-v1"
@@ -177,9 +181,9 @@ class Provider:
         return transport._voice(self.key, realtime=kind == "realtime")
 
     async def summary(self, body):
-        summary_request(body, turns=os.getenv("CS_LIVE_AB") in ("turns", "timing"))
+        summary_request(body, turns=os.getenv("CS_LIVE_AB") in ("turns", "timing", *CONTEXT))
         save(self.out / "summary.started", b"")
-        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native", "turns", "timing"):
+        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native", "turns", "timing", *CONTEXT):
             record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)
