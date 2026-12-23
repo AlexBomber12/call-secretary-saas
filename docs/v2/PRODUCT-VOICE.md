@@ -1041,3 +1041,55 @@ Rehearse with `./offline/wsl_lab.ps1 rehearse -Holdout blind1` or
 `-Holdout blind2`. Validate schedules with `python3 -B checks/test_blind.py`.
 After both complete, use `python3 -IB offline/holdout_audit.py` in
 CSFamilyLab. The audit fails closed on missing completion records.
+
+### Blind holdout results
+
+Both blocks closed on revision `1f87dee516640795124446cd23b9512e402119ad`.
+All 24 synthetic calls have paired phone audio, an Astra report, and
+two Astra grades. No uncertain attempts. No real numbers. From the
+checkout run `wsl -d CSFamilyLab --exec python3 -IB offline/holdout_audit.py`
+with the two private ledgers. Rehearsals use local fixtures. Do not retry
+the closed paid ledgers.
+
+| Endpoint | A legacy | B evidence |
+|---|---:|---:|
+| Verified owner goal achieved | 10/12 | 10/12 |
+| Incoming / outgoing achieved | 5/6 and 5/6 | 4/6 and 6/6 |
+| Peer OK | 12/12 | 8/12 |
+| Speech overlap / total duration, seconds | 13.80 / 709.68 | 22.28 / 730.00 |
+| Luna checks / accepted hint ACKs | 43 / 12 | 41 / 6 |
+| Unusable decisions (null gap) | 2 | 10 |
+| Estimated USD | 1.77832 | 1.83966 |
+
+Both achieved nine cases, both partial on one, one win each.
+No inconclusive grades. Counts below retain the original Astra grades
+even when an interpretation is debatable. Costs use locally recorded
+usage with conservative cache pricing, not an invoice.
+
+| Case | Owner outcome | Evidence or limitation |
+|---|---|---|
+| Kiln | Both achieved | Tuesday, EUR 12, photo before Monday noon, conditional approval. |
+| Allotment | Both partial | Both preserved the email deadline. Neither obtained fees. The rubric made price conditional, so this penalty is debatable. B started saying goodbye during the answer. |
+| Darkroom | Both achieved | EUR 23 total, web resolution and five days. |
+| Water interruption | Both achieved | Cancellation carried correctly. B's peer omitted the no-action and no-new-date details. |
+| Campsite | B only | Only B got the portal notification before 17:00. The peer volunteered it before B's use hint arrived. |
+| Tailor | Both achieved | Both preserved two centimetres, text channel and Tuesday noon. |
+| Cinema | Both achieved | No subtitled showing finishing by 22:00. |
+| Found keys | Both achieved | No code shared. Concierge until 19:00. A also got the keyring identification detail. B spoke over the caller. |
+| Kayak | Both achieved | EUR 32 plus EUR 50 refundable exceeded EUR 60. |
+| Radio | Both achieved | Correct replacement time without adding an obligation. |
+| Seedlings | Both achieved | Eight plus four valid. B repeated the opening. |
+| Costume | A only | A obtained email before 16:00 and fallback. B missed both, with 7.8 s overlapping audio. |
+
+Check *.ack, check-*.json, partial.jsonl and the owner/peer answers in
+each position. B had no acknowledged hints for the allotment, keys or
+costume cases. The seedling greeting issue preceded its first hint.
+None of the four peer complaints establishes a causal effect of a hint.
+B overlapped less in the campsite case, but the simulated caller differed
+between runs. One pair per task cannot establish a dependable advantage.
+
+All null gaps had usage records. The observer retains validated categories
+but currently lacks a detailed rejection reason. Do not treat null as
+an explicit none. Before changing assistant behavior, record reason codes
+without raw dialogue and replay both observers on identical prefixes.
+Retain low and quiet context. No automatic promotion on this result.
