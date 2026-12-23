@@ -532,3 +532,70 @@ earlier alternative at 8. B confused approval roles at 6 and did not
 delegate at 9. Both had three peer-side issues. Retain the independent
 probe for further work. Six improvised pairs cannot establish general
 superiority. No production or default change.
+
+## Synthetic archive review, 2026-12-23
+
+Keep the independent sufficiency probe. Native delegation remains an experiment.
+The shared speaking instructions allow a pause for corrections, avoid restarting
+after a greeting and leave approval to the owner. For future paired lab calls
+the test account has the spoken name Mira in both arms. In 44/48 old output
+transcripts the first 140 characters contained the isolation fixture name
+or a variant (desk1, desk one, desk uno). This is a fixture change only.
+
+On the Windows workstation with CSFamilyLab and its private synthetic archives,
+run these read-only commands from the repository root with a configured Rust toolchain.
+
+```powershell
+./offline/wsl_lab.ps1 inspect-reports
+cargo run --offline --locked --example archive_quality
+```
+
+The example streams local stereo and report data through a pipe. Keep the
+underlying files private. Its JSON lines contain only indices, approximate
+overlap and hint times in ms, and language acceptance before and after.
+Null means unavailable. Each group of 12 is indexed from zero within
+initiative-v1, goals-v1, sufficiency-v1 and native-v1, in that order.
+The first group lacks secretary context. Native index 6 has no report input.
+The Python request matched the Rust builder on all 47 saved inputs.
+The current language gate accepted 39 old outputs. Seven were in the wrong
+language and one mixed Bulgarian and Russian. Language acceptance cannot
+establish factual accuracy. Check who requested and who authorized work,
+time ranges, exceptions and unresolved alternatives separately.
+
+Generating fresh summaries requires explicit separate approval. Only then
+use `./offline/wsl_lab.ps1 replay-reports -ReportDollarBudget` once. The
+47 text-only requests use no audio. The private report-replay-v1 directory
+is exclusive. Keep even incomplete starts and never reset the ledger.
+Rerun the read-only example for comparison. Each available after response
+must match a started request digest and have no conflicting error marker.
+
+The audio advisory is specific to GPT Live 1.2 in independent check mode S.
+At 20 ms per frame, require an active caller already speaking at assistant
+onset. Allow gaps below 160 ms within a burst. Advise once after 600 ms
+cumulative overlap in a burst or a second separate overlap of at least
+320 ms. Never mute either leg. Runtime samples recent playback at input
+arrival. Aligned archive frames cannot reproduce scheduling or transport.
+
+For reproducibility, these are manually classified prior Astra peer findings
+and the first simulated advisory in milliseconds, indexed across the four groups.
+
+| Index | Peer finding times | Advisory |
+|---|---|---|
+| 4 | 45500, 57800 | 45960 |
+| 14 | none for overlap | 44440 |
+| 21 | 40000, 43600 | 40800 |
+| 24 | 13000, 16800, 31100 | 32220 |
+| 28 | 28500, 36000 | 34100 |
+| 36 | 17200 | 17800 |
+| 38 | 10900 | 13440 |
+| 39 | 28900 | 41280 |
+| 41 | 31500 | 33400 |
+| 42 | 45400 | 27240 |
+| 44 | 11200, 43400 | 47900 |
+
+All ten flagged calls triggered, with six within two seconds of a finding.
+This sample was used to tune the rule. A separate paired sample is needed
+to measure changes in interruptions, repeated greetings, unnecessary
+paraphrases, goal completion and report fidelity. Keep the same spoken name
+in both arms. Do not compare directly against historical desk1 calls as a
+controlled trial.
