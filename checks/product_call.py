@@ -88,17 +88,20 @@ class Caller(Recording):
             self.loop.close()
 
     def __call__(self, sock, addr, start):
-        self.seconds, _ = self.loop.run(
-            bridge(
-                self.ws,
-                self.config,
-                sock,
-                addr,
-                self.observe,
-                admitted=self.admitted,
-                checkpoint=lambda: self.pcm[-960:].tobytes(),
+        try:
+            self.seconds, _ = self.loop.run(
+                bridge(
+                    self.ws,
+                    self.config,
+                    sock,
+                    addr,
+                    self.observe,
+                    admitted=self.admitted,
+                    checkpoint=lambda: self.pcm[-960:].tobytes(),
+                )
             )
-        )
+        except TimeoutError as exc:
+            raise ValueError("phone deadline") from exc
 
 
 def exercise(row, phone, owner, other):
@@ -175,10 +178,17 @@ def exercise(row, phone, owner, other):
             raise SystemExit(0)
         print("FAIL report language rejected", flush=True)
         raise SystemExit(42)
-    if not body or body != item["summary"] or item["outcome"] != "complete":
-        raise ValueError("no verified delivery")
     if other.get(BASE + "calls/" + cid, timeout=4).status_code != 404:
         raise ValueError("foreign read")
+    if (
+        item["outcome"] == "partial"
+        and not item["summary"]
+        and brief.extract(sent, task or cid, False) == fallback
+    ):
+        print("FAIL partial phone session", flush=True)
+        raise SystemExit(44)
+    if not body or body != item["summary"] or item["outcome"] != "complete":
+        raise ValueError("no verified delivery")
     if task and result["result"] != body:
         raise ValueError("task mismatch")
     detail = owner.get(BASE + "calls/" + cid, timeout=4).json()
@@ -214,7 +224,19 @@ if __name__ == "__main__":
     row = asyncio.run(request("plan", {}))
     if row.get("capture_version") != 1:
         raise SystemExit("host capture upgrade required")
-    result = exercise(row, Caller(row["caller"]), owners[1], owners[2])
+    try:
+        result = exercise(row, Caller(row["caller"]), owners[1], owners[2])
+    except ValueError as exc:
+        if str(exc) not in {
+            "one-sided audio",
+            "remote BYE before local hangup",
+            "missing BYE ACK",
+            "caller fell behind",
+            "phone deadline",
+        }:
+            raise
+        print("FAIL phone interruption", str(exc), flush=True)
+        raise SystemExit(43) from None
     if asyncio.run(request("evidence", result)) != {"saved": True}:
         raise SystemExit("missing receipt")
     print("PASS product phone evidence", flush=True)

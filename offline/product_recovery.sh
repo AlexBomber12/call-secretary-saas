@@ -2,7 +2,7 @@
 # Single transient owner launch. No service is enabled at boot.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ && ( $2 == remaining-30.00 || $2 =~ ^continue-([1-9]|1[01])$ ) ]]
+[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ && ( $2 == remaining-30.00 || $2 =~ ^continue-([1-9]|1[01])(-isolated)?$ ) ]]
 [[ $(uname -m) == aarch64 && $EUID != 0 && $(id -un) != sg-audit ]]
 cd "$(git rev-parse --show-toplevel)"
 rev=$1

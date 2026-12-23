@@ -280,6 +280,105 @@ class Access(unittest.TestCase):
         self.assertFalse((self.root / "10.complete").exists())
         self.assertIn("rejected 10", (self.view / "state").read_text())
 
+    def _interruptions(self, failures, *, enabled=True, **overrides):
+        import subprocess
+        from product_recovery import series
+        from product_provider import schedule
+
+        self.visited = []
+
+        def run(i):
+            self.visited.append(i)
+            row = schedule()[i]
+            (self.root / f"{i}.started").write_text(row["id"])
+            folder = self.root / str(i)
+            folder.mkdir()
+            if i not in failures:
+                (self.root / f"{i}.complete").write_text(row["id"])
+                return
+            arm = "live" if row["profile"].startswith("gpt-live") else "realtime"
+            status = dict(
+                failure="LiveCloseTimeout",
+                phase="summary",
+                routes=["plan", "caller", arm, "summary"],
+                partial_ms=88000,
+                receipts={"caller": {"seconds": 87}},
+            )
+            code = 44
+            if arm == "realtime":
+                code = 43
+                status.update(
+                    failure="MediaInterrupted",
+                    phase="caller",
+                    routes=["plan", "caller", arm],
+                    receipts={},
+                )
+            status.update(overrides)
+            (folder / "status.json").write_text(json.dumps(status))
+            raise subprocess.CalledProcessError(
+                code,
+                [
+                    "docker",
+                    "run",
+                    "acceptance",
+                    "python3",
+                    "-u",
+                    "/checks/product_call.py",
+                ],
+            )
+
+        series(self.root, self.view, run, first=7, skip_isolated=enabled)
+
+    def test_isolated_interruptions_keep_reservations(self):
+        before = (self.root / "reserved.json").read_bytes()
+        self._interruptions({7, 9, 11})
+        self.assertEqual(self.visited, list(range(7, 12)))
+        self.assertEqual(before, (self.root / "reserved.json").read_bytes())
+        for i in (7, 9, 11):
+            self.assertEqual(
+                (self.root / f"{i}.started").read_bytes(),
+                (self.root / f"{i}.uncertain").read_bytes(),
+            )
+            self.assertFalse((self.root / f"{i}.complete").exists())
+        self.assertIn("interrupted 7,9,11", (self.view / "state").read_text())
+
+    def test_second_interruption_stops_before_next_attempt(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7, 8})
+        self.assertEqual(self.visited, [7, 8])
+        self.assertEqual((self.view / "state").read_text().strip(), "stopped 8")
+        self.assertTrue((self.root / "8.uncertain").exists())
+
+    def test_provider_error_is_not_an_interruption(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7}, failure="InvalidStatus")
+        self.assertEqual(self.visited, [7])
+
+    def test_generic_partial_cannot_advance(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7}, failure="MediaInterrupted")
+        self.assertEqual(self.visited, [7])
+
+    def test_default_still_stops_on_first_break(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7}, enabled=False)
+        self.assertEqual(self.visited, [7])
+
+    def test_missing_caller_receipt_blocks_close_timeout(self):
+        import subprocess
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._interruptions({7}, receipts={})
+        self.assertEqual(self.visited, [7])
+
     def test_quarantine(self):
         a = self.a
         a.check_campaign(self.root)

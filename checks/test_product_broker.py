@@ -345,6 +345,17 @@ os._exit(17)
                     "inconclusive",
                 )
 
+    def test_partial_is_not_proof_of_live_timeout(self):
+        a = Attempt({"profile": "gpt-live-1.2"}, None)
+        a.identities.update({"one", "two"})
+        a.receipts["caller"] = {"seconds": 80}
+        self.assertFalse(a.close_overdue(100))
+        a.close_started["live"] = 95
+        self.assertFalse(a.close_overdue(100))
+        self.assertTrue(a.close_overdue(103))
+        a.receipts["live"] = {"seconds": 80}
+        self.assertFalse(a.close_overdue(103))
+
     def test_budget_and_replay(self):
         with TemporaryDirectory() as d:
             root = Path(d)

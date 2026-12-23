@@ -216,6 +216,14 @@ class PeerBoundary:
         }
 
 
+class MediaInterrupted(Exception):
+    """The local phone leg closed after admission, before verified delivery."""
+
+
+class LiveCloseTimeout(Exception):
+    """Live failed to acknowledge an explicit close before the product deadline."""
+
+
 class Attempt:
     def __init__(self, row, provider):
         self.location = []
@@ -233,6 +241,16 @@ class Attempt:
         self.partial = getattr(provider, "partial", None)
         self.phase = "start"
         self.evidence = None
+        self.close_started = {}
+
+    def close_overdue(self, now):
+        return (
+            self.arm == "live"
+            and len(self.identities) == 2
+            and set(self.receipts) == {"caller"}
+            and "live" in self.close_started
+            and now - self.close_started["live"] >= 7.5
+        )
 
     def admit(self, kind):
         require(kind not in self.used and not self.done.is_set())
@@ -274,8 +292,12 @@ class Attempt:
                     require(
                         context["question"] == self.row["product"].get("title")
                         and context["speech"]
-                        and context["outcome"] == "complete"
                     )
+                    if context["outcome"] == "partial" and self.close_overdue(
+                        asyncio.get_running_loop().time()
+                    ):
+                        raise LiveCloseTimeout()
+                    require(context["outcome"] == "complete")
                     result = await self.provider.summary(body)
                     require(
                         result["status"] == "completed"
@@ -407,6 +429,13 @@ class Attempt:
                     try:
                         raw = await channel.recv()
                     except EOFError:
+                        if (
+                            kind == "caller"
+                            and identity
+                            and len(self.identities) == 2
+                            and not boundary.pending
+                        ):
+                            raise MediaInterrupted() from None
                         require(not live and identity)
                         self.receipts[kind] = meter.receipt()
                         return
@@ -435,6 +464,8 @@ class Attempt:
                         requested = True
                     await upstream.send(raw)
                     if requested:
+                        if not boundary.pending:
+                            self.close_started[kind] = asyncio.get_running_loop().time()
                         await asyncio.Future()
                 raise ValueError("send limit")
 
@@ -527,8 +558,10 @@ class Attempt:
                     tasks, return_when=asyncio.FIRST_COMPLETED, timeout=140
                 )
                 require(finished)
-                for task in finished:
-                    task.result()
+                # Give upstream errors priority over a simultaneous local EOF.
+                for task in tasks:
+                    if task in finished:
+                        task.result()
                 require(kind in self.receipts)
             finally:
                 for task in tasks:

@@ -274,10 +274,22 @@ withheld report with verified fallback and isolation. Require the exact
 attempt ID, rejection phase, expected routes and receipts including ASR
 usage for Realtime. Preserve the start as uncertain, record a failed
 language outcome and proceed to the next untouched index without judging
-or retrying the failure. Other errors still stop the batch. Russian
+or retrying the failure. By default all other errors stop the batch. Russian
 reports with weak Cyrillic classification get a second offline check
 against eight Cyrillic languages before withholding delivery.
 The existing viewer expiry does not reset. No remote command capability.
+
+The owner can explicitly use `continue-N-isolated` for the same cursor.
+Exit 43 requires a matching local caller disconnect after both sessions
+were admitted. Exit 44 requires a partial result with verified fallback,
+a caller receipt and an overdue Live close without a receipt. Allow up
+to eight seconds for the close receipt without extending the 119-second
+phone recording. A partial result alone never authorizes continuation.
+Keep each interruption uncertain, preserve the full reservation and
+diagnostics, and skip scoring. Two consecutive interruptions in this
+launch stop the batch before the next start. Provider errors, unexpected
+routes, isolation failures and inconsistent ledger state still stop it.
+A finished batch may list interrupted or rejected rows.
 
 Only synthetic PBX routes have the longer 150/140 second absolute limits.
 The 120 second media budget, 8 second ringing timeout and 6 second silence

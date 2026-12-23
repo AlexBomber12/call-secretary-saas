@@ -118,8 +118,63 @@ def verified_rejection(root, view, i, exc):
     return bool(responses) and all(tokens(r) for r in responses.values())
 
 
-def series(root, view, run, first=0):
+def verified_interruption(root, view, i, exc):
+    if exc.returncode not in (43, 44) or exc.cmd[-4:] != [
+        "acceptance",
+        "python3",
+        "-u",
+        "/checks/product_call.py",
+    ]:
+        return False
+    row = schedule()[i]
+    arm = "live" if row["profile"].startswith("gpt-live") else "realtime"
+    marker = root / f"{i}.started"
+    if marker.read_text() != row["id"] or (root / f"{i}.complete").exists():
+        return False
+    if json.loads((root / "reserved.json").read_bytes()) != reservation(CONFIRM):
+        return False
+    status = json.loads((view / f"{i}-status.json").read_bytes())
+    phase = status.get("phase")
+    legs = {"caller", arm}
+    routes = legs | {"plan"}
+    receipts = status["receipts"]
+    if exc.returncode == 44:
+        routes.add("summary")
+        seconds = receipts.get("caller", {}).get("seconds")
+        matched = (
+            arm == "live"
+            and phase == "summary"
+            and status.get("failure") == "LiveCloseTimeout"
+            and set(receipts) == {"caller"}
+            and type(seconds) in (float, int)
+            and 0 < seconds <= 140
+        )
+    else:
+        matched = (
+            phase == "caller"
+            and status.get("failure") == "MediaInterrupted"
+            and set(receipts) <= {arm}
+        )
+    return (
+        matched
+        and set(status["routes"]) == routes
+        and type(status["partial_ms"]) is int
+        and 0 < status["partial_ms"] <= 119000
+        and not any(
+            (root / str(i) / name).exists()
+            for name in (
+                "summary.started",
+                "owner.started",
+                "peer.started",
+                "result.json",
+            )
+        )
+    )
+
+
+def series(root, view, run, first=0, *, skip_isolated=False):
     rejected = []
+    interruptions = []
     for i in range(first, COUNT):
         share(view, "state", f"running {i}\n".encode())
         try:
@@ -130,14 +185,25 @@ def series(root, view, run, first=0):
                     if (root / str(i)).is_dir():
                         publish(root, view, i)
             except subprocess.CalledProcessError as exc:
-                if not first or not verified_rejection(root, view, i, exc):
+                if first and verified_rejection(root, view, i, exc):
+                    rejected.append(str(i))
+                elif (
+                    first
+                    and skip_isolated
+                    and verified_interruption(root, view, i, exc)
+                ):
+                    interruptions.append(i)
+                else:
                     raise
                 save(root / f"{i}.uncertain", (root / f"{i}.started").read_bytes())
-                rejected.append(str(i))
+                if interruptions[-2:] == [i - 1, i]:
+                    raise
         except BaseException:
             share(view, "state", f"stopped {i}\n".encode())
             raise
     suffix = " rejected " + ",".join(rejected) if rejected else ""
+    if interruptions:
+        suffix += " interrupted " + ",".join(map(str, interruptions))
     share(view, "state", ("finished" + suffix + "\n").encode())
 
 
@@ -148,7 +214,7 @@ def main():
         and sys.argv[1] == "approved-recovery-12"
         and (
             sys.argv[3] == CONFIRM
-            or re.fullmatch("continue-([1-9]|1[01])", sys.argv[3])
+            or re.fullmatch("continue-([1-9]|1[01])(-isolated)?", sys.argv[3])
         )
     )
     revision = sys.argv[2]
@@ -239,7 +305,13 @@ def main():
                 journals(RECOVERY, VIEW, i)
 
         try:
-            series(RECOVERY, VIEW, execute, first)
+            series(
+                RECOVERY,
+                VIEW,
+                execute,
+                first,
+                skip_isolated=sys.argv[3].endswith("-isolated"),
+            )
         finally:
             bundle(VIEW)
 
