@@ -12,7 +12,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
 from product_broker import (
-    BLIND, BLIND_RUNS,
+    BLIND, BLIND_RUNS, OBSERVE, control,
     Partial,
     Attempt,
     COUNT,
@@ -32,6 +32,7 @@ RECOVERY = Path("/var/lib/cs-product-recovery-12")
 WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 
+OBSERVER = "gpt-6.1-terra"
 CONTEXT = ("context-medium", "context-low", *BLIND)
 
 
@@ -47,7 +48,7 @@ def review_case(row):
 def holdout_rows(mode):
     from holdout import CASES
     from live_phone import setup
-    offset = 6 * BLIND.index(mode)
+    offset = 6 * (BLIND.index(mode) % 2)
     cases = list(CASES.items())[offset:offset + 6]
     for i, (name, (lang, direction, role, goal, _)) in enumerate(cases):
         style = tuple(profiles.STYLES)[i % 3]
@@ -200,11 +201,21 @@ class Provider:
     def __init__(self, key, out):
         self.key = key
         self.out = out
+        self.configure_check({})
+
+    def configure_check(self, row):
+        from sufficiency import LUNA
+
+        experiment, arm = row.get("experiment"), row.get("arm")
+        self.disabled = control(experiment, arm)
+        self.legacy = experiment in BLIND_RUNS and arm == "A" and not self.disabled
+        self.model = OBSERVER if experiment in tuple(m + "-v1" for m in OBSERVE) else LUNA
 
     def check(self, n, snap):
         from sufficiency import assess
 
-        return assess(self.key, self.out, n, snap, legacy=getattr(self, "legacy", False))
+        require(not self.disabled)
+        return assess(self.key, self.out, n, snap, legacy=self.legacy, model=self.model)
 
     def socket(self, kind):
         require(kind in ("caller", "live", "realtime"))
@@ -333,7 +344,7 @@ def worker(i, *, recovery=False):
     out = root / str(i)
     save(out / "claimed", b"")
     provider = Provider(profiles.pilot.credential(), out)
-    provider.legacy = row.get("experiment") in BLIND_RUNS and row["arm"] == "A"
+    provider.configure_check(row)
     provider.partial = Partial(out)
     attempt = Attempt(row, provider)
     try:

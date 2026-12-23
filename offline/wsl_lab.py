@@ -15,7 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
-from product_broker import BLIND, BLIND_RUNS, CONFIRM, require, save, reserve, reservation
+from product_broker import OBSERVE, BLIND, BLIND_RUNS, CONFIRM, require, save, reserve, reservation
 from product_provider import CONTEXT, ROOT, WHEEL, admit, schedule
 from product_recovery import resume, series
 from product_diagnostics import export, bundle
@@ -259,6 +259,24 @@ def usable(samples):
     )
 
 
+def observer_budget(root, i, enabled):
+    # Upper bounds including write rate, framing and full output, even for Astra.
+    # A missing receipt never releases a reservation.
+    from report_matrix import cost
+
+    summary, check = 160_000_000, 120_000_000
+    reserved = summary + (4 * check if enabled else 0)
+    for k in range(i):
+        d = root / str(k)
+        for marker in [*d.glob("check-*.started"), *d.glob("summary.started")]:
+            report = marker.name == "summary.started"
+            path = marker.with_suffix(".response.json" if report else ".json")
+            data = json.loads(path.read_bytes()) if path.exists() else {}
+            reserved += (cost(data) if data.get("usage", {}).get("input_tokens_details")
+                         else summary if report else check)
+    require(reserved <= 2_000_000_000)
+
+
 def native_budget(root, i, *, quarantine=False):
     # Nanodollars. Reserve all observer requests, plus four native responses
     # and one in flight at disconnect at full context before admitting another.
@@ -460,6 +478,8 @@ def main():
                 limits = {"usd": 2, "observer_max": 48, "astra_reports": 12}
                 if context:
                     limits["mode"] = context
+                    if context in OBSERVE:
+                        limits["observer_max"] = 24
                 if first == 0:
                     save(text_hold, json.dumps(limits).encode())
                 require(json.loads(text_hold.read_bytes()) == limits)
@@ -476,6 +496,8 @@ def main():
                 require(json.loads(text_hold.read_bytes()) == limits)
 
             def run(i):
+                if context in OBSERVE:
+                    observer_budget(root, i, schedule()[i]["arm"] == "B")
                 if native:
                     native_budget(root, i, quarantine=recovery)
                 stack.diagnostics = (view, i)

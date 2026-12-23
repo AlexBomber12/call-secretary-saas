@@ -8,7 +8,7 @@ param(
   [switch]$TurnsAB,
   [switch]$TimingAB,
   [ValidateSet('low','medium')][string]$ContextAB,
-  [ValidateSet('blind1','blind2')][string]$Holdout,
+  [ValidateSet('blind1','blind2','observe1','observe2')][string]$Holdout,
   [switch]$ObserverFiveDollarBudget,
   [switch]$EvidenceDollarBudget,
   [switch]$ShortDollarBudget,

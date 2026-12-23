@@ -141,20 +141,22 @@ def request(n, snap, *, legacy=False, model=LUNA):
     return body
 
 
-def assess(key, folder, n, snap, *, legacy=False):
+def assess(key, folder, n, snap, *, legacy=False, model=LUNA):
     import transport
     from product_broker import save, require
 
-    body = request(n, snap, legacy=legacy)
+    body = request(n, snap, legacy=legacy, model=model)
     save(folder / f"check-{n}.started", b"")
     start = time.monotonic()
-    result = {"gap": None}
+    result = {"gap": None, "model": model}
     try:
         answer = transport._responses(key, body, timeout=4)
         require(answer["status"] == "completed" and answer["model"] == body["model"])
         result["usage"] = {
             k: answer["usage"][k] for k in ("input_tokens", "output_tokens")
         }
+        if "input_tokens_details" in answer["usage"]:
+            result["usage"]["input_tokens_details"] = answer["usage"]["input_tokens_details"]
         (msg,) = [o for o in answer["output"] if o["type"] == "message"]
         (content,) = msg["content"]
         require(content["type"] == "output_text")

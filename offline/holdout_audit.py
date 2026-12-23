@@ -7,13 +7,13 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import product_provider as provider
 from turn_audit import BASE, cost, read, require, review
-from product_broker import BLIND
+from product_broker import BLIND, OBSERVE, control
 
 
-def collect(base):
+def collect(base, modes=BLIND[:2]):
     records = []
     revisions = set()
-    for mode in BLIND:
+    for mode in modes:
         root = base / (mode + "-v1")
         revisions.add((root / "revision").read_text())
         with patch.dict(os.environ, {"CS_LIVE_AB": mode}):
@@ -38,9 +38,15 @@ def collect(base):
                 usd += cost(raw) / 1e9
             checks = list(d.glob("check-*.started"))
             require(len(checks) <= 4 and not (d / "floor_once.ack").exists())
+            if control(row["experiment"], row["arm"]):
+                require(not checks and not list(d.glob("check_*.ack")))
             for marker in checks:
-                usage = read(marker.with_suffix(".json")).get("usage")
-                if usage:
+                receipt = read(marker.with_suffix(".json"))
+                usage = receipt.get("usage")
+                if mode in OBSERVE:
+                    require(row["arm"] == "B" and receipt["model"] == provider.OBSERVER)
+                    usd += cost(receipt) / 1e9 if usage else .12
+                elif usage:
                     usd += (usage["input_tokens"] * .125 + usage["output_tokens"] * .5) / 1e6
                 else:
                     usd += .002
@@ -55,7 +61,8 @@ def collect(base):
 
 
 if __name__ == "__main__":
-    data = collect(BASE)
+    require(sys.argv[1:] in ([], ["observe"]))
+    data = collect(BASE, OBSERVE if sys.argv[1:] else BLIND[:2])
     for record in data:
         print(*record.values())
     for arm in "AB":

@@ -46,6 +46,28 @@ class Holdout(unittest.TestCase):
                 self.assertEqual(sum(r["direction"] == "inbound" for r in rows), 6)
         self.assertEqual(len(ids), 24)
 
+    def test_observer_control(self):
+        names = set()
+        for mode in ("observe1", "observe2"):
+            with patch.dict(os.environ, {"CS_LIVE_AB": mode}):
+                rows = provider.schedule()
+                self.assertEqual(len(rows), 12)
+                self.assertEqual(sum(r["arm"] == "A" for r in rows[::2]), 3)
+                for a, b in zip(rows[::2], rows[1::2]):
+                    self.assertEqual(provider.review_case(a), provider.review_case(b))
+                    self.assertEqual(a["caller"], b["caller"])
+                    self.assertEqual(a["product"], b["product"])
+                    self.assertEqual({a["arm"], b["arm"]}, {"A", "B"})
+                    names.add(a["scenario"])
+                    for row in (a, b):
+                        self.assertEqual(wsl_lab.variant(row), "quiet-low")
+                        self.assertEqual(product_broker.control(row["experiment"], row["arm"]),
+                                         row["arm"] == "A")
+                        self.assertTrue(product_broker.astra_report(row["experiment"]))
+                        self.assertNotIn(row["id"], json.dumps(provider.review_case(row)))
+        self.assertEqual(len(names), 12)
+        self.assertFalse(product_broker.control("blind1-v1", "A"))
+
     def test_observer_change_only(self):
         snap = dict(brief="Is it possible?", turns=[dict(other="Only on weekdays.")])
         a = sufficiency.request(1, snap, legacy=True)

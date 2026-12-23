@@ -15,8 +15,13 @@ COUNT = 12
 CAP = 100_000_000
 
 
-BLIND = ("blind1", "blind2")
+OBSERVE = ("observe1", "observe2")
+BLIND = ("blind1", "blind2", *OBSERVE)
 BLIND_RUNS = tuple(mode + "-v1" for mode in BLIND)
+
+
+def control(experiment, arm):
+    return experiment in ("observe1-v1", "observe2-v1") and arm == "A"
 
 
 def quiet_arm(experiment, arm):
@@ -497,7 +502,7 @@ class Attempt:
             requested = False
             advisor = None
             queries = []
-            if kind == "live" and (context or (experiment, arm) in (
+            if kind == "live" and not control(experiment, arm) and (context or (experiment, arm) in (
                 ("timing-v1", "A"),
                 ("timing-v1", "B"),
                 ("turns-v1", "B"),
