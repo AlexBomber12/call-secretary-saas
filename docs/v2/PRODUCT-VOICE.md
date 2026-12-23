@@ -764,3 +764,90 @@ removed the false rejection in sufficiency-v1/7. This is a regression sample,
 not a general estimate of language detection accuracy. Recheck with
 `cargo run --offline --locked --example report_matrix` and
 `cargo test --locked --offline --test voice_profiles`.
+
+## Owner report and Live 1.2 reply timing after turns-v1
+
+The shared policy in `src/report.json` leads with the outcome, keeps
+requests, material conditions, corrections, deadlines and uncertainty,
+limits claims to what the other party confirmed and avoids unsolicited
+advice. It retains the workspace language cue and the distinction between
+the assistant's question and the other party's answer. Both report paths
+use this revision. Their models, budgets and language checks are unchanged.
+The historical replay reads `archive_policy_v1`. The 59 short reports above
+precede the scope and request changes. No quality score transfers to this
+revised wording.
+
+For the synthetic Live 1.2 secretary, use native full duplex and request
+`session.speech_eagerness=low` on session.start. Verify it on session.started
+before accepting media. This affects the decision to begin during a pause.
+It does not set speaking speed or guarantee immediate yielding. Keep the
+simulated caller, Realtime profiles and production routing unchanged.
+Use Q for goal advice without custom overlap detection. Keep S only as a
+historical experimental control. The local TurnsAB rehearsal exercises S
+to cover its extra wire messages. It cannot measure conversation quality.
+
+[OpenAI session controls](https://developers.openai.com/api/docs/guides/live-conversations)
+require a new session to change timing. [OpenAI prompting](https://developers.openai.com/api/docs/guides/live-prompting)
+distinguishes quiet context from instructions that can interrupt speech.
+[ElevenLabs](https://elevenlabs.io/docs/eleven-agents/customization/conversation-flow)
+separates eagerness and interruptions. [Vapi](https://docs.vapi.ai/customization/voice-pipeline-configuration)
+has separate start and stop plans. [Retell](https://docs.retellai.com/integrate-llm/overview)
+can discard a pending reply when the caller continues. Avoid stacking
+another voice detector on Live or indiscriminately clearing queued audio.
+
+### Timing audit of the closed series
+
+On turns-v1 the 13 goal hint acknowledgements had recent signal on the
+other party alone 9 times, the secretary alone once, both once and neither
+twice. The separate floor ACK in case 4 followed caller activity alone.
+ACK time is broker receipt time. It does not show when a model used the
+hint, who interrupted, or whether the overlap was disruptive.
+
+Read-only reproduction in CSFamilyLab (40 ms frames aligned to the ACK,
+the review.metrics amplitude threshold and a descriptive 3/5 window).
+No audio or transcript leaves the machine.
+
+```python
+import hashlib
+import json
+import wave
+from array import array
+from collections import Counter
+from pathlib import Path
+
+root = Path("/var/lib/cs-wsl-lab/turns-v1")
+counts = Counter()
+for index in range(12):
+    folder = root / str(index)
+    evidence = json.loads((folder / "result.json").read_bytes())["evidence"]
+    audio = folder / "phone.wav"
+    assert evidence["channels"] == ["caller", "secretary"]
+    assert hashlib.sha256(audio.read_bytes()).hexdigest() == evidence["wav_sha256"]
+    with wave.open(str(audio)) as stream:
+        assert stream.getparams()[:3] == (2, 2, 24000)
+        assert stream.getnframes() == 24 * evidence["duration_ms"]
+        for ack in sorted(folder.glob("*.ack")):
+            ms = json.loads(ack.read_bytes())["ms"]
+            assert 200 <= ms <= evidence["duration_ms"]
+            stream.setpos((ms - 200) * 24)
+            frames = [array("h", stream.readframes(960)) for _ in range(5)]
+            active = [
+                sum(max(f[c::2]) - min(f[c::2]) >= 600 for f in frames)
+                for c in range(2)
+            ]
+            print(index, ack.stem, ms, active)
+            if ack.stem.startswith("check_"):
+                counts[tuple(n >= 3 for n in active)] += 1
+print(counts)
+```
+
+For a separately authorized matched comparison use new sessions with
+medium versus low, Q on both, the same opening, caller settings and goals.
+Include within-sentence hesitation, a real correction while the secretary
+speaks, short acknowledgements, and an actual end of turn. Review from
+the phone side. Count premature starts, missed corrections and unnecessary
+stops on backchannels separately. Compare time to yield, delay after a
+completed answer and success on the owner's goal. Report unclear events.
+Do not optimize total overlap alone. Test quiet factual context via
+`session.thinking.append` separately from timing. Existing goal hints are
+instructions, so simply changing the event type would change their meaning.
