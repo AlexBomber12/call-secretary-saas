@@ -8,6 +8,24 @@ import wsl_lab as lab
 
 
 class Local(unittest.TestCase):
+    def test_balanced_live_only(self):
+        from product_provider import schedule
+        from unittest.mock import patch
+
+        base = schedule()
+        with patch.dict("os.environ", {"CS_LIVE_AB": "1"}):
+            rows = schedule()
+        self.assertEqual(len(rows), 12)
+        self.assertFalse({x["id"] for x in rows} & {x["id"] for x in base})
+        self.assertEqual([x["arm"] for x in rows[::2]], list("ABABAB"))
+        for a, b in zip(rows[::2], rows[1::2]):
+            self.assertEqual({a["arm"], b["arm"]}, {"A", "B"})
+            self.assertEqual(a["profile"], "gpt-live-1.2")
+            self.assertEqual(
+                {k: v for k, v in a.items() if k not in ("id", "arm")},
+                {k: v for k, v in b.items() if k not in ("id", "arm")},
+            )
+
     def test_isolation(self):
         cmd = lab.worker_command(
             "csp0123456789abcdef-acceptance", Path("/tmp/lab"), 0, "none", "cs-test"

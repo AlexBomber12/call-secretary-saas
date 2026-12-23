@@ -55,7 +55,7 @@ def worker_command(image, root, i, network, name, *, review=False):
         and re.fullmatch("csp[0-9a-f]{16}-acceptance", image)
     )
     out = root / str(i)
-    extra = []
+    extra = ["-e", "CS_LIVE_AB=1"] if os.getenv("CS_LIVE_AB") == "1" else []
     if review:
         require(
             json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM)
@@ -67,7 +67,7 @@ def worker_command(image, root, i, network, name, *, review=False):
             == schedule()[i]["id"]
         )
         require(not (root / f"{i}.complete").exists())
-        extra = ["-v", f"{marker}:{ROOT}/{i}.uncertain:ro"]
+        extra += ["-v", f"{marker}:{ROOT}/{i}.uncertain:ro"]
     return [
         "docker",
         "--context",
@@ -136,6 +136,8 @@ def attempt(stack, root, i, key, probe=False):
     cmd = worker_command(image, root, i, "none" if probe else "bridge", name)
     print(f"{i + 1}/12 {row['scenario']} {row['profile']} probe={probe}", flush=True)
     stack.configure(row["profile"], out / "socket")
+    if "arm" in row:
+        stack.config["services"]["voice"]["environment"]["CS_INITIATIVE"] = row["arm"]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, env=stack.env) as proc:
         try:
             proc.stdin.write(key_line(key))
@@ -226,6 +228,11 @@ def main():
     )
     mode, sha = sys.argv[1:]
     require(re.fullmatch("[a-f0-9]{40}", sha))
+    os.environ.pop("CS_LIVE_AB", None)
+    ab = mode.startswith("live-ab-")
+    if ab:
+        os.environ["CS_LIVE_AB"] = "1"
+        mode = mode.removeprefix("live-ab-")
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid)
     os.umask(0o077)
@@ -252,6 +259,10 @@ def main():
             prepare(trial, sha, 0)
             for model in MODELS:
                 stack.configure(model)
+                if ab:
+                    stack.config["services"]["voice"]["environment"][
+                        "CS_INITIATIVE"
+                    ] = "B" if model == MODELS[0] else "A"
                 if model == MODELS[0]:
                     stack.run("build", timeout=2400)
                 stack.call()
@@ -262,8 +273,8 @@ def main():
             review_probe(stack, trial)
         if paid:
             first = int(paid[1])
-            root = BASE / "campaign"
-            view = BASE / "view"
+            root = BASE / ("initiative-v1" if ab else "campaign")
+            view = BASE / ("initiative-view" if ab else "view")
             view.mkdir(exist_ok=True)
             prepare(root, sha, first)
 

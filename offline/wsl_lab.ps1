@@ -1,6 +1,7 @@
 param(
   [ValidateSet('check','rehearse','store-key','paid')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
+  [switch]$LiveAB,
   [switch]$NewThirtyDollarCampaign
 )
 $ErrorActionPreference='Stop'
@@ -27,13 +28,14 @@ try {
     git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
-    Write-Output "WSL CSFamilyLab $sha $Mode"
+    $prefix=if ($LiveAB) {'live-ab-'} else {''}
+    Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -eq 'paid') {
         $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))
         $cred=[pscredential]::new('lab',$secret)
-        $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "approved-new-30-$First" $sha
+        $cred.GetNetworkCredential().Password | wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "${prefix}approved-new-30-$First" $sha
     } else {
-        wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive $Mode $sha
+        wsl.exe -d CSFamilyLab -u root --exec sh -c $entry sh $archive "$prefix$Mode" $sha
     }
     if ($LASTEXITCODE) { throw 'Lab stopped. Check state before any continuation.' }
 } finally {

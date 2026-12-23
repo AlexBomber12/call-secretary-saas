@@ -33,6 +33,21 @@ WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 def schedule():
     rows = list(product_compare.plan(True))
+    if os.getenv("CS_LIVE_AB") == "1":
+        paired = []
+        for n in range(0, len(rows), 2):
+            a, b = rows[n : n + 2]
+            require(
+                a["scenario"] == b["scenario"]
+                and a["product"] == b["product"]
+                and a["caller"] == b["caller"]
+            )
+            for arm in "AB" if n % 4 == 0 else "BA":
+                identity = hashlib.sha256(
+                    f"initiative-v1/{a['scenario']}/{arm}".encode()
+                ).hexdigest()[:20]
+                paired.append(dict(a, id=identity, profile="gpt-live-1.2", arm=arm))
+        rows = paired
     require(len(rows) == COUNT == len({r["id"] for r in rows}))
     return rows
 
@@ -90,6 +105,8 @@ class Provider:
     async def summary(self, body):
         summary_request(body)
         save(self.out / "summary.started", b"")
+        if os.getenv("CS_LIVE_AB") == "1":
+            record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)
         require(response["model"] == body["model"])

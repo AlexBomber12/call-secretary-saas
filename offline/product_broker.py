@@ -402,6 +402,13 @@ class Attempt:
         if kind == "caller":
             require(first == self.row["caller"])
         else:
+            if "arm" in self.row:
+                prompt = session["instructions"].split("Assistant name ", 1)[0]
+                require(self.row["arm"] in ("A", "B") and kind == "live")
+                require(("goal remains blocked" in prompt) == (self.row["arm"] == "B"))
+                require(
+                    ("Ask a concise follow-up" in prompt) == (self.row["arm"] == "A")
+                )
             require(f"Opening language: {self.row['lang']}." in session["instructions"])
             require(
                 not session.get("tools")

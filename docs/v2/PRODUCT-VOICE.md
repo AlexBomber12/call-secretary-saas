@@ -381,3 +381,34 @@ The isolated interruption rule applies from the first row. No automatic
 retries, ledger reset or cross-host budget synchronization. Do not start
 the same campaign on another host. Apply the same 30-day evidence
 retention as Spark. Keep reservation and start markers for replay protection.
+
+### Live initiative comparison v1
+
+The A and B arms use the same short opening, role, goals, voice and report
+contract. A keeps the original follow-up rule. B asks for a way forward
+when a concrete clue suggests that the goal is blocked. Only synthetic
+Live 1.2 probes can select B. Three pairs start with A and three with B.
+The broker checks the instruction actually received. The peer and both
+judge requests omit the arm. Spontaneous peer answers can differ.
+
+Before comparing, count a useful clarification only when the secretary
+elicits a missing actionable condition or alternative. Distinguish volunteered
+facts. Check practical entry, collection after closure, the shuttle deadline,
+precise meeting point and earlier depot pickup. Choir is the stopping
+control. Record unsupported conclusions, delays and overreach separately.
+Do not score a missing recording as a loss. Six pairs are exploratory.
+
+Run `./offline/wsl_lab.ps1 rehearse -LiveAB` offline. With a separate
+explicit reservation only, use `./offline/wsl_lab.ps1 paid -LiveAB -NewThirtyDollarCampaign`.
+Paths under /var/lib/cs-wsl-lab are initiative-v1 and initiative-view.
+Use the same revision and exact next untouched index with -First after
+diagnosis. The synthetic summary.input.json follows the audio retention window.
+
+Apply migration 022 before the voice and worker binaries. The nullable
+assistant_before on each utterance is report context with the same workspace,
+fence and deletion path. API and MCP continue to return caller speech.
+Use the old binaries with the nullable column retained to roll back.
+No historical backfill. The assistant text is a contextual hint only.
+It requires output audio sent to AudioSocket with no unsent queue at
+the input boundary. Network playback, audibility and precise turn alignment
+are not guaranteed. Missing context never constitutes agreement.
