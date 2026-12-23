@@ -101,6 +101,45 @@ const INITIATIVE_A: &str = "Ask a concise follow-up only within the delegated pu
 const INITIATIVE_B: &str = "Stay within the delegated purpose. If the goal remains blocked or a practical step is missing, use a clue in the reply to ask one short question about a way forward. Follow the answer until the owner knows how to act or the other party cannot help. Stop when the message is sufficient.";
 
 pub fn initiative_variant(start: &mut V) -> Result<()> {
+    replace_initiative(start, INITIATIVE_B)
+}
+
+#[derive(Clone, Copy)]
+pub enum GoalSource {
+    Brief,
+    Message,
+}
+
+impl GoalSource {
+    pub fn from_brief(brief: Option<&str>) -> Self {
+        if brief.is_some() {
+            Self::Brief
+        } else {
+            Self::Message
+        }
+    }
+
+    // Only the source is selected here. The model maintains the test privately
+    // as speech arrives. Never interpolate caller or task text into policy.
+    pub fn apply(self, start: &mut V) -> Result<()> {
+        let source = match self {
+            Self::Brief => {
+                "From the approved brief identify the actual outcome and binding constraints, distinct from any proposed method."
+            }
+            Self::Message => {
+                "From the incoming message identify what changed and whether the owner needs to act. A complete notice alone is enough when no action is requested."
+            }
+        };
+        replace_initiative(
+            start,
+            &format!(
+                "Goal test (silent). {source} Define the minimum evidence the owner needs to decide or act, without assuming preferences. After each answer update that test using the latest corrections. Before closing, check: can I give the owner a usable answer including how to proceed, or a decisive reason the outcome is impossible? One blocked route alone does not settle this. If unresolved, ask one short question targeting the most consequential gap, following clues within scope. Recheck after the reply. Stop on sufficient evidence, refusal or no progress. Leave uncertainty open."
+            ),
+        )
+    }
+}
+
+fn replace_initiative(start: &mut V, replacement: &str) -> Result<()> {
     let policy = start["session"]["instructions"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("missing instructions"))?;
@@ -111,7 +150,7 @@ pub fn initiative_variant(start: &mut V) -> Result<()> {
             .unwrap_or_default()
             .contains(INITIATIVE_A)
     );
-    start["session"]["instructions"] = json!(policy.replacen(INITIATIVE_A, INITIATIVE_B, 1));
+    start["session"]["instructions"] = json!(policy.replacen(INITIATIVE_A, replacement, 1));
     Ok(())
 }
 pub fn session(s: &V, approved: Option<&str>) -> V {

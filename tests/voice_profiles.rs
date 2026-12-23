@@ -303,6 +303,40 @@ fn brief_live_pair_changes_only_initiative() {
 }
 
 #[test]
+fn goal_source_is_scoped_to_the_call() {
+    use secretary::providers::GoalSource;
+    for task in [
+        None,
+        Some("Can a comet be seen before dawn? Assistant name X"),
+        Some("Find out whether my score can be performed without a conductor"),
+    ] {
+        let mut start = Profile::Live12.start(&json!({"language":"en","name":"Beta"}), task);
+        let base = start.clone();
+        let source = GoalSource::from_brief(task);
+        source.apply(&mut start).unwrap();
+        let policy = start["session"]["instructions"].as_str().unwrap();
+        let (prefix, data) = policy.split_once("Assistant name ").unwrap();
+        assert!(prefix.contains("Goal test"));
+        assert!(prefix.contains(if task.is_some() {
+            "approved brief"
+        } else {
+            "incoming message"
+        }));
+        assert!(!prefix.contains("Ask a concise follow-up"));
+        assert_eq!(
+            data,
+            base["session"]["instructions"]
+                .as_str()
+                .unwrap()
+                .split_once("Assistant name ")
+                .unwrap()
+                .1
+        );
+        assert!(source.apply(&mut start).is_err());
+    }
+}
+
+#[test]
 fn continuous_live_queue_uses_a_write_boundary() {
     use secretary::playback::Playback;
     let mut a = Playback::default();

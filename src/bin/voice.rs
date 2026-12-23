@@ -444,9 +444,16 @@ async fn conversation(
         None => session(&c.settings, c.approved.as_deref()),
     };
     let mut start = start;
-    if std::env::var("CS_INITIATIVE").as_deref() == Ok("B") {
-        ensure!(probe == Some(voice_profile::Profile::Live12));
-        secretary::providers::initiative_variant(&mut start)?;
+    match std::env::var("CS_INITIATIVE").as_deref() {
+        Ok("B" | "G") if probe != Some(voice_profile::Profile::Live12) => {
+            anyhow::bail!("Live probe required")
+        }
+        Ok("B") => secretary::providers::initiative_variant(&mut start)?,
+        Ok("G") => {
+            secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
+        }
+        Ok("A") | Err(std::env::VarError::NotPresent) => (),
+        _ => anyhow::bail!("invalid initiative variant"),
     }
     ws.send(Message::text(start.to_string())).await?;
     let mut questions = std::collections::HashMap::new();
