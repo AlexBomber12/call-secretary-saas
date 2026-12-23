@@ -32,8 +32,16 @@ WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 
 def schedule():
-    rows = list(product_compare.plan(True))
-    if os.getenv("CS_LIVE_AB") == "1":
+    mode = os.getenv("CS_LIVE_AB")
+    require(mode in (None, "1", "goals"))
+    goals = mode == "goals"
+    rows = list(
+        product_compare.plan(
+            True, selection=product_compare.GOALS if goals else product_compare.PILOT
+        )
+    )
+    if mode:
+        experiment = "goals-v1" if goals else "initiative-v1"
         paired = []
         for n in range(0, len(rows), 2):
             a, b = rows[n : n + 2]
@@ -44,9 +52,17 @@ def schedule():
             )
             for arm in "AB" if n % 4 == 0 else "BA":
                 identity = hashlib.sha256(
-                    f"initiative-v1/{a['scenario']}/{arm}".encode()
+                    f"{experiment}/{a['scenario']}/{arm}".encode()
                 ).hexdigest()[:20]
-                paired.append(dict(a, id=identity, profile="gpt-live-1.2", arm=arm))
+                paired.append(
+                    dict(
+                        a,
+                        id=identity,
+                        profile="gpt-live-1.2",
+                        arm=arm,
+                        experiment=experiment,
+                    )
+                )
         rows = paired
     require(len(rows) == COUNT == len({r["id"] for r in rows}))
     return rows
@@ -105,7 +121,7 @@ class Provider:
     async def summary(self, body):
         summary_request(body)
         save(self.out / "summary.started", b"")
-        if os.getenv("CS_LIVE_AB") == "1":
+        if os.getenv("CS_LIVE_AB") in ("1", "goals"):
             record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)

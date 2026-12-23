@@ -414,3 +414,24 @@ the preceding caption only if that byte position has been written by the
 time we persist the reply. Later silence does not invalidate the snapshot.
 Realtime requires a drained matching part at speech start. Network playback, audibility and precise turn alignment
 are not guaranteed. Missing context never constitutes agreement.
+
+## Goal comparison v1
+
+Run `./offline/wsl_lab.ps1 rehearse -GoalAB` in CSFamilyLab. Paid mode needs its own
+explicit $30 authorization, `-NewThirtyDollarCampaign` and the first unused cursor.
+The goals-v1 ledger and goals-view are independent of initiative-v1. No paid retries.
+The broker checks the policy before forwarding the product session. A is the default.
+B selects G on the Live probe only. No extra inference request, tools or owner data.
+The model derives and revises a private sufficiency test from the approved task or
+the caller's message. Its internal judgment is not independently observable.
+
+Freeze six pairs in GOALS before running, three AB and three BA. Same role and task,
+independent improvised replies. Two held-out roles relative to the initiative pilot.
+Score usable outcomes, decisive negatives and unresolved cases separately. A usable
+outcome requires evidence of the next step under binding constraints. One failed
+method is insufficient. A complete notice needs no further question. Track unsupported
+claims, promises, unnecessary questions, interruptions and technical losses separately.
+Keep owner and peer audio judgments separate. Compare each summary input with both
+speakers and its delivered report, checking question/answer alignment, corrections
+and conditions. A missing report is not an unsuccessful conversation by definition.
+Six pairs are exploratory and do not automatically promote the candidate.

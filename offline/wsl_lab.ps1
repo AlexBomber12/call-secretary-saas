@@ -2,6 +2,7 @@ param(
   [ValidateSet('check','rehearse','store-key','paid')][string]$Mode='rehearse',
   [ValidateRange(0,11)][int]$First=0,
   [switch]$LiveAB,
+  [switch]$GoalAB,
   [switch]$NewThirtyDollarCampaign
 )
 $ErrorActionPreference='Stop'
@@ -28,7 +29,8 @@ try {
     git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
-    $prefix=if ($LiveAB) {'live-ab-'} else {''}
+    if ($LiveAB -and $GoalAB) { throw 'Select only one comparison' }
+    $prefix=if ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -eq 'paid') {
         $secret=ConvertTo-SecureString ([IO.File]::ReadAllText($file))

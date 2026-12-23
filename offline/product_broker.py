@@ -406,7 +406,19 @@ class Attempt:
             if "arm" in self.row:
                 prompt = session["instructions"].split("Assistant name ", 1)[0]
                 require(self.row["arm"] in ("A", "B") and kind == "live")
-                require(("goal remains blocked" in prompt) == (self.row["arm"] == "B"))
+                goals = self.row.get("experiment") == "goals-v1"
+                candidate = self.row["arm"] == "B"
+                require(("goal remains blocked" in prompt) == (candidate and not goals))
+                require(("Goal test (silent)" in prompt) == (candidate and goals))
+                if candidate and goals:
+                    require(
+                        (
+                            "From the approved brief"
+                            if self.row["direction"] == "outbound"
+                            else "From the incoming message"
+                        )
+                        in prompt
+                    )
                 require(
                     ("Ask a concise follow-up" in prompt) == (self.row["arm"] == "A")
                 )

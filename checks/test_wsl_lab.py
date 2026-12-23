@@ -26,6 +26,35 @@ class Local(unittest.TestCase):
                 {k: v for k, v in b.items() if k not in ("id", "arm")},
             )
 
+    def test_goal_comparison(self):
+        from product_provider import schedule
+        from unittest.mock import patch
+
+        with patch.dict("os.environ", {"CS_LIVE_AB": "1"}):
+            old = schedule()
+        with patch.dict("os.environ", {"CS_LIVE_AB": "goals"}):
+            rows = schedule()
+            self.assertIn(
+                "CS_LIVE_AB=goals",
+                lab.worker_command(
+                    "csp0123456789abcdef-acceptance",
+                    Path("/tmp/lab"),
+                    0,
+                    "none",
+                    "cs-test",
+                ),
+            )
+        self.assertFalse({x["id"] for x in old} & {x["id"] for x in rows})
+        self.assertEqual(len(set(x["lang"] for x in rows)), 6)
+        self.assertEqual(sum(x["direction"] == "inbound" for x in rows), 6)
+        self.assertEqual([lab.variant(x) for x in rows], list("AGGAAGGAAGGA"))
+        for a, b in zip(rows[::2], rows[1::2]):
+            self.assertEqual(a["profile"], "gpt-live-1.2")
+            self.assertEqual(
+                {k: v for k, v in a.items() if k not in ("id", "arm")},
+                {k: v for k, v in b.items() if k not in ("id", "arm")},
+            )
+
     def test_isolation(self):
         cmd = lab.worker_command(
             "csp0123456789abcdef-acceptance", Path("/tmp/lab"), 0, "none", "cs-test"

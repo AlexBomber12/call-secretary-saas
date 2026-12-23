@@ -55,7 +55,9 @@ def worker_command(image, root, i, network, name, *, review=False):
         and re.fullmatch("csp[0-9a-f]{16}-acceptance", image)
     )
     out = root / str(i)
-    extra = ["-e", "CS_LIVE_AB=1"] if os.getenv("CS_LIVE_AB") == "1" else []
+    mode = os.getenv("CS_LIVE_AB")
+    require(mode in (None, "1", "goals"))
+    extra = ["-e", f"CS_LIVE_AB={mode}"] if mode else []
     if review:
         require(
             json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM)
@@ -123,6 +125,12 @@ def review_failed(stack, root, i, key, probe=False):
     subprocess.run(cmd, env=stack.env, input=key_line(key), check=True, timeout=440)
 
 
+def variant(row):
+    return (
+        "G" if row.get("experiment") == "goals-v1" and row["arm"] == "B" else row["arm"]
+    )
+
+
 def attempt(stack, root, i, key, probe=False):
     row = claim(root, i)
     out = root / str(i)
@@ -137,7 +145,7 @@ def attempt(stack, root, i, key, probe=False):
     print(f"{i + 1}/12 {row['scenario']} {row['profile']} probe={probe}", flush=True)
     stack.configure(row["profile"], out / "socket")
     if "arm" in row:
-        stack.config["services"]["voice"]["environment"]["CS_INITIATIVE"] = row["arm"]
+        stack.config["services"]["voice"]["environment"]["CS_INITIATIVE"] = variant(row)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, env=stack.env) as proc:
         try:
             proc.stdin.write(key_line(key))
@@ -229,10 +237,11 @@ def main():
     mode, sha = sys.argv[1:]
     require(re.fullmatch("[a-f0-9]{40}", sha))
     os.environ.pop("CS_LIVE_AB", None)
-    ab = mode.startswith("live-ab-")
+    goals = mode.startswith("goals-ab-")
+    ab = goals or mode.startswith("live-ab-")
     if ab:
-        os.environ["CS_LIVE_AB"] = "1"
-        mode = mode.removeprefix("live-ab-")
+        os.environ["CS_LIVE_AB"] = "goals" if goals else "1"
+        mode = mode.removeprefix("goals-ab-" if goals else "live-ab-")
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid)
     os.umask(0o077)
@@ -262,7 +271,7 @@ def main():
                 if ab:
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
-                    ] = "B" if model == MODELS[0] else "A"
+                    ] = ("G" if goals else "B") if model == MODELS[0] else "A"
                 if model == MODELS[0]:
                     stack.run("build", timeout=2400)
                 stack.call()
@@ -273,8 +282,12 @@ def main():
             review_probe(stack, trial)
         if paid:
             first = int(paid[1])
-            root = BASE / ("initiative-v1" if ab else "campaign")
-            view = BASE / ("initiative-view" if ab else "view")
+            root = BASE / (
+                "goals-v1" if goals else "initiative-v1" if ab else "campaign"
+            )
+            view = BASE / (
+                "goals-view" if goals else "initiative-view" if ab else "view"
+            )
             view.mkdir(exist_ok=True)
             prepare(root, sha, first)
 
