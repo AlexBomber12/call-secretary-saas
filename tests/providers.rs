@@ -101,3 +101,13 @@ fn untrusted_prompt() {
         );
     }
 }
+
+#[test]
+fn pilot_report_uses_plain_astra_and_limits_negative_claims() {
+    let v = secretary::providers::pilot_report("{}", "ru").unwrap();
+    assert_eq!(v["model"], "gpt-6.3-astra");
+    assert_eq!(v["reasoning"]["effort"], "low");
+    assert_eq!(v["store"], false);
+    assert!(v["instructions"].as_str().unwrap().contains("unverified"));
+    assert_eq!(v["max_output_tokens"], 1200);
+}

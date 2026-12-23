@@ -299,10 +299,11 @@ class Attempt:
                     require(body == {})
                     result = {**self.row, "capture_version": 1}
                 elif kind == "summary":
+                    turns = self.row.get("experiment") == "turns-v1"
                     require(
-                        body["model"] == "gpt-6-luna"
+                        body["model"] == ("gpt-6.3-astra" if turns else "gpt-6-luna")
                         and body["store"] is False
-                        and body["max_output_tokens"] == 400
+                        and body["max_output_tokens"] == (1200 if turns else 400)
                         and len(body["input"]) <= 16000
                     )
                     context = json.loads(body["input"])
@@ -420,9 +421,10 @@ class Attempt:
         else:
             if "arm" in self.row:
                 prompt = session["instructions"].split("Assistant name ", 1)[0]
-                require(self.row["arm"] in ("A", "B") and kind == "live")
+                require(self.row["arm"] in (("A","B","C") if experiment == "turns-v1" else ("A","B")) and kind == "live")
                 goals = self.row.get("experiment") == "goals-v1"
                 candidate = self.row["arm"] == "B" and experiment not in (
+                    "turns-v1",
                     "sufficiency-v1",
                     "native-v1",
                 )
@@ -477,6 +479,8 @@ class Attempt:
             advisor = None
             queries = []
             if kind == "live" and (experiment, arm) in (
+                ("turns-v1", "B"),
+                ("turns-v1", "C"),
                 ("sufficiency-v1", "B"),
                 ("native-v1", "A"),
             ):
@@ -492,6 +496,8 @@ class Attempt:
                     .read_text()
                     .strip(),
                 )
+                if experiment == "turns-v1" and arm == "B":
+                    del expected["floor_once"]
                 hints = json.loads(
                     (
                         Path(__file__).resolve().parents[1] / "src/sufficiency.json"

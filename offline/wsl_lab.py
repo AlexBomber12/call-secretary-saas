@@ -56,7 +56,7 @@ def worker_command(image, root, i, network, name, *, review=False):
     )
     out = root / str(i)
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency", "native"))
+    require(mode in (None, "1", "goals", "sufficiency", "native", "turns"))
     extra = ["-e", f"CS_LIVE_AB={mode}"] if mode else []
     if review:
         require(
@@ -126,6 +126,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") == "turns-v1":
+        return {"A":"A", "B":"Q", "C":"S"}[row["arm"]]
     if row.get("experiment") == "native-v1":
         return {"A": "S", "B": "N"}[row["arm"]]
     if row.get("experiment") == "sufficiency-v1" and row["arm"] == "B":
@@ -300,11 +302,12 @@ def main():
     os.environ.pop("CS_LIVE_AB", None)
     goals = mode.startswith("goals-ab-")
     check = mode.startswith("check-ab-")
+    turns = mode.startswith("turns-ab-")
     native = mode.startswith("native-ab-")
-    ab = native or check or goals or mode.startswith("live-ab-")
+    ab = turns or native or check or goals or mode.startswith("live-ab-")
     if ab:
         os.environ["CS_LIVE_AB"] = (
-            "native"
+            "turns" if turns else "native"
             if native
             else "sufficiency"
             if check
@@ -313,7 +316,7 @@ def main():
             else "1"
         )
         mode = mode.removeprefix(
-            "native-ab-"
+            "turns-ab-" if turns else "native-ab-"
             if native
             else "check-ab-"
             if check
@@ -329,6 +332,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         key = key_line(sys.stdin.buffer.readline(520)) if paid else None
         stack = Stack()
+        if turns:
+            stack.config["services"]["api"]["environment"]["CS_TURN_REPORT"] = "1"
         if mode == "check":
             for model in MODELS:
                 stack.configure(model)
@@ -351,7 +356,7 @@ def main():
                     stack.config["services"]["voice"]["environment"][
                         "CS_INITIATIVE"
                     ] = (
-                        ("N" if native else "S" if check else "G" if goals else "B")
+                        ("N" if native else "S" if check or turns else "G" if goals else "B")
                         if model == MODELS[0]
                         else "A"
                     )
@@ -361,7 +366,9 @@ def main():
                     stack.config["services"]["acceptance"]["environment"][
                         "NATIVE_FIXTURE"
                     ] = "1"
-                if check and model == MODELS[0]:
+                if turns:
+                    stack.config["services"]["acceptance"]["environment"]["TURN_FIXTURE"] = "1"
+                if (check or turns) and model == MODELS[0]:
                     stack.config["services"]["acceptance"]["environment"][
                         "CHECK_FIXTURE"
                     ] = "1"
@@ -387,7 +394,7 @@ def main():
                 )
                 require(usable(json.loads((replay / "result.json").read_bytes())))
             root = BASE / (
-                "native-v1"
+                "turns-v1" if turns else "native-v1"
                 if native
                 else "sufficiency-v1"
                 if check
@@ -398,7 +405,7 @@ def main():
                 else "campaign"
             )
             view = BASE / (
-                "native-view"
+                "turns-view" if turns else "native-view"
                 if native
                 else "sufficiency-view"
                 if check
@@ -422,6 +429,12 @@ def main():
                 if not admission.exists():
                     save(admission, b"quarantine; no retries")
                 require(admission.read_bytes() == b"quarantine; no retries")
+            if turns:
+                text_hold = root / "text-reserved.json"
+                limits = {"usd": 2, "observer_max": 48, "astra_reports": 12}
+                if first == 0:
+                    save(text_hold, json.dumps(limits).encode())
+                require(json.loads(text_hold.read_bytes()) == limits)
             if native:
                 text_hold = root / "text-reserved.json"
                 limits = {

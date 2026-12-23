@@ -5,6 +5,7 @@ param(
   [switch]$GoalAB,
   [switch]$CheckAB,
   [switch]$NativeAB,
+  [switch]$TurnsAB,
   [switch]$MatrixSixDollarBudget,
   [switch]$ReportDollarBudget,
   [switch]$TextTwoDollarBudget,
@@ -22,7 +23,7 @@ if ($Mode -eq 'store-key') {
     [IO.File]::WriteAllText($file,(ConvertFrom-SecureString $secret))
     return
 }
-if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
+if ((($Mode -eq 'replay') -or ($Mode -eq 'paid' -and ($CheckAB -or $NativeAB -or $TurnsAB))) -ne $TextTwoDollarBudget.IsPresent) { throw 'Replay requires the separate text budget' }
 if (($Mode -eq 'report-matrix') -ne $MatrixSixDollarBudget.IsPresent) { throw 'Separate matrix authorization required' }
 if (($Mode -eq 'replay-reports') -ne $ReportDollarBudget.IsPresent) { throw 'Report replay requires separate authorization' }
 if (($Mode -eq 'paid') -ne $NewThirtyDollarCampaign.IsPresent) { throw 'Paid mode requires explicit separate budget authorization' }
@@ -37,6 +38,7 @@ try {
     git -c core.autocrlf=false archive -o $archive $sha .dockerignore Dockerfile compose.yaml Cargo.toml Cargo.lock rust-toolchain.toml openapi.json src gateway migrations checks offline
     if ($LASTEXITCODE) { throw 'Archive failed' }
     $entry='set -eu; d=$(mktemp -d /root/cswsl.XXXXXXXX); trap ''rm -rf -- $d'' EXIT; tar -xf $1 -C $d; cd $d; chmod 755 .; sh offline/wsl_engine.sh $2 $3'
+    if ($TurnsAB -and ($NativeAB -or $CheckAB -or $GoalAB -or $LiveAB)) { throw "Select only one comparison" }
     if (($NativeAB -and ($CheckAB -or $GoalAB -or $LiveAB)) -or ($LiveAB -and $GoalAB) -or ($CheckAB -and ($LiveAB -or $GoalAB))) { throw 'Select only one comparison' }
     if ($NativeAB -and $First -gt 0) {
         $base='dc27d189f376b9bee5f7a5abc889c46f7b328682'
@@ -44,7 +46,7 @@ try {
         if ($LASTEXITCODE) { throw 'Workload changed since native series admission' }
         $entry="export NATIVE_BASE=$base; "+$entry
     }
-    $prefix=if ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
+    $prefix=if ($TurnsAB) {'turns-ab-'} elseif ($NativeAB) {'native-ab-'} elseif ($CheckAB) {'check-ab-'} elseif ($GoalAB) {'goals-ab-'} elseif ($LiveAB) {'live-ab-'} else {''}
     Write-Output "WSL CSFamilyLab $sha $prefix$Mode"
     if ($Mode -in 'inspect-matrix','report-matrix') {
         $entry=$entry.Replace('sh offline/wsl_engine.sh','python3 -IB offline/report_matrix.py')

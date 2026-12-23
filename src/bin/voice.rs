@@ -447,9 +447,10 @@ async fn conversation(
     let setting = std::env::var("CS_INITIATIVE");
     let mut native = voice_profile::Native::default();
     let delegated = setting.as_deref() == Ok("N");
-    let checking = setting.as_deref() == Ok("S");
+    let floor_enabled = setting.as_deref() == Ok("S");
+    let checking = floor_enabled || setting.as_deref() == Ok("Q");
     match setting.as_deref() {
-        Ok("B" | "G" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
+        Ok("B" | "G" | "Q" | "S" | "N") if probe != Some(voice_profile::Profile::Live12) => {
             anyhow::bail!("Live probe required")
         }
         Ok("N") => voice_profile::Native::configure(&mut start)?,
@@ -457,7 +458,7 @@ async fn conversation(
         Ok("G") => {
             secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
         }
-        Ok("A" | "S") | Err(std::env::VarError::NotPresent) => (),
+        Ok("A" | "Q" | "S") | Err(std::env::VarError::NotPresent) => (),
         _ => anyhow::bail!("invalid initiative variant"),
     }
     ws.send(Message::text(start.to_string())).await?;
@@ -535,7 +536,7 @@ async fn conversation(
             }
         let Some(packet)=audio.packet() else {continue};
         timeout(Duration::from_millis(200),w.write_all(&packet)).await??;
-        if checking {last_played=Some((Instant::now(),playback::Floor::active(&packet[3..])));}
+        if floor_enabled {last_played=Some((Instant::now(),playback::Floor::active(&packet[3..])));}
         if speaking.is_none() { idle=Instant::now(); }
         }
         // The last append may still be in flight when the phone closes.
@@ -573,7 +574,7 @@ async fn conversation(
         }
         if k==16 && ready{
         // Sample playback at input arrival, before any provider backpressure.
-        let advise=checking && b.len()==320 && floor.frame(
+        let advise=floor_enabled && b.len()==320 && floor.frame(
             playback::Floor::active(&b),
             last_played.is_some_and(|(at,active)|active && at.elapsed()<Duration::from_millis(35)),
         );

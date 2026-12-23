@@ -46,6 +46,10 @@ check_fixture = os.getenv("CHECK_FIXTURE") == "1"
 if check_fixture:
     assert live
     row.update(experiment="sufficiency-v1", arm="B")
+if os.getenv("TURN_FIXTURE"):
+    row.update(experiment="turns-v1")
+    if live:
+        row.update(arm="C")
 hangup = asyncio.Event()
 
 
@@ -272,6 +276,8 @@ class Synthetic:
             await asyncio.gather(runner, return_exceptions=True)
 
     async def summary(self, body):
+        if os.getenv("TURN_FIXTURE"):
+            assert body["model"] == "gpt-6.3-astra" and body["reasoning"] == {"effort":"low"}
         turns = json.loads(body["input"])["speech"]
         assert " ".join(t["other_party"] for t in turns) == line
         assert turns[0]["assistant_before"] == (

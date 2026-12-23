@@ -8,6 +8,23 @@ import wsl_lab as lab
 
 
 class Local(unittest.TestCase):
+    def test_turn_triples(self):
+        from unittest.mock import patch
+        from product_provider import schedule
+        with patch.dict("os.environ", {"CS_LIVE_AB": "turns"}):
+            rows = schedule()
+            self.assertEqual(len({r["id"] for r in rows}), 12)
+            self.assertEqual({r["lang"] for r in rows}, {"ru","es","en","fr"})
+            for i in range(0,12,3):
+                group = rows[i:i+3]
+                self.assertEqual({r["arm"]:lab.variant(r) for r in group},
+                                 {"A":"A","B":"Q","C":"S"})
+                for r in group:
+                    self.assertEqual(r["caller"], group[0]["caller"])
+                    self.assertEqual(r["product"], group[0]["product"])
+                    self.assertEqual(r["profile"], "gpt-live-1.2")
+                    self.assertEqual(r["experiment"], "turns-v1")
+
     def test_replay_provenance(self):
         import report_replay as rr
         with TemporaryDirectory() as d:

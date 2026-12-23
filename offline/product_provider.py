@@ -33,8 +33,8 @@ WHEEL = "f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f"
 
 def schedule():
     mode = os.getenv("CS_LIVE_AB")
-    require(mode in (None, "1", "goals", "sufficiency", "native"))
-    goals = mode in ("goals", "sufficiency", "native")
+    require(mode in (None, "1", "goals", "sufficiency", "native", "turns"))
+    goals = mode in ("goals", "sufficiency", "native", "turns")
     rows = list(
         product_compare.plan(
             True, selection=product_compare.GOALS if goals else product_compare.PILOT
@@ -42,6 +42,7 @@ def schedule():
     )
     if mode:
         experiment = (
+            "turns-v1" if mode == "turns" else
             "native-v1"
             if mode == "native"
             else "sufficiency-v1"
@@ -58,7 +59,11 @@ def schedule():
                 and a["product"] == b["product"]
                 and a["caller"] == b["caller"]
             )
-            for arm in "AB" if n % 4 == 0 else "BA":
+            order = "AB" if n % 4 == 0 else "BA"
+            if mode == "turns":
+                order = {"shoe_shop_rushed":"ABC", "pool_lift_chatty":"BCA",
+                         "electrician_terse":"CAB", "repair_depot_rushed":"CBA"}.get(a["scenario"], "")
+            for arm in order:
                 identity = hashlib.sha256(
                     f"{experiment}/{a['scenario']}/{arm}".encode()
                 ).hexdigest()[:20]
@@ -97,18 +102,19 @@ def admit(root, i, *, after_uncertain=False):
     return row
 
 
-def summary_request(body):
+def summary_request(body, *, turns=False):
     require(
         set(body)
         == {"model", "store", "max_output_tokens", "reasoning", "instructions", "input"}
     )
     require(
-        body["model"] == "gpt-6-luna"
+        body["model"] == ("gpt-6.3-astra" if turns else "gpt-6-luna")
         and body["store"] is False
-        and body["max_output_tokens"] == 400
-        and body["reasoning"] == {"effort": "none"}
+        and body["max_output_tokens"] == (1200 if turns else 400)
+        and body["reasoning"] == {"effort": "low" if turns else "none"}
         and len(body["instructions"]) <= 1024
         and len(body["input"]) <= 16000
+        and (not turns or len(body["input"].encode()) + len(body["instructions"].encode()) <= 9200)
     )
 
 
@@ -170,9 +176,9 @@ class Provider:
         return transport._voice(self.key, realtime=kind == "realtime")
 
     async def summary(self, body):
-        summary_request(body)
+        summary_request(body, turns=os.getenv("CS_LIVE_AB") == "turns")
         save(self.out / "summary.started", b"")
-        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native"):
+        if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native", "turns"):
             record(self.out / "summary.input.json", json.loads(body["input"]))
         response = await asyncio.to_thread(transport._responses, self.key, body)
         record(self.out / "summary.response.json", response)
