@@ -505,3 +505,12 @@ fn caller_resuming_after_a_pause_is_not_an_assistant_intrusion() {
         }
     }
 }
+
+#[test]
+fn ambiguous_sentence_does_not_veto_a_russian_report() {
+    let report = "Поступил запрос на ремонт. Мастер просит ответить на письмо со сметой. Одобрение ремонта пока не дано.";
+    assert_eq!(
+        secretary::providers::checked_report("ru", report),
+        Some(report)
+    );
+}

@@ -733,3 +733,34 @@ Both newer laptop cases without a confirmed alternative preserved scope
 under both prompts. In turns-v1/5 the decision version qualified the lift
 claim but still opened with tentative assent. Do not equate helpful ordering
 with factual validation. No product defaults changed.
+
+## Short outcome prompt on 59 matched transcripts
+
+WSL generation b8f8b55e2436f6dcdbf6294562e74ca58dfbd4c5. Closed,
+59 starts, no retries, no calls or audio. Replay checks only with
+`./offline/wsl_lab.ps1 inspect-short` and
+`cargo run --offline --locked --example report_matrix -- short`.
+Preserve short-reports-v1. The short policy in offline/decision_reports.py
+replaces the full policy across both historical cohorts. Only 47 transcripts
+include both parties. No independent blind adjudication.
+
+| Format | Median characters | Estimated USD | Original gate | Revised gate |
+|---|---:|---:|---:|---:|
+| Ordinary | 323 | 0.381928 | 59 | 59 |
+| Decision | 392 | 0.431224 | 58 | 59 |
+| Short | 189 | 0.294624 | 59 | 59 |
+
+Short was shorter than both controls on every input. All retained the
+corrected lamp amount in eight cases and the explicit deadline in four.
+All three overgeneralized six older shop refusals. Short also lost scope
+in turns-v1/10 and /11, omitted the visitor question at turns-v1/1 and
+overstated lift availability at turns-v1/5. Keep the candidate experimental.
+
+The document gate is unchanged. For a Cyrillic sentence to veto a Russian
+document the local detectors must agree on the other language and Lingua's
+top two scores must differ by at least 0.5. This experimental margin preserved
+all 23 prior Luna rejections across A/B/C in the 47-case report matrix and
+removed the false rejection in sufficiency-v1/7. This is a regression sample,
+not a general estimate of language detection accuracy. Recheck with
+`cargo run --offline --locked --example report_matrix` and
+`cargo test --locked --offline --test voice_profiles`.

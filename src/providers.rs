@@ -233,15 +233,16 @@ pub fn checked_report<'a>(lang: &str, text: &'a str) -> Option<&'a str> {
         && text.split(['.', '!', '?', '\n']).any(|s| {
             s.chars().filter(|c| c.is_alphabetic()).count() >= 16
                 && whatlang::detect(s).is_some_and(|part| {
-                    part.lang() != wanted
-                        && part.script() == whatlang::Script::Cyrillic
-                        && CYRILLIC.detect_language_of(s).is_some_and(|other| {
-                            other != Language::Russian
-                                && other
-                                    .iso_code_639_3()
-                                    .to_string()
-                                    .eq_ignore_ascii_case(part.lang().code())
-                        })
+                    part.lang() != wanted && part.script() == whatlang::Script::Cyrillic && {
+                        // A single short sentence needs stronger evidence than
+                        // the full document before it can suppress delivery.
+                        let scores = CYRILLIC.compute_language_confidence_values(s);
+                        matches!(scores.as_slice(), [(other, top), (_, next), ..]
+                                if top - next >= 0.5
+                                && *other != Language::Russian
+                                && other.iso_code_639_3().to_string()
+                                    .eq_ignore_ascii_case(part.lang().code()))
+                    }
                 })
         })
     {

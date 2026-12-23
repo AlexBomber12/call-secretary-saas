@@ -23,7 +23,11 @@ fn main() -> Result<()> {
             "python3",
             "-IB",
             source,
-            if mode.as_deref() == Some("short") { "short-metrics" } else { "metrics" },
+            if mode.as_deref() == Some("short") {
+                "short-metrics"
+            } else {
+                "metrics"
+            },
         ])
         .stdout(Stdio::piped())
         .spawn()?;
