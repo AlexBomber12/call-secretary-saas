@@ -851,3 +851,87 @@ completed answer and success on the owner's goal. Report unclear events.
 Do not optimize total overlap alone. Test quiet factual context via
 `session.thinking.append` separately from timing. Existing goal hints are
 instructions, so simply changing the event type would change their meaning.
+
+## Closed timing and context comparisons, WSL
+
+Both runs used revision `1efaa28cc9bf0890f24322df97bc837ee7596026`.
+The historical S arm above has since been retired from voice. Use
+`offline/wsl_lab.ps1 rehearse -ContextAB low` for the offline integration.
+Do not rerun paid ledgers. Reproduce the aggregate evidence locally with
+`wsl -d CSFamilyLab --exec python3 -IB offline/turn_audit.py` from the
+repository. It needs the private timing-v1 and context-v1 folders under
+/var/lib/cs-wsl-lab. No provider request, audio export or credentials
+are needed for analysis.
+
+Each campaign ran six pairs through the synthetic phone and product stack.
+Both sides were independent GPT Live 1.2 sessions. Pair order alternated.
+The caller role, product request and assistant opening stayed fixed within
+each pair. Speech was improvised. Separate Luna checks were limited to
+four per call and two accepted hints. No acoustic intervention was enabled.
+Each call had one Astra text report and two Astra audio assessments, one
+for the owner and one for the other party. They share a model. Their
+agreement does not establish correctness.
+
+Timing A used medium, B low, both with the original goal instructions.
+Context A and B both used low, with the same short descriptions of possible
+gaps from src/context.json. A sent instructions and B sent thinking events.
+The text of each gap was held constant across channels, but the observer
+could select different gaps or none. Compare arms within each campaign
+only. Acknowledgment indicates receipt and does not prove a hint caused
+the following response.
+
+| Campaign / arm | Owner goal achieved | Peer OK | Overlap / duration, s | Median clean gap, ms (n) | Checks / hint ACKs | Estimated USD |
+|---|---:|---:|---:|---:|---:|---:|
+| Timing medium | 3/6 | 5/6 | 10.92 / 331.40 | 2200 (15) | 22 / 7 | 0.849 |
+| Timing low | 4/6 | 4/6 | 4.84 / 371.80 | 2120 (18) | 23 / 7 | 0.936 |
+| Context instructions | 4/6 | 4/6 | 10.28 / 316.24 | 2080 (13) | 21 / 7 | 0.816 |
+| Context thinking | 4/6 | 6/6 | 1.40 / 333.68 | 1920 (15) | 23 / 6 | 0.849 |
+
+Use review.metrics on verified phone WAVs. Overlap includes greetings
+and short listening sounds. Clean gap measures silent 40 ms frames
+between caller-only activity and secretary-only activity with no intervening
+double talk. These are descriptive acoustic observations. They do not
+measure intent, provider latency, or time to yield after a correction.
+All 24 completed, 48 assessments returned. Estimate USD 3.45 total using
+[Live audio minutes](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+on both legs, [standard rates](https://developers.openai.com/api/docs/pricing)
+and recorded token usage with cache details where available. Luna checks
+only retain input/output totals, so allow 30-minute writes on all inputs.
+The USD 64 authorization was a ceiling. No invoice reconciliation.
+
+| Index | Language / case | Timing observation | Context observation |
+|---|---|---|---|
+| 0–1 | IT courtyard | Low discovered the bell and staff access. Medium stopped at a level entrance. | Instructions found the bell. Thinking missed it despite an achieved grade. |
+| 2–3 | RU shoe repair | Low got 19:00 and the move. Both missed the stall and receipt. | Both missed closing time and fallback. Instructions overlapped the caller and almost ended early. |
+| 4–5 | ES pool | Both found operator hours. Low also got the reception procedure. | Both got the hours. Neither explained how to request assistance. |
+| 6–7 | EN lamp | Both kept the corrected EUR 85. Only low obtained the deadline. Its disclosure broke off. | Both kept EUR 85. Thinking got email and reference. Neither got the deadline. |
+| 8–9 | FR laptop | Both missed the depot alternative and overgeneralized store hours. | Both repeated the error. |
+| 10–11 | DE choir | Both passed on the notice. Low talked over the no-reply detail. | Both delivered the notice without advice. |
+
+All four laptop trials received a scope ACK. None received a route ACK.
+On the broker capture clock the last hint ACKs for timing 8/9 were
+27.20/37.22 s and context 8/9 were 31.38/36.12 s. The input transcript
+first gave the store hour at 40.06/38.96 and 36.40/35.54 s respectively.
+Inspect check-*.decision, check_scope.ack and live input deltas in
+partial.jsonl. In three cases the last hint was already acknowledged
+before the critical hour arrived. The other party was rushing to leave.
+The safe report states the store time and leaves earlier depot pickup
+unconfirmed. Never supply hidden scenario facts to the reporting model.
+
+Prefer low and quiet context for further trials. The four lower-overlap
+pairs out of six in each comparison do not establish population effects.
+In turns-v1 the acoustic intervention had one ACK in four eligible calls,
+with three goals achieved both with and without it. It showed no clear
+incremental benefit and the one triggered call still had later overlap.
+Its old frame logic remains solely for archive replay and regression tests.
+
+Next isolate the decisive response with identical synthetic input, as in
+the [Live evaluation guide](https://developers.openai.com/cookbook/examples/audio/voice_agent_evaluation).
+Check whether a late contradictory fact receives review before closing.
+Test the report independently on the same recorded evidence.
+[Live session controls](https://developers.openai.com/api/docs/guides/live-conversations)
+allow initial history for relevant prior context. A fork inherits model,
+voice, timing and original instructions and requires provider storage.
+Keep store=false. For shorter openings, pace, language and pronunciation
+use separate [prompt tests](https://developers.openai.com/api/docs/guides/live-prompting).
+Do not conflate reply timing with speech rate or use Realtime VAD controls.
