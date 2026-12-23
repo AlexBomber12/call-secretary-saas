@@ -181,7 +181,9 @@ class Provider:
         return transport._voice(self.key, realtime=kind == "realtime")
 
     async def summary(self, body):
-        summary_request(body, turns=os.getenv("CS_LIVE_AB") in ("turns", "timing", *CONTEXT))
+        from product_broker import astra_report
+
+        summary_request(body, turns=astra_report(os.getenv("CS_LIVE_AB", "") + "-v1"))
         save(self.out / "summary.started", b"")
         if os.getenv("CS_LIVE_AB") in ("1", "goals", "sufficiency", "native", "turns", "timing", *CONTEXT):
             record(self.out / "summary.input.json", json.loads(body["input"]))

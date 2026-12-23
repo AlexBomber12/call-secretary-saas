@@ -15,6 +15,10 @@ COUNT = 12
 CAP = 100_000_000
 
 
+def astra_report(experiment):
+    return experiment in ("turns-v1", "timing-v1", "context-low-v1", "context-medium-v1")
+
+
 def require(ok):
     if not ok:
         raise ValueError("pilot invariant")
@@ -299,7 +303,7 @@ class Attempt:
                     require(body == {})
                     result = {**self.row, "capture_version": 1}
                 elif kind == "summary":
-                    turns = self.row.get("experiment") == "turns-v1"
+                    turns = astra_report(self.row.get("experiment"))
                     require(
                         body["model"] == ("gpt-6.3-astra" if turns else "gpt-6-luna")
                         and body["store"] is False

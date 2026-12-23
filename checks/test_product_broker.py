@@ -8,6 +8,13 @@ from product_broker import Attempt, reserve
 
 
 class Admission(unittest.TestCase):
+    def test_astra_campaigns(self):
+        from product_broker import astra_report
+        for experiment in ("turns-v1", "timing-v1", "context-low-v1", "context-medium-v1"):
+            self.assertTrue(astra_report(experiment))
+        for experiment in (None, "sufficiency-v1", "context-fake-v1"):
+            self.assertFalse(astra_report(experiment))
+
     def test_capture_survives_abrupt_process_exit(self):
         import subprocess, wave, json
 
