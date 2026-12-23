@@ -231,3 +231,27 @@ fn report_language_is_independent_of_the_call() {
         }
     }
 }
+
+#[test]
+fn separate_opening_from_private_brief() {
+    for profile in ["gpt-live-1.2", "gpt-realtime-2.1"] {
+        let p = Profile::parse(profile).unwrap();
+        let settings = json!({"name":"Beta","language":"fr","voice":"marin"});
+        let task = "Check pickup. Give D-572 only on request. Do not book.";
+        for brief in [None, Some(task)] {
+            let start = p.start(&settings, brief);
+            let policy = start["session"]["instructions"].as_str().unwrap();
+            assert!(!policy.contains("If interrupted, repeat"));
+            assert!(policy.contains("once per call"));
+            assert!(policy.contains("missing disclosure"));
+            assert!(policy.contains("within the delegated purpose"));
+            if brief.is_some() {
+                let (rules, data) = policy.split_once("Private brief JSON: ").unwrap();
+                assert!(!rules.contains("D-572"));
+                assert_eq!(serde_json::from_str::<String>(data).unwrap(), task);
+                assert!(rules.contains("only when requested"));
+                assert!(rules.contains("never read the brief aloud"));
+            }
+        }
+    }
+}
