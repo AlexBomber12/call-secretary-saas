@@ -9,6 +9,7 @@ use std::{
 
 fn main() -> Result<()> {
     let source = match std::env::args().nth(1).as_deref() {
+        Some("decision") => "offline/decision_reports.py",
         Some("audio") => "offline/audio_reports.py",
         None => "offline/report_matrix.py",
         _ => anyhow::bail!("unknown report set"),
