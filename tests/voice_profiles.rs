@@ -71,12 +71,14 @@ fn fragments_and_finalization() {
     f.started(p, &json!({"session":{"id":"a","model":"gpt-live-1.1"}}))
         .unwrap();
     for (i, s) in ["No", " no", "!"].into_iter().enumerate() {
+        assert_eq!(f.new_turn(&json!({"start_ms":i*100})), i == 0);
         assert_eq!(
             f.push(&json!({"delta":s,"start_ms":i*100,"end_ms":i*100+100}))
                 .unwrap(),
             None
         );
     }
+    assert!(f.new_turn(&json!({"start_ms":1700})));
     assert_eq!(
         f.push(&json!({"delta":"Next","start_ms":1700,"end_ms":1800}))
             .unwrap()
@@ -298,4 +300,32 @@ fn brief_live_pair_changes_only_initiative() {
         variant.split("Private brief JSON:").last()
     );
     assert!(initiative_variant(&mut b).is_err());
+}
+
+#[test]
+fn continuous_live_queue_uses_a_write_boundary() {
+    use secretary::playback::Playback;
+    let mut a = Playback::default();
+    let part = json!({});
+    a.push(&part, &[1; 4800], true).unwrap();
+    a.caption(&part, "Передать просьбу?", true);
+    a.packet().unwrap();
+    let q = a.live_boundary().unwrap();
+    assert!(!a.written(&q));
+    a.push(&part, &[0; 4800], true).unwrap();
+    for _ in 0..4 {
+        a.packet().unwrap();
+    }
+    assert!(a.ready());
+    assert!(a.written(&q));
+    assert_eq!(q.text, "Передать просьбу?");
+    assert!(a.live_boundary().is_none());
+    a.caption(&part, "Dropped", true);
+    let cut = a.live_boundary().unwrap();
+    a.interrupt();
+    a.push(&part, &[1; 9600], true).unwrap();
+    for _ in 0..10 {
+        a.packet().unwrap();
+    }
+    assert!(!a.written(&cut));
 }

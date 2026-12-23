@@ -409,6 +409,8 @@ assistant_before on each utterance is report context with the same workspace,
 fence and deletion path. API and MCP continue to return caller speech.
 Use the old binaries with the nullable column retained to roll back.
 No historical backfill. The assistant text is a contextual hint only.
-It requires output audio sent to AudioSocket with no unsent queue at
-the input boundary. Network playback, audibility and precise turn alignment
+For Live, snapshot queued PCM through the input boundary and attach
+the preceding caption only if that byte position has been written by the
+time we persist the reply. Later silence does not invalidate the snapshot.
+Realtime requires a drained matching part at speech start. Network playback, audibility and precise turn alignment
 are not guaranteed. Missing context never constitutes agreement.

@@ -11,8 +11,16 @@ struct Part {
     sent: usize,
     ended: bool,
 }
+pub struct LiveBoundary {
+    pub text: String,
+    through: usize,
+    epoch: u64,
+}
+
 #[derive(Default)]
 pub struct Playback {
+    consumed: usize,
+    epoch: u64,
     parts: VecDeque<Part>,
     discarded: HashSet<String>,
     bytes: usize,
@@ -54,8 +62,21 @@ impl Playback {
         }
         self.spoken.push_str(text);
     }
-    pub fn has_caption(&self) -> bool {
-        !self.spoken.is_empty()
+    // Live sends continuous PCM including silence. Freeze the byte position
+    // at input onset rather than requiring the entire future queue to empty.
+    pub fn live_boundary(&mut self) -> Option<LiveBoundary> {
+        let text = std::mem::take(&mut self.spoken);
+        let sent = std::mem::take(&mut self.sent_audio);
+        let invalid = std::mem::take(&mut self.invalid_caption);
+        (!invalid && (sent || self.bytes > 0) && !text.trim().is_empty()).then_some(LiveBoundary {
+            text,
+            through: self.consumed + self.bytes,
+            epoch: self.epoch,
+        })
+    }
+    // Called by the media loop only between successful writes.
+    pub fn written(&self, boundary: &LiveBoundary) -> bool {
+        self.epoch == boundary.epoch && self.consumed >= boundary.through
     }
     // Call only at an input boundary following successful AudioSocket writes.
     pub fn take_spoken(&mut self) -> Option<String> {
@@ -127,6 +148,7 @@ impl Playback {
         let n = FRAME.min(p.data.len());
         let mut raw: Vec<_> = p.data.drain(..n).collect();
         p.sent += n;
+        self.consumed += n;
         self.sent_audio = true;
         if !p.key.0.is_empty() {
             self.audio_part = Some(p.key.clone());
@@ -138,6 +160,7 @@ impl Playback {
         Some(packet)
     }
     pub fn interrupt(&mut self) -> Vec<Value> {
+        self.epoch += 1;
         self.take_spoken();
         self.bytes = 0;
         let mut cuts = vec![];

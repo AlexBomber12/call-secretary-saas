@@ -93,6 +93,12 @@ impl Fragments {
         self.model = profile.name().into();
         Ok(())
     }
+    pub fn new_turn(&self, event: &V) -> bool {
+        self.text.is_empty()
+            || event["start_ms"]
+                .as_u64()
+                .is_some_and(|a| a > self.end + 700)
+    }
     pub fn push(&mut self, event: &V) -> Result<Option<String>> {
         let (Some(a), Some(b), Some(delta)) = (
             event["start_ms"].as_u64(),
@@ -105,7 +111,7 @@ impl Fragments {
             !self.id.is_empty() && a <= b && b <= 305000 && b >= self.end && delta.len() <= 4096
         );
         // Live has no turn IDs. Preserve fragments and split only on a timeline gap.
-        let previous = if a > self.end + 700 {
+        let previous = if self.new_turn(event) {
             self.flush()
         } else {
             None

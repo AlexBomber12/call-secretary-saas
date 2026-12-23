@@ -327,11 +327,28 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
 }
 #[derive(Default)]
 struct Transcript {
+    live_before: Option<playback::LiveBoundary>,
     assistant_before: Option<String>,
     seq: i32,
     bytes: usize,
 }
 
+impl Transcript {
+    async fn live(
+        &mut self,
+        p: &PgPool,
+        c: &Call,
+        audio: &playback::Playback,
+        text: &str,
+    ) -> Result<()> {
+        self.assistant_before = self
+            .live_before
+            .take()
+            .filter(|q| audio.written(q))
+            .map(|q| q.text);
+        utterance(p, c, self, text).await
+    }
+}
 async fn utterance(p: &PgPool, c: &Call, transcript: &mut Transcript, text: &str) -> Result<()> {
     // Preserve the original aggregate input budget across shorter turns.
     ensure!(!text.trim().is_empty() && text.len() <= 4096);
@@ -534,7 +551,8 @@ async fn conversation(
             ensure!(ready);
             timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
             closing=true;
-            audio=playback::Playback::default();
+            // Keep the last write position for the final input fragment.
+            // The closing guard disables all further playback.
             final_by=Instant::now()+live_drain;
             continue;
         }
@@ -638,17 +656,17 @@ async fn conversation(
           asked=false;
           saying_goodbye=false;
           prompt=&[];
-          if audio.has_caption(){
-             if let Some(text)=fragments.flush(){utterance(p,c,&mut transcript,&text).await?;}
-             transcript.assistant_before=audio.take_spoken();
-          }
-          if let Some(text)=fragments.push(&v)? {utterance(p,c,&mut transcript,&text).await?;}
+          let new_turn=fragments.new_turn(&v);
+          if let Some(text)=fragments.push(&v)? {transcript.live(p,c,&audio,&text).await?;}
+          // Backchannels inside a caller sentence are not new questions.
+          let preceding=audio.live_boundary();
+          if new_turn{transcript.live_before=preceding;}
         }
         "session.closed"=>{
           ensure!(closing);
           fragments.closed(&v)?;
           delegations.finish()?;
-          if let Some(text)=fragments.flush(){utterance(p,c,&mut transcript,&text).await?;}
+          if let Some(text)=fragments.flush(){transcript.live(p,c,&audio,&text).await?;}
           return Ok(transcript.seq>0)
         }
         "session.delegation.created" if profile.live() && ready && !closing=>{

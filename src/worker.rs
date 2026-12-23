@@ -39,7 +39,7 @@ async fn step(p: &PgPool) -> Result<bool> {
             Ok((String::new(), serde_json::Value::Null))
         } else {
             let context = serde_json::json!({"started_utc":format!("{}Z",r.get::<&str,_>("started_utc").replace(' ',"T")),
-               "outcome":r.get::<&str,_>("outcome"),"question":r.get::<Option<String>,_>("question"),"speech":body});
+               "report_language":r.get::<&str,_>("lang"),"outcome":r.get::<&str,_>("outcome"),"question":r.get::<Option<String>,_>("question"),"speech":body});
             summarize(p, &context.to_string(), r.get("lang")).await
         };
         // Do not retry an ambiguous paid request or settle its hold.

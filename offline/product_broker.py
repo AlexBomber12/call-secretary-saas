@@ -307,7 +307,8 @@ class Attempt:
                     )
                     context = json.loads(body["input"])
                     require(
-                        context["question"] == self.row["product"].get("title")
+                        context["report_language"] == "ru"
+                        and context["question"] == self.row["product"].get("title")
                         and context["speech"]
                     )
                     if (

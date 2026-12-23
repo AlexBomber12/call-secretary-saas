@@ -69,6 +69,14 @@ class Socket:
         return json.dumps(await self.output.get())
 
     async def send_json(self, event):
+        if event["type"] == "session.input_transcript.delta":
+            # Continuous Live output still has PCM queued while the caller speaks.
+            await self.output.put(
+                dict(
+                    type="session.output_audio.delta",
+                    delta=base64.b64encode(bytes(4800)).decode(),
+                )
+            )
         if event["type"] == "session.closed":
             # The Live provider can drain audio after the phone has hung up.
             await asyncio.sleep(4)
@@ -211,7 +219,11 @@ class Synthetic:
     async def summary(self, body):
         turns = json.loads(body["input"])["speech"]
         assert " ".join(t["other_party"] for t in turns) == line
-        assert turns[0]["assistant_before"]
+        assert turns[0]["assistant_before"] == (
+            "Assistente IA, trascrivo." if live else "Я ИИ. Перевожу речь в текст."
+        )
+        assert json.loads(body["input"])["report_language"] == "ru"
+        assert body["instructions"].endswith("Write the final report only in Russian.")
         return {
             "id": "summary",
             "status": "completed",
