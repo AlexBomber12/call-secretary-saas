@@ -465,3 +465,35 @@ fragment can change while a check runs. Reminders require checking the current
 answer and do not authorize any action. Require correlated acknowledgement.
 No forced extension or retry. Live can still end the conversation first.
 Disable CheckAB for rollback. No schema or production defaults change.
+
+## Native delegation comparison v1
+
+Run offline/wsl_lab.ps1 rehearse -NativeAB in CSFamilyLab. Paid mode needs
+paid -NativeAB -NewThirtyDollarCampaign -TextTwoDollarBudget, an explicit
+new $32 authorization and the first untouched cursor on the same revision.
+Use the isolated native-v1 and native-view directories. Never replay a start.
+
+Reuse the six GOALS pairs in the same order and the same two independent
+Astra views per call. A is the unchanged independent observer (S). B is
+GPT Live 1.2 with [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation)
+to text-only GPT-6 Luna (N). Both use the same base policy and report code.
+The B cue requests a silent sufficiency check before closing. Live chooses
+when to delegate and supplies context. No client trigger, external tools or
+observer fallback in B. This compares two complete strategies, including
+their different timing and backend prompts.
+
+Measure usable alternatives, actionable next steps, unsolicited questions
+on complete notices and commitments separately from report delivery. Count
+native starts, correlated completions and whether the next relevant output
+began after completion. For A record suggestion acknowledgements separately
+from observations. Neither event demonstrates causation. Zero native starts
+are a valid outcome. Never equate a missing close receipt with zero starts.
+
+Reserve $30 for existing paths and $2 separately for both checking strategies.
+Up to 36 bounded observer requests. Request no more than two native reviews
+per call, disconnect on a fifth observed delegation or missing accounting.
+The service starts native work before the client sees its event. This is a
+local admission bound, not a provider-side hard cap. Budget against all prior
+native usage and five full Luna contexts for the next call at conservative
+long rates. Recheck rates before reuse. No deployment, schema or default
+changes. Omit -NativeAB to use the previous lab modes.

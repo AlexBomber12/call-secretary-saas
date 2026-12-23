@@ -250,6 +250,33 @@ def usable(samples):
     )
 
 
+def native_budget(root, i):
+    # Nanodollars. Reserve all observer requests, plus four native responses
+    # and one in flight at disconnect at full context before admitting another.
+    # Luna long standard $0.20/M input, conservatively $1/M output.
+    reserve = 36 * (12000 * 200 + 96 * 1000) + 5 * (1050000 * 200 + 96 * 1000)
+    for j in range(i):
+        if j % 4 not in (1, 2):
+            continue
+        p = root / str(j)
+        closed = p / "native-closed.json"
+        require(closed.is_file())
+        count = json.loads(closed.read_bytes())["count"]
+        require(
+            type(count) is int
+            and 0 <= count <= 4
+            and len(list(p.glob("native-*.started"))) == count
+        )
+        for n in range(1, count + 1):
+            receipt = json.loads((p / f"native-{n}.json").read_bytes())
+            a, b = receipt["input_tokens"], receipt["output_tokens"]
+            require(
+                type(a) is int and type(b) is int and 0 < a <= 64000 and 0 <= b <= 96
+            )
+            reserve += a * 200 + b * 1000
+    require(reserve <= 2000000000)
+
+
 def main():
     require(
         os.getuid() == 0
@@ -384,6 +411,8 @@ def main():
                 require(json.loads(text_hold.read_bytes()) == limits)
 
             def run(i):
+                if native:
+                    native_budget(root, i)
                 stack.diagnostics = (view, i)
                 try:
                     attempt(stack, root, i, key)

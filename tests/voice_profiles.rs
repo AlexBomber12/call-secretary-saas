@@ -368,6 +368,9 @@ fn native_delegation_is_scoped_and_metered() {
     let mut wrong = done.clone();
     wrong["event"]["response"]["id"] = json!("foreign");
     assert!(n.accept(&wrong).is_err());
+    let mut tool = done.clone();
+    tool["event"]["response"]["output"] = json!([{"type":"function_call"}]);
+    assert!(n.accept(&tool).is_err());
     n.accept(&done).unwrap();
     assert!(n.accept(&done).is_err());
     n.finish().unwrap();

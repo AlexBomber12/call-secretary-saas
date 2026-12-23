@@ -18,6 +18,10 @@ FILES = (
     "summary.response.json",
     "owner.response.json",
     "peer.response.json",
+    "native-closed.json",
+    *(f"native-{i}.{ext}" for i in range(1, 5) for ext in ("started", "json")),
+    *(f"check-{i}.{ext}" for i in range(1, 7) for ext in ("decision", "json")),
+    *(f"check_{gap}.ack" for gap in ("reply", "scope", "route", "use")),
 )
 SENSITIVE = re.compile(
     rb"(?i)authorization|bearer |\bsk-[a-z0-9_-]+|cookie|password|secret\b|api[_-]?key|credential|token[\x22\x27]?\s*[=:]|private key|://[^ /]+:[^ /]+@|[a-f0-9]{64}"

@@ -222,6 +222,13 @@ impl Native {
             ensure!(r["id"] == rid.as_str());
         }
         if t == "response.completed" {
+            if let Some(output) = r.get("output") {
+                ensure!(output.as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .all(|item| matches!(item["type"].as_str(), Some("message" | "reasoning")))
+                }));
+            }
             ensure!(
                 r["model"] == "gpt-6-luna"
                     && matches!(r["usage"]["input_tokens"].as_u64(), Some(1..=64000))

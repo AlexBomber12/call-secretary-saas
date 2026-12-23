@@ -78,6 +78,26 @@ class Check(unittest.TestCase):
         samples[0]["ms"] = 8000
         self.assertFalse(wsl_lab.usable(samples))
 
+    def test_native_budget(self):
+        import wsl_lab
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            p = root / "1"
+            p.mkdir()
+            (p / "native-1.started").write_text("{}")
+            with self.assertRaises(ValueError):
+                wsl_lab.native_budget(root, 2)
+            (p / "native-1.json").write_text('{"input_tokens":450,"output_tokens":80}')
+            (p / "native-closed.json").write_text('{"count":1}')
+            wsl_lab.native_budget(root, 2)
+            (p / "native-1.json").write_text(
+                '{"input_tokens":64001,"output_tokens":80}'
+            )
+            with self.assertRaises(ValueError):
+                wsl_lab.native_budget(root, 2)
+
     def test_native_isolated(self):
         from unittest.mock import patch
         import wsl_lab
@@ -86,9 +106,7 @@ class Check(unittest.TestCase):
             old = wsl_lab.schedule()
         with patch.dict("os.environ", {"CS_LIVE_AB": "native"}):
             rows = wsl_lab.schedule()
-        self.assertEqual(
-            [wsl_lab.variant(x) for x in rows], list("SN NSSN NSSN NS".replace(" ", ""))
-        )
+        self.assertEqual([wsl_lab.variant(x) for x in rows], list("SNNSSNNSSNNS"))
         self.assertFalse({x["id"] for x in old} & {x["id"] for x in rows})
         for a, b in zip(rows, old):
             self.assertEqual(a["caller"], b["caller"])

@@ -693,6 +693,10 @@ class Attempt:
                                     for _, n in requests.values()
                                 )
                             )
+                            save(
+                                self.provider.out / "native-closed.json",
+                                json.dumps(dict(count=len(requests))).encode(),
+                            )
                     if t == ("session.started" if live else "session.updated"):
                         expected_model = "gpt-live-1.2" if live else self.row["profile"]
                         require(
