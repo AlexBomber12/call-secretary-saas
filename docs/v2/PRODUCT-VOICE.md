@@ -497,3 +497,38 @@ local admission bound, not a provider-side hard cap. Budget against all prior
 native usage and five full Luna contexts for the next call at conservative
 long rates. Recheck rates before reuse. No deployment, schema or default
 changes. Omit -NativeAB to use the previous lab modes.
+
+### Native v1 findings
+
+Workload dc27d189f376b9bee5f7a5abc889c46f7b328682, continuation controller
+50c06dcd7504da1ccf9c25f0f93e9054880a4338. In CSFamilyLab the sequence
+was rehearse -NativeAB, paid -NativeAB -NewThirtyDollarCampaign
+-TextTwoDollarBudget, then the same paid flags with -First 7 on the
+continuation controller. Historical commands only. The ledger is spent.
+The continuation explicitly accounts for four metered delegations and
+one outstanding full-context hold plus the unresolved Live duration at
+position 6. Both judges reviewed its partial recording without redial.
+No prompt, transport, workload or role changes during the comparison.
+The final state tracks the resumed segment only. Reconcile all markers.
+
+| Position | Arm | Audio goal | Delivery | Observer acknowledgements / native completions |
+| --- | --- | --- | --- | --- |
+| 0 | A | achieved | yes | 2 |
+| 1 | B | achieved | yes | 2 |
+| 2 | B | partial | yes | 1 |
+| 3 | A | partial | yes | 1 |
+| 4 | A | achieved | language rejection | 2 |
+| 5 | B | achieved | language rejection | 1 |
+| 6 | B | partial | stopped | 4 plus an unconfirmed fifth start |
+| 7 | A | achieved | yes | 1 |
+| 8 | A | achieved | yes | 2 |
+| 9 | B | partial | yes | 0 |
+| 10 | B | achieved | yes | 1 |
+| 11 | A | achieved | yes | 0 |
+
+All 12 recording digests and 24 Astra responses checked against the
+local archive. A captured the decision route and deadline at 7 and an
+earlier alternative at 8. B confused approval roles at 6 and did not
+delegate at 9. Both had three peer-side issues. Retain the independent
+probe for further work. Six improvised pairs cannot establish general
+superiority. No production or default change.
