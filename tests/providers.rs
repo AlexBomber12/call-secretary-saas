@@ -168,9 +168,17 @@ fn release_voice_and_receipt_are_not_probe_defaults() {
 
 #[test]
 fn inbound_accepts_a_short_notice_and_respects_refusal() {
-    let v = session(&json!({"language":"it","name":"Beta","voice":"marin"}), None);
+    let v = session(
+        &json!({"language":"it","name":"Beta","voice":"marin"}),
+        None,
+    );
     let text = v["session"]["instructions"].as_str().unwrap();
-    for rule in ["declines transcription", "short notice", "slow speech", "deadline"] {
+    for rule in [
+        "declines transcription",
+        "short notice",
+        "slow speech",
+        "deadline",
+    ] {
         assert!(text.contains(rule), "{rule}");
     }
 }
