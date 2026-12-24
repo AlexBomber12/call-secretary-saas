@@ -47,7 +47,7 @@ Permission number question
 Delegation generation:u permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
 DelegationEdit generation:u? permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
 Authorize consent:b history:b?
-Task id:u source_call:n created version:i title state call_id:n result:n destination chat_required:b subscribed:b
+Task id:u source_call:u? created version:i title state call_id:n result:n destination chat_required:b subscribed:b
 TaskDraft title idempotency_key:u destination? source_call:u?
 SavedTask id:u title state version:i destination
 ApproveTask version:i destination

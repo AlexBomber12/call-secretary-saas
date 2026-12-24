@@ -53,6 +53,7 @@ assert users[winner].get(BASE+"line").status_code == 404
 def completed(member):
     for _ in range(180):
         row = member.get(BASE+"tasks").json()[0]
+        assert "source_call" not in row
         if row["state"] != "calling":
             assert row["state"] == "completed" and row["result"], row["state"]
             return row["call_id"]

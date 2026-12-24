@@ -3235,7 +3235,8 @@ export interface components {
         Task: {
             /** Format: uuid */
             id: string;
-            source_call: string | null;
+            /** Format: uuid */
+            source_call?: string;
             created: string;
             version: number;
             title: string;
