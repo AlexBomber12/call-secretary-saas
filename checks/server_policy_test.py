@@ -3,6 +3,8 @@
 import copy
 import unittest
 import re
+from unittest.mock import patch
+from server_prep import check_ipv6, probe
 from server_prep import ROOT, validate, resolved
 
 
@@ -29,6 +31,27 @@ class BuildInputs(unittest.TestCase):
         )
         for name in names:
             self.assertTrue((ROOT / "src/fallback" / name).is_file())
+
+
+class Routes(unittest.TestCase):
+    def test_running_services(self):
+        zero = "0" * 32
+        prefix = f"{zero} 00 {zero} 00 {zero} ffffffff 00000001 00000000 "
+        reject = prefix + "00200200 lo"
+        check_ipv6("web", reject + "\n" + reject.replace(" 00 ", " 80 ", 1).replace("00200200", "00000001"))
+        check_ipv6("web", "")
+        for target in ("postgres", "witness", "web", "asterisk"):
+            for entry in ("00000003 eth0", "00000001 eth1", "broken"):
+                with self.subTest(target=target, entry=entry):
+                    def read(name, *args):
+                        if args[-1] == "/proc/net/route":
+                            return "Iface Destination"
+                        return reject + ("\n" + prefix + entry if name == target else "")
+
+                    with patch("server_prep.inside", read), patch(
+                        "server_prep.verify_db", side_effect=AssertionError("route missed")
+                    ), self.assertRaisesRegex(ValueError, "IPv6"):
+                        probe()
 
 
 class Isolation(unittest.TestCase):
@@ -69,6 +92,10 @@ class Isolation(unittest.TestCase):
                     validate(bad)
 
     def test_reject_shared_state(self):
+        bad = copy.deepcopy(self.spec)
+        bad["networks"]["media"]["enable_ipv6"] = True
+        with self.assertRaises(ValueError):
+            validate(bad)
         for section, key in (("networks", "media"), ("volumes", "records")):
             bad = copy.deepcopy(self.spec)
             bad[section][key]["external"] = True
