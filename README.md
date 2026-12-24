@@ -4,6 +4,8 @@ Multi-tenant AI call assistant. The first pilot has three invited users. See [Sa
 
 Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
 
+The [private website and administration profile](docs/RUNTIME.md#private-website-and-administration) uses calls.alexbomber.com inside an isolated network. It does not publish a host port or enable calls.
+
 For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
 
 See the [internal pilot profile](docs/v2/PILOT-PROFILE.md) for line-free membership, shared outbound identity, follow-up drafts and admission headroom.
