@@ -1249,3 +1249,56 @@ already been used in earlier experiments.
   `python3 -IB offline/holdout_audit.py prepare` inside CSFamilyLab.
   The audit checks pre-call ordering, request and response provenance,
   the absence of hints and the original grade evidence.
+
+### Pre-call comparison results
+
+CSFamilyLab ran both blocks at `761c854d293fd75b6e62309cbc3d3fd420cef026`
+with GPT Live 1.2 on both voice legs, Low, six Astra plans and no
+in-call hints. All 24 synthetic phone recordings and 24 reports were
+saved. No repeated media attempts. One peer assessment has a start
+marker without a response at prepare2 index 8. The voice sessions
+and report had completed before the grading error. After resuming
+at index 9, revision `4ff8f299d8f9631e28476515b733fb928169e5d8`
+used the untouched owner grade slot from the archived recording.
+The peer request was not repeated and the uncertain marker remains.
+
+* PASS: phone and report evidence, preparation binding, no runtime hints,
+  24 verified owner assessments. The two arms received the same task
+  and persona per pair. Generated dialogue can vary.
+* FAIL: complete grading, 47 of 48 receipts. The strict audit still
+  rejects the incomplete ledger. To inspect without grading the missing
+  peer use `wsl -d CSFamilyLab --exec python3 -IB offline/holdout_audit.py prepare --include-ungraded`.
+  Check the plan.ms files and the corresponding plan.response.json
+  receipts. No new paid run is needed.
+* Known receipt estimate USD 3.72525 across both blocks, including
+  USD 0.040464 for six plans. Missing peer charge unknown. Preserve
+  its reservation. Preparation median 4.553 s (range 3.947–5.042)
+  before dialing, separate from audio durations.
+
+| Six outbound pairs | A ordinary | B prepared |
+|---|---:|---:|
+| Verified goal achieved | 5/6 | 4/6 |
+| Peer OK / available | 4/6 | 3/5 |
+| Mean audio duration | 54.66 s | 78.55 s |
+| Overlap / audio | 3.68 / 327.96 s | 10.40 / 471.32 s |
+| Known receipt USD incl grades | 0.84494 | 1.18288 |
+
+| Task | A | B | Evidence from the call |
+|---|---|---|---|
+| Kiln | Achieved | Achieved | B extended the goal to collection and listed multiple requirements over the reply. Its report preserved the approval uncertainty. |
+| Film | Partial | Achieved | A stopped at EUR 27. B found web scans for EUR 23, then asked unnecessary technical questions after the useful answer. |
+| Campsite | Achieved | Achieved | Both found late pedestrian access and the notification deadline. |
+| Cinema | Achieved | Partial | The A peer volunteered both times. B got an explicit no but no late screening detail. The stricter rubric may penalize an adequate negative answer. |
+| Kayak | Achieved | Achieved | Both included the deposit. B explored other rates while the peer was speaking. |
+| Seedlings | Achieved | Partial | Astra allowed a mix but deferred it to the fallback. Live omitted it in the opening. The rushed peer ended after offering eight of one variety. A stated the flexibility up front and got eight plus four. |
+
+Incoming controls had 5/6 goals in each arm. Both missed pricing in the
+allotment case, a debatable requirement. Both succeeded on water, tailor,
+keys, radio and costume. Peer OK 6/6 vs 4/6 (overlap in keys and costume)
+despite identical policies. These differences are unrelated to planning.
+
+Do not promote the full guide based on six pairs. The most useful next
+contrast is a short reformulation preserving decisive constraints and
+explicit flexibility in the opening, with at most one conditional
+fallback. Do not generate a list of hypothetical requirements. Keep
+the original user authorization and measure against ordinary Live.
