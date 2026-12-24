@@ -36,3 +36,31 @@ COPY --from=site /app/build /srv/site
 COPY deploy/server/nginx.conf /etc/nginx/nginx.conf
 USER nginx
 ENTRYPOINT ["nginx","-g","daemon off;"]
+
+FROM records AS pilotdb
+COPY deploy/server/runtime/init.sh /docker-entrypoint-initdb.d/zz-runtime.sh
+FROM receipts AS pilotreceipts
+COPY deploy/server/runtime/init.sh /docker-entrypoint-initdb.d/zz-runtime.sh
+
+FROM gateway AS pilotpbx
+USER root
+RUN apk add --no-cache python3 postgresql17-client && mkdir /ownership && chown asterisk /ownership
+COPY deploy/server/runtime/*.conf /etc/asterisk/
+COPY deploy/server/runtime/gateway.py /opt/gateway.py
+USER asterisk
+CMD ["python3","-IB","/opt/gateway.py"]
+
+FROM web AS pilotweb
+COPY deploy/server/runtime/nginx.cfg /etc/nginx/nginx.conf
+
+FROM site AS pilotbrowser
+RUN apk add --no-cache chromium openssl
+COPY checks/pilot_browser.mjs /app/
+ENTRYPOINT ["node","/app/pilot_browser.mjs"]
+
+FROM pilotpbx AS pilotpeer
+COPY offline/registrar.py /opt/registrar.py
+ENV CS_DISPOSABLE_REGISTRAR=1
+CMD ["python3","-IB","/opt/registrar.py"]
+
+FROM web AS closed

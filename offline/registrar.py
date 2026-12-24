@@ -12,7 +12,7 @@ from pathlib import Path
 sockets = []
 for port in (5070, 5071):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", port))
+    sock.bind(("0.0.0.0" if os.environ.get("CS_DISPOSABLE_REGISTRAR") == "1" else "127.0.0.1", port))
     sockets.append(sock)
 realm = "family.invalid"
 nonce = secrets.token_hex(16)
