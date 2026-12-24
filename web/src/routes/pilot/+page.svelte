@@ -6,12 +6,12 @@
     status: string;
     voice: boolean;
   };
-  let state: State | null = null;
-  let ticket = "",
-    busy = false,
-    error = "",
-    confirm = false,
-    pending = false;
+  let line = $state<State | null>(null);
+  let ticket = $state(""),
+    busy = $state(false),
+    error = $state(""),
+    confirm = $state(false),
+    pending = $state(false);
   const labels: Record<string, string> = {
     registered: "Регистрация подтверждена",
     off: "АТС выключена",
@@ -29,7 +29,7 @@
       signal: AbortSignal.timeout(6000),
     });
     if (res.status === 401) {
-      state = null;
+      line = null;
       confirm = false;
       return null;
     }
@@ -47,9 +47,9 @@
     if (pending || busy || confirm) return;
     pending = true;
     try {
-      state = await send("admin/pilot");
+      line = await send("admin/pilot");
     } catch {
-      if (state) state = { ...state, status: "unknown", voice: false };
+      if (line) line = { ...line, status: "unknown", voice: false };
       error = "Не удалось обновить состояние.";
     } finally {
       pending = false;
@@ -65,9 +65,9 @@
         await send("operator/login", { ticket });
       } else if (action === "logout") {
         await send("logout", {});
-        state = null;
-      } else if (state) {
-        await send("admin/pilot", { action, revision: state.revision });
+        line = null;
+      } else if (line) {
+        await send("admin/pilot", { action, revision: line.revision });
       }
     } catch (e) {
       error = e instanceof Error ? e.message : "Ошибка связи";
@@ -88,13 +88,13 @@
 <main>
   <header>Local Call <span>01 / Пилот</span></header>
   <h1>Телефонная линия</h1>
-  {#if state}
+  {#if line}
     <section>
       <h2>Ehiweb</h2>
-      <p aria-live="polite">{labels[state.status] ?? labels.unknown}</p>
+      <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
       <p>
-        Голосовая служба · {state.voice ? "на связи" : "нет сигнала"}<br
-        />Версия команды · {state.revision}
+        Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />Версия
+        команды · {line.revision}
       </p>
       <p>
         Статус относится к локальной АТС. Снятие регистрации у оператора
@@ -103,33 +103,38 @@
       </p>
       {#if confirm}
         <p>
-          {state.requested
+          {line.requested
             ? "Остановить выделенную АТС и снять регистрацию?"
             : "Запустить регистрацию на выделенной линии?"}
         </p>
         <button
           disabled={busy}
-          on:click={() => submit(state?.requested ? "rollback" : "start")}
+          onclick={() => submit(line?.requested ? "rollback" : "start")}
           >Подтвердить</button
         >
-        <button class="sub" on:click={() => (confirm = false)}>Отмена</button>
+        <button class="sub" onclick={() => (confirm = false)}>Отмена</button>
       {:else}
         <button
           disabled={busy ||
             pending ||
-            (!state.requested && (!state.voice || state.status !== "off"))}
-          on:click={() => (confirm = true)}
-          >{state.requested ? "Откатить" : "Запустить АТС"}</button
+            (!line.requested && (!line.voice || line.status !== "off"))}
+          onclick={() => (confirm = true)}
+          >{line.requested ? "Откатить" : "Запустить АТС"}</button
         >
         <button
           class="sub"
           disabled={busy || pending}
-          on:click={() => submit("logout")}>Выйти</button
+          onclick={() => submit("logout")}>Выйти</button
         >
       {/if}
     </section>
   {:else}
-    <form on:submit|preventDefault={() => submit("login")}>
+    <form
+      onsubmit={(event) => {
+        event.preventDefault();
+        void submit("login");
+      }}
+    >
       <label
         >Одноразовый код оператора<input
           type="password"
