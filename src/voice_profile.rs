@@ -111,6 +111,9 @@ impl Fragments {
         self.model = profile.name().into();
         Ok(())
     }
+    pub fn has_input(&self) -> bool {
+        !self.text.trim().is_empty()
+    }
     pub fn new_turn(&self, event: &V) -> bool {
         self.text.is_empty()
             || event["start_ms"]

@@ -537,6 +537,20 @@ async fn conversation(
         tokio::select! {
         _=sleep_until(idle+sec(if speaking.is_some() {90} else if asked {9} else {20})),if !closing && prompt.is_empty() && !audio.ready()=>{
             if speaking.is_some() || !pending.is_empty() {bail!("stalled ASR");}
+            // A silent line has no message to confirm. Drain the provider without
+            // extending the idle cap with the post-message check-in.
+            if transcript.seq == 0 && !fragments.has_input() {
+                closing=true;
+                if profile.live() {
+                    ensure!(ready);
+                    timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
+                    final_by=Instant::now()+live_drain;
+                } else {
+                    settle_by=Instant::now();
+                    final_by=Instant::now()+realtime_drain;
+                }
+                continue;
+            }
             if !asked {
                 asked=true;
                 prompt=check_in;
@@ -580,6 +594,11 @@ async fn conversation(
             }
             flushed=true;
             tokio::time::timeout_at(final_by,ws.send(Message::text(r#"{"type":"input_audio_buffer.commit"}"#))).await??;
+        }
+        // An incomplete transcript should not monopolize capacity for the
+        // longer billing grace period when no response usage is outstanding.
+        _=sleep_until(final_by - realtime_drain + sec(2)),if closing && !profile.live() && !pending.is_empty() && !responses.awaiting_usage()=>{
+            return Ok(false);
         }
         _=sleep_until(final_by),if closing=>{
             if profile.live(){bail!("missing final usage");}
