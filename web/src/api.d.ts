@@ -473,6 +473,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/line/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Status"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/line/challenges": {
         parameters: {
             query?: never;
@@ -2899,7 +2945,7 @@ export interface components {
              * @description Independent language of future summaries.
              * @enum {string}
              */
-            summary: "it" | "ru" | "en";
+            summary: "it" | "ru" | "en" | "de" | "fr" | "es";
             voice: string;
             greeting: string;
             enabled: boolean;
@@ -3094,6 +3140,7 @@ export interface components {
         Invite: {
             email: string;
             internal?: boolean;
+            outbound_only?: boolean;
         };
         Issued: {
             invite: string;
@@ -3104,6 +3151,7 @@ export interface components {
             did: string;
             ingress: string;
             secret_ref: string;
+            shared?: boolean;
         };
         Transition: {
             state: string;
@@ -3187,6 +3235,8 @@ export interface components {
         Task: {
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            source_call?: string;
             created: string;
             version: number;
             title: string;
@@ -3205,6 +3255,8 @@ export interface components {
             idempotency_key: string;
             /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
             destination?: string;
+            /** Format: uuid */
+            source_call?: string;
         };
         SavedTask: {
             /** Format: uuid */
@@ -3236,9 +3288,11 @@ export interface components {
         };
         Totals: {
             internal: boolean;
+            line_optional: boolean;
             input: number;
             output: number;
             receipts: number;
+            active_ms: number | null;
             estimate: number;
             invoiced: number;
             carrier: number;
@@ -3255,6 +3309,7 @@ export interface components {
             input: number;
             output: number;
             receipts: number;
+            active_ms: number | null;
             estimate: number;
             invoiced: number;
             carrier: number;

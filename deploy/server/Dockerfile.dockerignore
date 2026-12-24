@@ -5,6 +5,11 @@
 !openapi.json
 !src/**/*.rs
 !src/openings.txt
+!src/report.json
+!src/context.json
+!src/sufficiency.json
+!src/native.json
+!src/turn.txt
 !src/fallback/ask-en.sln
 !src/fallback/ask-it.sln
 !src/fallback/ask-ru.sln

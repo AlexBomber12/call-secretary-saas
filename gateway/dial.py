@@ -6,7 +6,9 @@ import re
 
 
 def target(number, line, *, carrier_routes=None):
-    if line not in ("line1", "line2", "line3"):
+    if not isinstance(line, str) or not re.fullmatch(r"[a-z0-9_-]{1,48}", line):
+        raise ValueError()
+    if carrier_routes is None and line not in ("line1", "line2", "line3"):
         raise ValueError()
     if number != "700" and not re.fullmatch(r"[+][1-9][0-9]{6,14}", number):
         raise ValueError()

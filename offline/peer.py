@@ -118,6 +118,7 @@ async def summary(r):
     assert b["model"]=="gpt-6-luna"
     context=json.loads(b["input"])
     assert context["started_utc"].endswith("Z") and "caller" not in context
+    context["speech"]=" ".join(turn["other_party"] for turn in context["speech"])
     if context["speech"]=="marker-36 / desk1" and os.getenv("VOICE_PROBE")=="1":
         assert context["question"]=="Ask for the total repair price"
     b["input"]=context["speech"]

@@ -127,7 +127,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     sqlx::query("select pg_advisory_xact_lock(6819)")
         .execute(&mut *t)
         .await?;
-    let row=sqlx::query("select a.id,a.ws,a.ver,l.did,l.ingress,l.state from assignments a join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws where not u.disabled and a.ended is null and l.ingress=$1 and l.state in ('pending','active') for update of l").bind(route).fetch_one(&mut *t).await?;
+    let row=sqlx::query("select a.id,a.ws,a.ver,l.did,l.ingress,case when a.pooled then 'active' else l.state end as state from assignments a join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws where not u.disabled and a.ended is null and l.ingress=$1 and ((not a.pooled and l.state in ('pending','active')) or ($2 and a.pooled and l.state='outbound')) for update of l").bind(route).bind(v["outbound"] == true).fetch_one(&mut *t).await?;
     ensure!(valid_route(
         route,
         row.get("ingress"),
@@ -189,7 +189,12 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
                  where id=$1 and waiting_answer and ws=$2 and rate=$3 and hold=$4 and state='active' and lease>clock_timestamp() returning fence")
                  .bind(id).bind(w).bind(&rate).bind(hold).fetch_one(&mut *t).await?);
         } else {
-            let ok:bool=sqlx::query_scalar("select count(*) filter(where state in ('active','blocked'))<3 and coalesce(sum(budget) filter(where started>=date_trunc('month',now(),'UTC')),0)+$2<=1000000 and coalesce(sum(budget) filter(where ws=$1 and started>=date_trunc('day',now(),'UTC')),0)+$2<=200000 from budgets where started>=date_trunc('month',now(),'UTC') or state in ('active','blocked')").bind(w).bind(hold).fetch_one(&mut *t).await?;
+            let ok: bool = sqlx::query_scalar("select can_admit($1,$2,$3)")
+                .bind(w)
+                .bind(hold)
+                .bind(reserve_only)
+                .fetch_one(&mut *t)
+                .await?;
             ensure!(ok);
             c.f = Some(
                 sqlx::query_scalar(
@@ -283,7 +288,7 @@ async fn stream(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         _=sleep_until(c.at+sec(300))=>break "partial",
         _=renew.tick()=>{
         let at=Instant::now();
-        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.state='active' and exists(select from accounts u where u.ws=a.ws and not u.disabled))").bind(id).bind(c.f).bind(c.assignment).execute(p);
+        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.ver=a.ver and ((not a.pooled and l.state='active') or (a.pooled and l.state='outbound')) and exists(select from accounts u where u.ws=a.ws and not u.disabled))").bind(id).bind(c.f).bind(c.assignment).execute(p);
         match timeout(Duration::from_millis(800),q).await{
         Ok(Ok(r)) if r.rows_affected()==1 && Instant::now()<deadline=>deadline=at+sec(10),
         Ok(Ok(_))=>break "interrupted",
@@ -327,10 +332,28 @@ async fn next_frame(r: &mut tokio::net::tcp::OwnedReadHalf) -> Result<(u8, Vec<u
 }
 #[derive(Default)]
 struct Transcript {
+    live_before: Option<playback::LiveBoundary>,
+    assistant_before: Option<String>,
     seq: i32,
     bytes: usize,
 }
 
+impl Transcript {
+    async fn live(
+        &mut self,
+        p: &PgPool,
+        c: &Call,
+        audio: &playback::Playback,
+        text: &str,
+    ) -> Result<()> {
+        self.assistant_before = self
+            .live_before
+            .take()
+            .filter(|q| audio.written(q))
+            .map(|q| q.text);
+        utterance(p, c, self, text).await
+    }
+}
 async fn utterance(p: &PgPool, c: &Call, transcript: &mut Transcript, text: &str) -> Result<()> {
     // Preserve the original aggregate input budget across shorter turns.
     ensure!(!text.trim().is_empty() && text.len() <= 4096);
@@ -340,7 +363,7 @@ async fn utterance(p: &PgPool, c: &Call, transcript: &mut Transcript, text: &str
     let seq = &transcript.seq;
     let mut t = p.begin().await?;
     scope(&mut t, c.w).await?;
-    ensure!(sqlx::query("insert into utterances select ws,id,$3,$4 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(*seq).bind(text).execute(&mut *t).await?.rows_affected()==1);
+    ensure!(sqlx::query("insert into utterances(ws,id,seq,body,assistant_before) select ws,id,$3,$4,$5 from slots where id=$1 and fence=$2 and lease>clock_timestamp() and state='active' for update").bind(c.id).bind(c.f).bind(*seq).bind(text).bind(transcript.assistant_before.take()).execute(&mut *t).await?.rows_affected()==1);
     t.commit().await?;
     Ok(())
 }
@@ -409,19 +432,73 @@ async fn conversation(
     c: &Call,
 ) -> Result<bool> {
     let probe = voice_profile::Profile::probe()?;
-    let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
+    let profile = if sandbox() {
+        probe.unwrap_or(voice_profile::Profile::Realtime)
+    } else {
+        configured_profile()?
+    };
     let mut responses = voice_profile::Responses::default();
     let mut fragments = voice_profile::Fragments::default();
     let mut delegations = voice_profile::Delegations::default();
+    // Wait only for the Live close receipt. No new audio is sent during drain.
+    let live_drain = sec(8);
+    // Realtime may finish metering the last response after the handset hangs up.
+    // The settle branch still exits early once all expected events have arrived.
+    let realtime_drain = sec(6);
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
     let mut ws = timeout(sec(3), realtime(p, probe)).await??;
     let start = match probe {
         Some(model) => model.start(&c.settings, c.approved.as_deref()),
+        None if profile.live() => profile.owner_start(&c.settings, c.approved.as_deref()),
         None => session(&c.settings, c.approved.as_deref()),
     };
+    let mut start = start;
+    if std::env::var_os("CS_PRECALL_PROBE").is_some() {
+        ensure!(probe == Some(voice_profile::Profile::Live12));
+        ensure!(std::env::var("CS_PRECALL_PROBE").as_deref() == Ok("1"));
+        let raw = tokio::fs::read("/run/preparation.json").await?;
+        ensure!(raw.len() <= 16384);
+        secretary::providers::apply_preparation(
+            &mut start,
+            c.approved.as_deref(),
+            &serde_json::from_slice(&raw)?,
+        )?;
+    }
+    let setting = std::env::var("CS_INITIATIVE");
+    let mut native = voice_profile::Native::default();
+    let delegated = setting.as_deref() == Ok("N");
+    let context = match setting.as_deref() {
+        Ok("instruction-medium" | "instruction-low") => Some(false),
+        Ok("quiet-medium" | "quiet-low") => Some(true),
+        _ => None,
+    };
+    let medium = matches!(
+        setting.as_deref(),
+        Ok("M" | "instruction-medium" | "quiet-medium")
+    );
+    let checking = context.is_some() || medium || setting.as_deref() == Ok("Q");
+    match setting.as_deref() {
+        Ok("M" | "B" | "G" | "Q" | "N") if probe != Some(voice_profile::Profile::Live12) => {
+            anyhow::bail!("Live probe required")
+        }
+        _ if context.is_some() && probe == Some(voice_profile::Profile::Live12) => {
+            if medium {
+                start["session"]["speech_eagerness"] = json!("medium");
+            }
+        }
+        Ok("M") => start["session"]["speech_eagerness"] = json!("medium"),
+        Ok("N") => voice_profile::Native::configure(&mut start)?,
+        Ok("B") => secretary::providers::initiative_variant(&mut start)?,
+        Ok("G") => {
+            secretary::providers::GoalSource::from_brief(c.approved.as_deref()).apply(&mut start)?
+        }
+        Ok("A" | "Q") | Err(std::env::VarError::NotPresent) => (),
+        _ => anyhow::bail!("invalid initiative variant"),
+    }
     ws.send(Message::text(start.to_string())).await?;
-    if probe.is_none() {
+    let mut questions = std::collections::HashMap::new();
+    if probe.is_none() && !profile.live() {
         ws.send(Message::text(r#"{"type":"response.create"}"#))
             .await?;
     }
@@ -460,6 +537,20 @@ async fn conversation(
         tokio::select! {
         _=sleep_until(idle+sec(if speaking.is_some() {90} else if asked {9} else {20})),if !closing && prompt.is_empty() && !audio.ready()=>{
             if speaking.is_some() || !pending.is_empty() {bail!("stalled ASR");}
+            // A silent line has no message to confirm. Drain the provider without
+            // extending the idle cap with the post-message check-in.
+            if transcript.seq == 0 && !fragments.has_input() {
+                closing=true;
+                if profile.live() {
+                    ensure!(ready);
+                    timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
+                    final_by=Instant::now()+live_drain;
+                } else {
+                    settle_by=Instant::now();
+                    final_by=Instant::now()+realtime_drain;
+                }
+                continue;
+            }
             if !asked {
                 asked=true;
                 prompt=check_in;
@@ -482,10 +573,10 @@ async fn conversation(
                 closing=true;
                 if profile.live(){
                     timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
-                    final_by=Instant::now()+sec(3);
+                    final_by=Instant::now()+live_drain;
                 } else {
                     settle_by=Instant::now()+Duration::from_millis(300);
-                    final_by=Instant::now()+sec(2);
+                    final_by=Instant::now()+realtime_drain;
                 }
             }
             continue;
@@ -496,13 +587,18 @@ async fn conversation(
         }
         // The last append may still be in flight when the phone closes.
         // Allow VAD to auto-commit first, then flush open speech exactly once.
-        _=sleep_until(settle_by),if closing && !profile.live() && (pending.is_empty() || (speaking.is_some() && !flushed))=>{
+        _=sleep_until(settle_by),if closing && !profile.live() && ((pending.is_empty() && !responses.awaiting_usage()) || (!pending.is_empty() && speaking.is_some() && !flushed))=>{
             if pending.is_empty(){
                 if probe.is_some(){responses.finish()?;}
                 return Ok(transcript.seq>0 && !last_blank && Instant::now()<final_by);
             }
             flushed=true;
             tokio::time::timeout_at(final_by,ws.send(Message::text(r#"{"type":"input_audio_buffer.commit"}"#))).await??;
+        }
+        // An incomplete transcript should not monopolize capacity for the
+        // longer billing grace period when no response usage is outstanding.
+        _=sleep_until(final_by - realtime_drain + sec(2)),if closing && !profile.live() && !pending.is_empty() && !responses.awaiting_usage()=>{
+            return Ok(false);
         }
         _=sleep_until(final_by),if closing=>{
             if profile.live(){bail!("missing final usage");}
@@ -516,14 +612,15 @@ async fn conversation(
             if !profile.live(){
                 closing=true;
                 settle_by=tail.deadline(Instant::now(), !pending.is_empty());
-                final_by=Instant::now()+sec(2);
+                final_by=Instant::now()+realtime_drain;
                 continue;
             }
             ensure!(ready);
             timeout(sec(1),ws.send(Message::text(r#"{"type":"session.close"}"#))).await??;
             closing=true;
-            audio=playback::Playback::default();
-            final_by=Instant::now()+sec(3);
+            // Keep the last write position for the final input fragment.
+            // The closing guard disables all further playback.
+            final_by=Instant::now()+live_drain;
             continue;
         }
         if k==16 && ready{
@@ -537,15 +634,16 @@ async fn conversation(
         ensure!(m.len()<131072);
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
-        "session.started" if profile.live()=>{fragments.started(profile,&v)?;ready=true;},
-        "session.updated" if !profile.live() && !closing=>{
+        kind if (kind=="session.started" && profile.live()) ||
+                (kind=="session.updated" && !profile.live() && !closing)=>{
+           if profile.live(){fragments.start_timed(profile,&v,medium)?;}
            if !ready {
               let remote=v["session"]["id"].as_str().ok_or(anyhow::anyhow!("missing provider session"))?;
               ensure!(!remote.is_empty() && remote.len()<=256);
               ensure!(sqlx::query("update slots set session_tag=encode(sha256(convert_to($1,'UTF8')),'hex') where id=$2 and fence=$3 and state='active' and lease>clock_timestamp() and session_tag is null")
                 .bind(remote).bind(c.id).bind(c.f).execute(p).await?.rows_affected()==1);
            }
-           if probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
+           if !profile.live() && probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
            ready=true;
         },
         "input_audio_buffer.speech_started" if !closing || !profile.live()=>{
@@ -560,6 +658,7 @@ async fn conversation(
            ensure!(pending.len()<=64);
            idle=Instant::now();
            if closing {continue;}
+           if let Some(q)=audio.take_spoken(){questions.insert(item.to_owned(),q);}
            for cut in audio.interrupt(){
              timeout(sec(1),ws.send(Message::text(cut.to_string()))).await??;
            }
@@ -577,6 +676,10 @@ async fn conversation(
           if speaking.as_deref()==Some(item){idle=Instant::now();speaking=None;}
         },
         "response.output_audio.done"=>audio.end(&v),
+        kind @ ("response.output_audio_transcript.delta"|"session.output_transcript.delta") if ready && !closing=>{
+            ensure!(profile.live()==kind.starts_with("session."));
+            if let Some(delta)=v["delta"].as_str(){audio.caption(&v,delta,profile.live());}
+        }
         "response.created" if probe.is_some() && !profile.live()=>responses.created(&v["response"])?,
         "response.done"=>{
         ensure!(!profile.live());
@@ -590,7 +693,7 @@ async fn conversation(
         }).await??;
         }
         kind @ ("response.output_audio.delta"|"session.output_audio.delta")=>{
-        ensure!(profile.live()==kind.starts_with("session.") && (probe.is_none()||ready));
+        ensure!(profile.live()==kind.starts_with("session.") && ((probe.is_none() && !profile.live())||ready));
         if closing {continue;}
 
         asked=false;
@@ -607,6 +710,7 @@ async fn conversation(
         if speaking.as_deref()==Some(item){speaking=None;}
         if speaking.is_none(){idle=Instant::now();}
         let text=v["transcript"].as_str().ok_or(anyhow::anyhow!("bad transcript"))?;
+        transcript.assistant_before=questions.remove(item);
         last_blank=text.trim().is_empty();
         if !last_blank{
             asked=false;
@@ -620,20 +724,43 @@ async fn conversation(
           asked=false;
           saying_goodbye=false;
           prompt=&[];
-          if let Some(text)=fragments.push(&v)? {utterance(p,c,&mut transcript,&text).await?;}
+          let new_turn=fragments.new_turn(&v);
+          if let Some(text)=fragments.push(&v)? {transcript.live(p,c,&audio,&text).await?;}
+          // Backchannels inside a caller sentence are not new questions.
+          let preceding=audio.live_input(new_turn,v["delta"].as_str().unwrap_or_default());
+          if new_turn{transcript.live_before=preceding;}
         }
         "session.closed"=>{
           ensure!(closing);
-          fragments.closed(&v)?;
+          let seconds=fragments.closed(&v)?;
+          let mut tx=p.begin().await?;
+          scope(&mut tx,c.w).await?;
+          let result=sqlx::query("insert into live_receipts(id,model,active_ms) select id,$4,$5 from slots where id=$1 and ws=$2 and fence=$3 and state='active' and lease>clock_timestamp() for update")
+              .bind(c.id).bind(c.w).bind(c.f).bind(profile.name()).bind((seconds*1000.).ceil() as i32)
+              .execute(&mut *tx).await?;
+          ensure!(result.rows_affected()==1);
+          tx.commit().await?;
           delegations.finish()?;
-          if let Some(text)=fragments.flush(){utterance(p,c,&mut transcript,&text).await?;}
+          native.finish()?;
+          if let Some(text)=fragments.flush(){transcript.live(p,c,&audio,&text).await?;}
           return Ok(transcript.seq>0)
         }
+        "session.delegation.created" | "response.event" if delegated && ready=>{
+           native.accept(&v)?;
+        },
+        "local.sufficiency" if checking && ready && !closing=>{
+           let gap=v["gap"].as_str().unwrap_or_default();
+           let hint=match context {
+               Some(quiet)=>delegations.context(gap,quiet)?,
+               None=>delegations.hint(gap)?,
+           };
+           timeout(sec(1),ws.send(Message::text(hint.to_string()))).await??;
+        },
         "session.delegation.created" if profile.live() && ready && !closing=>{
            let refusal=delegations.decline(&v)?;
            timeout(sec(1),ws.send(Message::text(refusal.to_string()))).await??;
         },
-        "session.instructions.appended" if profile.live()=>delegations.ack(&v)?,
+        "session.thinking.appended" | "session.instructions.appended" if profile.live()=>delegations.ack(&v)?,
         kind if profile.live() && (kind.starts_with("session.delegation") || kind.starts_with("response."))=>bail!("unexpected delegation"),
         "error"=>bail!("upstream"),_=>{}
         }

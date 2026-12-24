@@ -8,6 +8,17 @@ from live_phone import CALLER, Stream, expand, setup
 
 
 class Contract(unittest.TestCase):
+    def test_phone_profile_uses_a_synthetic_spoken_name(self):
+        from product_call import NUMBERS, phone_profile
+
+        for lang in NUMBERS:
+            original = {"name": "desk1", "voice": "test"}
+            profile = phone_profile(original, lang)
+            self.assertEqual(profile["name"], "Mira")
+            self.assertEqual(profile["voice"], "test")
+            self.assertEqual(profile["summary"], "ru")
+            self.assertEqual(original["name"], "desk1")
+
     def setUp(self):
         self.stream = Stream()
         self.identity = {"model": CALLER, "id": "test"}
@@ -64,12 +75,47 @@ class Contract(unittest.TestCase):
         for i in range(1, 299):
             self.assertFalse(recording.observe(5020 + 20 * i, SILENCE, [SILENCE]))
         self.assertTrue(recording.observe(11020, SILENCE, [SILENCE]))
+        self.assertEqual(recording.termination, "silence")
         with wave.open(io.BytesIO(recording.wav())) as f:
             self.assertEqual(f.getparams()[:3], (2, 2, 24000))
             f.setpos(120000)
             self.assertEqual(struct.unpack("<hh", f.readframes(1)), (-32124, 0))
             f.setpos(120480)
             self.assertEqual(struct.unpack("<hh", f.readframes(1)), (0, -32124))
+
+    def test_active_at_limit_closes_before_socket_watchdog(self):
+        from product_call import Recording
+
+        recording = Recording()
+        speech = bytes([0, 128]) * 80
+        self.assertFalse(recording.observe(118960, speech, [speech]))
+        self.assertTrue(recording.observe(118980, speech, [speech]))
+        self.assertEqual(recording.termination, "time_limit")
+        with self.assertRaises(ValueError):
+            Recording().observe(118980, speech, [bytes([255]) * 160])
+
+    def test_allow_reply_after_long_greeting_but_bound_one_way_audio(self):
+        from product_call import Recording
+        from live_phone import SILENCE
+
+        voice = bytes([0, 128]) * 80
+        rec = Recording()
+        for ms in range(0, 20000, 20):
+            self.assertFalse(rec.observe(ms, SILENCE, [voice]))
+        self.assertFalse(rec.observe(21500, voice, [SILENCE]))
+        self.assertTrue(rec.observe(27500, SILENCE, [SILENCE]))
+        self.assertEqual(rec.termination, "silence")
+        for remote in (voice, SILENCE):
+            with self.assertRaisesRegex(ValueError, "one-sided audio"):
+                Recording().observe(18020, remote, [SILENCE])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            Recording().observe(18020, SILENCE, [voice])
+        stuck = Recording()
+        stuck.observe(17980, SILENCE, [voice])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            stuck.observe(23980, SILENCE, [SILENCE])
+        with self.assertRaisesRegex(ValueError, "one-sided audio"):
+            stuck.observe(36000, SILENCE, [voice])
 
     def test_instruction_boundary(self):
         config = setup("Russian", "inbound", "Call from a shoe shop")["session"]
@@ -117,10 +163,13 @@ class Contract(unittest.TestCase):
 
     def test_nonterminal_usage(self):
         self.start()
-        self.stream.accept({"type":"session.usage.updated","usage":{"seconds":10}})
+        self.stream.accept({"type": "session.usage.updated", "usage": {"seconds": 10}})
         self.assertIsNone(self.stream.seconds)
-        for event in ({"type":"session.usage.updated","usage":{"seconds":True}},
-                      {"type":"session.unknown"},{"type":"session.delegation.request"}):
+        for event in (
+            {"type": "session.usage.updated", "usage": {"seconds": True}},
+            {"type": "session.unknown"},
+            {"type": "session.delegation.request"},
+        ):
             with self.assertRaises(ValueError):
                 self.stream.accept(event)
 

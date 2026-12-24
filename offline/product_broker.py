@@ -15,6 +15,32 @@ COUNT = 12
 CAP = 100_000_000
 
 
+OBSERVE = ("observe1", "observe2")
+PREPARE = ("prepare1", "prepare2")
+PREPARE_RUNS = tuple(m + "-v1" for m in PREPARE)
+BLIND = ("blind1", "blind2", *OBSERVE, *PREPARE)
+BLIND_RUNS = tuple(mode + "-v1" for mode in BLIND)
+
+
+def needs_plan(row):
+    return (row.get("experiment") in PREPARE_RUNS and row["arm"] == "B"
+            and row["direction"] == "outbound")
+
+
+def control(experiment, arm):
+    if experiment in PREPARE_RUNS:
+        return True
+    return experiment in ("observe1-v1", "observe2-v1") and arm == "A"
+
+
+def quiet_arm(experiment, arm):
+    return experiment in BLIND_RUNS or (experiment in ("context-medium-v1", "context-low-v1") and arm == "B")
+
+
+def astra_report(experiment):
+    return experiment in (*BLIND_RUNS, "turns-v1", "timing-v1", "context-low-v1", "context-medium-v1")
+
+
 def require(ok):
     if not ok:
         raise ValueError("pilot invariant")
@@ -59,6 +85,11 @@ class Partial:
         self.audio = self.path.open("xb", buffering=0)
         try:
             self.log = (root / "partial.jsonl").open("xb", buffering=0)
+            try:
+                self.events = (root / "events.jsonl").open("xb", buffering=0)
+            except BaseException:
+                self.log.close()
+                raise
         except BaseException:
             self.audio.close()
             raise
@@ -73,6 +104,27 @@ class Partial:
 
     def caption(self, leg, event):
         kind = event["type"]
+
+        def label(value):
+            if (
+                isinstance(value, str)
+                and value.isascii()
+                and len(value) <= 80
+                and value.replace(".", "").replace("_", "").replace("-", "").isalnum()
+            ):
+                return value
+            return "unknown"
+
+        if self.events.tell() < 4000000:
+            row = dict(ms=self.frames * 20, leg=leg, type=label(kind))
+            if kind == "session.instructions.appended":
+                tag = event.get("client_event_id")
+                prefix = "peer_decline_" if leg == "caller" else "secretary_decline_"
+                if tag in {prefix + str(n) for n in range(1, 5)}:
+                    row["declined"] = True
+            if kind == "error" and isinstance(event.get("error"), dict):
+                row["code"] = label(event["error"].get("code"))
+            self.events.write((json.dumps(row) + "\n").encode())
         if kind not in (
             "session.input_transcript.delta",
             "session.output_transcript.delta",
@@ -107,6 +159,7 @@ class Partial:
         self.wav.close()
         self.audio.close()
         self.log.close()
+        self.events.close()
 
 
 class Meter:
@@ -194,6 +247,22 @@ class PeerBoundary:
         }
 
 
+class MediaInterrupted(Exception):
+    """The local phone leg closed after admission, before verified delivery."""
+
+
+class MissingFinalTranscript(Exception):
+    """Both legs settled, but the last Realtime transcription was blank."""
+
+
+class PhoneTimeLimit(Exception):
+    """The synthetic phone reached its full recording limit with a partial result."""
+
+
+class LiveCloseTimeout(Exception):
+    """Live failed to acknowledge an explicit close before the product deadline."""
+
+
 class Attempt:
     def __init__(self, row, provider):
         self.location = []
@@ -211,6 +280,25 @@ class Attempt:
         self.partial = getattr(provider, "partial", None)
         self.phase = "start"
         self.evidence = None
+        self.close_started = {}
+        self.blank_final = False
+
+    def phone_cutoff(self):
+        return (
+            self.partial is not None
+            and self.partial.frames == 5950
+            and len(self.identities) == 2
+            and set(self.receipts) == {"caller"}
+        )
+
+    def close_overdue(self, now):
+        return (
+            self.arm == "live"
+            and len(self.identities) == 2
+            and set(self.receipts) == {"caller"}
+            and "live" in self.close_started
+            and now - self.close_started["live"] >= 7.5
+        )
 
     def admit(self, kind):
         require(kind not in self.used and not self.done.is_set())
@@ -242,18 +330,33 @@ class Attempt:
                     require(body == {})
                     result = {**self.row, "capture_version": 1}
                 elif kind == "summary":
+                    turns = astra_report(self.row.get("experiment"))
                     require(
-                        body["model"] == "gpt-6-luna"
+                        body["model"] == ("gpt-6.3-astra" if turns else "gpt-6-luna")
                         and body["store"] is False
-                        and body["max_output_tokens"] == 400
+                        and body["max_output_tokens"] == (1200 if turns else 400)
                         and len(body["input"]) <= 16000
                     )
                     context = json.loads(body["input"])
                     require(
-                        context["question"] == self.row["product"].get("title")
+                        context["report_language"] == "ru"
+                        and context["question"] == self.row["product"].get("title")
                         and context["speech"]
-                        and context["outcome"] == "complete"
                     )
+                    if (
+                        context["outcome"] == "partial"
+                        and self.blank_final
+                        and self.arm == "realtime"
+                        and set(self.receipts) == {"caller", "realtime"}
+                    ):
+                        raise MissingFinalTranscript()
+                    if context["outcome"] == "partial" and self.phone_cutoff():
+                        raise PhoneTimeLimit()
+                    if context["outcome"] == "partial" and self.close_overdue(
+                        asyncio.get_running_loop().time()
+                    ):
+                        raise LiveCloseTimeout()
+                    require(context["outcome"] == "complete")
                     result = await self.provider.summary(body)
                     require(
                         result["status"] == "completed"
@@ -289,6 +392,15 @@ class Attempt:
                         require(len(pcm) == frames * 4)
                         require(self.partial is not None)
                         self.partial.verify(pcm)
+                        require(self.partial.frames <= 5950)
+                        require(
+                            body["termination"]
+                            == (
+                                "time_limit"
+                                if self.partial.frames == 5950
+                                else "silence"
+                            )
+                        )
                     self.evidence = {
                         **body,
                         "wav": audio,
@@ -320,9 +432,59 @@ class Attempt:
         first = json.loads(await channel.recv())
         session = first["session"]
         live = kind != "realtime"
+        experiment = self.row.get("experiment")
+        arm = self.row.get("arm")
+        blind = experiment in BLIND_RUNS
+        context = blind or experiment in ("context-medium-v1", "context-low-v1")
+        quiet = quiet_arm(experiment, arm)
+        medium = experiment == "context-medium-v1" or (experiment == "timing-v1" and arm == "A")
+        native = kind == "live" and experiment == "native-v1" and arm == "B"
+        config = {"type": "client"}
+        requests = {}
+        if native:
+            from pathlib import Path
+
+            policy = json.loads(
+                (Path(__file__).resolve().parents[1] / "src/native.json").read_bytes()
+            )
+            config = policy["delegation"]
+            require(
+                policy["cue"] in session["instructions"].split("Assistant name ", 1)[0]
+            )
         if kind == "caller":
             require(first == self.row["caller"])
         else:
+            if "arm" in self.row:
+                prompt = session["instructions"].split("Assistant name ", 1)[0]
+                require(self.row["arm"] in (("A","B","C") if experiment == "turns-v1" else ("A","B")) and kind == "live")
+                goals = self.row.get("experiment") == "goals-v1"
+                candidate = not context and self.row["arm"] == "B" and experiment not in (
+                    "timing-v1",
+                    "turns-v1",
+                    "sufficiency-v1",
+                    "native-v1",
+                )
+                require(("goal remains blocked" in prompt) == (candidate and not goals))
+                require(("Goal test (silent)" in prompt) == (candidate and goals))
+                if candidate and goals:
+                    require(
+                        (
+                            "From the approved brief"
+                            if self.row["direction"] == "outbound"
+                            else "From the incoming message"
+                        )
+                        in prompt
+                    )
+                require(("Ask a concise follow-up" in prompt) == (not candidate))
+            if experiment in PREPARE_RUNS:
+                marker = " Planning notes JSON: "
+                instructions = session["instructions"]
+                require((marker in instructions) == needs_plan(self.row))
+                if needs_plan(self.row):
+                    notes = json.loads(instructions.split(marker, 1)[1].rsplit(" Private brief JSON: ", 1)[0])
+                    expected_plan = json.loads((self.provider.out / "preparation.json").read_bytes())
+                    require(expected_plan == dict(brief=self.row["product"]["title"], plan=notes))
+                    save(self.provider.out / "plan.applied", b"")
             require(f"Opening language: {self.row['lang']}." in session["instructions"])
             require(
                 not session.get("tools")
@@ -333,12 +495,14 @@ class Attempt:
                     first["type"] == "session.start"
                     and session["store"] is False
                     and session["model"] == self.row["profile"]
-                    and session["delegation"] == {"type": "client"}
+                    and session["delegation"] == config
+                    and session["speech_eagerness"] == ("medium" if medium else "low")
                     and set(session)
                     == {
                         "model",
                         "store",
                         "delegation",
+                        "speech_eagerness",
                         "instructions",
                         "input",
                         "audio",
@@ -359,6 +523,49 @@ class Attempt:
             boundary = PeerBoundary()
             expected = {}
             requested = False
+            advisor = None
+            queries = []
+            if kind == "live" and not control(experiment, arm) and (context or (experiment, arm) in (
+                ("timing-v1", "A"),
+                ("timing-v1", "B"),
+                ("turns-v1", "B"),
+                ("turns-v1", "C"),
+                ("sufficiency-v1", "B"),
+                ("native-v1", "A"),
+            )):
+                from sufficiency import Advice
+                from pathlib import Path
+
+                advisor = Advice(self.row["product"].get("title"),
+                                 evidence=context and not medium and (not blind or arm == "B"))
+                hints = json.loads(
+                    (
+                        Path(__file__).resolve().parents[1] / ("src/context.json" if context else "src/sufficiency.json")
+                    ).read_bytes()
+                )
+
+            def now():
+                return int(asyncio.get_running_loop().time() * 1000)
+
+            async def check(shot):
+                _, start, n, snap = shot
+                result = await asyncio.to_thread(self.provider.check, n, snap)
+                gap = advisor.accept(shot, result["gap"], now())
+                if gap:
+                    tag = "check_" + gap
+                    expected[tag] = dict(
+                        type="session.thinking.append" if quiet else "session.instructions.append",
+                        event_id=tag,
+                        delegation_id=None,
+                        content=hints[gap],
+                    )
+                    await channel.send(
+                        json.dumps(dict(type="local.sufficiency", gap=gap))
+                    )
+                save(
+                    self.provider.out / f"check-{n}.decision",
+                    json.dumps(dict(sent=gap, elapsed=now() - start)).encode(),
+                )
 
             async def write():
                 nonlocal requested
@@ -376,6 +583,13 @@ class Attempt:
                     try:
                         raw = await channel.recv()
                     except EOFError:
+                        if (
+                            kind == "caller"
+                            and identity
+                            and len(self.identities) == 2
+                            and not boundary.pending
+                        ):
+                            raise MediaInterrupted() from None
                         require(not live and identity)
                         self.receipts[kind] = meter.receipt()
                         return
@@ -392,9 +606,12 @@ class Attempt:
                         raw = json.dumps(event)
                     if (
                         kind == "live"
-                        and event["type"] == "session.instructions.append"
+                        and event["type"] in ("session.instructions.append", "session.thinking.append")
                     ):
                         require(event == expected.pop(event.get("event_id"), None))
+                        if event["delegation_id"] is None:
+                            require(advisor is not None)
+                            boundary.pending.add(event["event_id"])
                         await upstream.send(raw)
                         continue
                     require(event["type"] in allowed)
@@ -402,8 +619,12 @@ class Attempt:
                         require(set(event) == {"type"})
                     if event["type"] == "session.close":
                         requested = True
+                        if advisor:
+                            advisor.stop()
                     await upstream.send(raw)
                     if requested:
+                        if not boundary.pending:
+                            self.close_started[kind] = asyncio.get_running_loop().time()
                         await asyncio.Future()
                 raise ValueError("send limit")
 
@@ -414,6 +635,20 @@ class Attempt:
                     require(len(raw) <= 1048576)
                     event = json.loads(raw)
                     t = event["type"]
+                    require(t != "local.sufficiency")
+                    if (
+                        advisor
+                        and identity
+                        and not requested
+                        and t
+                        in (
+                            "session.input_transcript.delta",
+                            "session.output_transcript.delta",
+                        )
+                    ):
+                        shot = advisor.observe(t, event["delta"], now())
+                        if shot and (shot[2] <= 4 or (not context and experiment != "timing-v1")):
+                            queries.append(asyncio.create_task(check(shot)))
                     if (
                         isinstance(t, str)
                         and t.isascii()
@@ -429,7 +664,49 @@ class Attempt:
                     if t == "input_audio_buffer.speech_started" and not live:
                         meter.interrupt()
                     require(t != "error")
-                    if t.startswith("session.delegation"):
+                    if native and t == "session.delegation.created":
+                        d = event["delegation"]
+                        key = d["id"]
+                        require(
+                            identity
+                            and not requested
+                            and d["target"] == "responses"
+                            and key not in requests
+                            and len(requests) < 4
+                            and d["response_id"]
+                        )
+                        requests[key] = (d["response_id"], len(requests) + 1)
+                        save(
+                            self.provider.out / f"native-{len(requests)}.started",
+                            json.dumps(dict(ms=self.partial.frames * 20)).encode(),
+                        )
+                    elif native and t == "response.event":
+                        rid, n = requests[event["delegation_id"]]
+                        nested = event["event"]
+                        if nested["type"] == "response.completed":
+                            response = nested["response"]
+                            require(
+                                response["id"] == rid
+                                and response["model"] == "gpt-6-luna"
+                            )
+                            u = response["usage"]
+                            require(
+                                type(u["input_tokens"]) is int
+                                and 0 < u["input_tokens"] <= 64000
+                                and type(u["output_tokens"]) is int
+                                and 0 <= u["output_tokens"] <= 96
+                            )
+                            save(
+                                self.provider.out / f"native-{n}.json",
+                                json.dumps(
+                                    dict(
+                                        ms=self.partial.frames * 20,
+                                        input_tokens=u["input_tokens"],
+                                        output_tokens=u["output_tokens"],
+                                    )
+                                ).encode(),
+                            )
+                    elif t.startswith("session.delegation"):
                         require(identity and not requested)
                         if kind == "live":
                             reply = boundary.handle("caller", event)
@@ -447,16 +724,36 @@ class Attempt:
                                 json.dumps(boundary.handle(kind, event))
                             )
                         continue
-                    if t == "session.instructions.appended":
+                    if t in ("session.instructions.appended", "session.thinking.appended"):
                         tag = event.get("client_event_id")
+                        require(isinstance(tag, str))
+                        require((t == "session.thinking.appended") ==
+                                (kind == "live" and quiet and tag.startswith("check_")))
                         require(
                             live and tag in boundary.pending and tag not in expected
                         )
                         boundary.pending.remove(tag)
+                        if tag.startswith("check_"):
+                            require(advisor is not None)
+                            save(
+                                self.provider.out / (tag + ".ack"),
+                                json.dumps(dict(ms=self.partial.frames * 20)).encode(),
+                            )
                         if kind == "caller":
                             continue
                     if t == "session.closed":
                         require(not boundary.pending)
+                        if native:
+                            require(
+                                all(
+                                    (self.provider.out / f"native-{n}.json").exists()
+                                    for _, n in requests.values()
+                                )
+                            )
+                            save(
+                                self.provider.out / "native-closed.json",
+                                json.dumps(dict(count=len(requests))).encode(),
+                            )
                     if t == ("session.started" if live else "session.updated"):
                         expected_model = "gpt-live-1.2" if live else self.row["profile"]
                         require(
@@ -474,6 +771,7 @@ class Attempt:
                         require(
                             not live and identity and len(meter.transcriptions) < 64
                         )
+                        self.blank_final = not event["transcript"].strip()
                         meter.transcriptions.append(event.get("usage"))
                     if t == "session.closed":
                         require(
@@ -496,13 +794,18 @@ class Attempt:
                     tasks, return_when=asyncio.FIRST_COMPLETED, timeout=140
                 )
                 require(finished)
-                for task in finished:
-                    task.result()
+                # Give upstream errors priority over a simultaneous local EOF.
+                for task in tasks:
+                    if task in finished:
+                        task.result()
                 require(kind in self.receipts)
             finally:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
+                if advisor:
+                    advisor.stop()
+                await asyncio.gather(*queries)
 
 
 async def serve(attempt, path):

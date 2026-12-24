@@ -15,6 +15,11 @@ class Refresh(unittest.TestCase):
         self.root = Path(tmp.name)
         self.sha = "a" * 40
 
+    def test_voice_policy_assets(self):
+        for name in ("src/report.json","src/turn.txt","src/native.json","src/sufficiency.json","src/context.json","offline/sufficiency.py"):
+            self.assertTrue(self.r.ALLOWED.fullmatch(name),name)
+        self.assertFalse(self.r.ALLOWED.fullmatch("src/other.json"))
+
     def test_postgres_can_read_staged_migrations_under_service_umask(self):
         import os
 

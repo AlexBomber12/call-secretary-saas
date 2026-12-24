@@ -512,6 +512,27 @@
     });
   }
   let ai = $derived(personal[locale]);
+  let optionalLine = $state(false);
+  let sharedLine = $state(false);
+  let coverage = $derived(
+    {
+      ru: [
+        "Без личного номера. Переадресацию можно подключить позже.",
+        "Общая линия для исходящих. Обратные звонки недоступны.",
+        "Запросить номер для переадресации",
+      ],
+      it: [
+        "Senza numero personale. Puoi attivare il trasferimento in seguito.",
+        "Linea condivisa in uscita. Non può ricevere richiamate.",
+        "Richiedi un numero per il trasferimento",
+      ],
+      en: [
+        "No personal number. You can enable forwarding later.",
+        "Shared outbound line. Callbacks are unavailable.",
+        "Request a forwarding number",
+      ],
+    }[locale],
+  );
   let sponsored = $derived(
     {
       ru: "Внутренний тариф · €0 в месяц, бессрочно. Действуют технические лимиты.",
@@ -586,6 +607,34 @@
   let question = $state("");
   let destination = $state("700");
   let draftKey = "";
+  let sourceCall = $state("");
+  const followCopy = {
+    ru: [
+      "Задать вопрос по звонку",
+      "Исходное сообщение",
+      "Отвязать",
+      "Ответ неполный. Проверьте, что осталось неясным.",
+    ],
+    it: [
+      "Fai una domanda sulla chiamata",
+      "Messaggio originale",
+      "Scollega",
+      "Risposta parziale. Verifica cosa resta da chiarire.",
+    ],
+    en: [
+      "Ask a follow-up question",
+      "Original message",
+      "Unlink",
+      "Partial reply. Check what remains unresolved.",
+    ],
+  };
+  let follow = $derived(followCopy[locale]);
+  function beginFollowUp() {
+    if (!detail || question.trim() || busy) return;
+    sourceCall = detail.id;
+    destination = question = draftKey = "";
+    navigate(15);
+  }
   function saveQuestion() {
     const title = question.trim();
     if (!title || busy) return;
@@ -595,8 +644,9 @@
         title,
         destination,
         idempotency_key: draftKey,
+        ...(sourceCall ? { source_call: sourceCall } : {}),
       });
-      question = draftKey = "";
+      sourceCall = question = draftKey = "";
       destination = "700";
       filter = "all";
       tasks = await api("tasks");
@@ -723,7 +773,7 @@
         integrations = [];
         accessKey = issued = link = code = "";
         tasks = [];
-        question = draftKey = "";
+        sourceCall = question = draftKey = "";
         destination = "700";
         members = [];
         invites = [];
@@ -842,12 +892,16 @@
   });
 </script>
 
-{#snippet expenses(c: Omit<S["Totals"], "internal">)}
+{#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
   <p>
     {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
     · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
   </p>
-  <small>{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}</small>
+  <small
+    >{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}
+    {#if c.active_ms != null}
+      · Live {c.active_ms} ms{/if}</small
+  >
 {/snippet}
 
 {#snippet mast(title: string, kicker: string)}
@@ -1047,6 +1101,14 @@
         <span class="reload-label">{t[44]}</span></button
       >
     </nav>
+    {#if me.workspace && totals?.line_optional && !line && page !== 14}
+      <article>
+        <p>{coverage[0]} {coverage[1]}</p>
+        <button disabled={busy} onclick={() => change("line/request", {})}
+          >{coverage[2]}</button
+        >
+      </article>
+    {/if}
     {#if line && page !== 14 && me.workspace}<article
         class={{ compact: line.state !== "pending" }}
       >
@@ -1103,7 +1165,15 @@
               <p>{detail.caller}</p>
             </details>
           {/if}
+          {#if detail.outcome === "partial"}<p role="status">
+              {follow[3]}
+            </p>{/if}
           <p>{detail.summary || ed.empty}</p>
+          {#if detail.outcome !== "active"}<button
+              data-testid="follow-up"
+              onclick={beginFollowUp}
+              disabled={busy || !!question.trim()}>{follow[0]}</button
+            >{/if}
           <details>
             <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
                 {text}
@@ -1146,6 +1216,16 @@
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
       <p>{ed.note}</p>
+      {#if sourceCall}
+        <p>
+          {follow[1]} · {sourceCall.slice(0, 10)}
+          <button
+            class="light"
+            disabled={busy}
+            onclick={() => (sourceCall = draftKey = "")}>{follow[2]}</button
+          >
+        </p>
+      {/if}
       <form class="row" onsubmit={preventDefault(saveQuestion)}>
         <label
           >{ai.destination}
@@ -1194,12 +1274,24 @@
               <p>
                 {ai[task.state]} · {task.id.slice(0, 10)} · {date(task.created)}
               </p>
+              {#if task.source_call}
+                <button
+                  class="light"
+                  disabled={busy}
+                  onclick={() =>
+                    run(async () => {
+                      const letter = await api("calls/" + task.source_call);
+                      navigate(12);
+                      detail = letter;
+                    })}>{follow[1]}</button
+                >
+              {/if}
               {#if task.result}<blockquote>{task.result}</blockquote>{/if}
             </div>
             {#if task.state === "draft"}
               <button
                 disabled={busy ||
-                  line?.state !== "active" ||
+                  (line ? line.state !== "active" : !totals?.line_optional) ||
                   !a?.enabled ||
                   (task.chat_required && !task.subscribed) ||
                   tasks.some((t) => t.state === "calling")}
@@ -1258,7 +1350,7 @@
           >
           <label
             >{t[24]}<select bind:value={a.summary}
-              >{#each languages as l}<option value={l}
+              >{#each [...languages, "de", "fr", "es"] as l}<option value={l}
                   >{new Intl.DisplayNames([locale], { type: "language" }).of(
                     l,
                   )}</option
@@ -1623,17 +1715,27 @@
                   bind:checked={internal}
                 />{sponsored}</label
               >
+              {#if internal}<label
+                  ><input
+                    type="checkbox"
+                    bind:checked={optionalLine}
+                  />{coverage[0]}</label
+                >{/if}
               <button
                 onclick={() =>
                   run(async () => {
                     const r = await api("admin/invitations", "POST", {
                       email,
                       internal,
+                      ...(internal && optionalLine
+                        ? { outbound_only: true }
+                        : {}),
                     });
                     issued = r.invite;
                     issuedId = r.id;
                     email = "";
                     internal = false;
+                    optionalLine = false;
                     await refresh();
                   })}>{t[34]}</button
               >
@@ -1854,10 +1956,20 @@
               <label>{labels.route}<input bind:value={ingress} /></label><label
                 >{labels.ref}<input bind:value={secret_ref} /></label
               >
+              <label
+                ><input
+                  type="checkbox"
+                  bind:checked={sharedLine}
+                />{coverage[1]}</label
+              >
               <button
                 onclick={() =>
-                  change("admin/lines", { did, ingress, secret_ref })}
-                >{t[35]}</button
+                  change("admin/lines", {
+                    did,
+                    ingress,
+                    secret_ref,
+                    ...(sharedLine ? { shared: true } : {}),
+                  })}>{t[35]}</button
               >
             </article>
             {#each lines as l (l.id)}

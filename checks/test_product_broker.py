@@ -8,6 +8,13 @@ from product_broker import Attempt, reserve
 
 
 class Admission(unittest.TestCase):
+    def test_astra_campaigns(self):
+        from product_broker import astra_report
+        for experiment in ("turns-v1", "timing-v1", "context-low-v1", "context-medium-v1"):
+            self.assertTrue(astra_report(experiment))
+        for experiment in (None, "sufficiency-v1", "context-fake-v1"):
+            self.assertFalse(astra_report(experiment))
+
     def test_capture_survives_abrupt_process_exit(self):
         import subprocess, wave, json
 
@@ -56,6 +63,16 @@ os._exit(17)
                 for line in (root / "partial.jsonl").read_text().splitlines()
             ]
             self.assertEqual([x["text"] for x in events], ["two", "three"])
+            trace.caption(
+                "live",
+                {
+                    "type": "error",
+                    "error": {"code": "invalid_request", "message": "NEVER"},
+                },
+            )
+            log = (root / "events.jsonl").read_text()
+            self.assertIn("invalid_request", log)
+            self.assertNotIn("NEVER", log)
             with self.assertRaises(ValueError):
                 trace.frame(b"x")
             trace.verify(b"\x01\x00" * 960 + bytes(1920))
@@ -180,6 +197,7 @@ os._exit(17)
                     wav_sha256=hashlib.sha256(wav).hexdigest(),
                     channels=["caller", "secretary"],
                     duration_ms=80,
+                    termination="silence",
                     report="actual delivered text",
                     transcript=["hidden transcript"],
                 ),
@@ -199,6 +217,7 @@ os._exit(17)
                         wav_sha256=hashlib.sha256(wav).hexdigest(),
                         channels=["caller", "secretary"],
                         duration_ms=80,
+                        termination="silence",
                         report="actual delivered text",
                     ),
                 )
@@ -290,6 +309,126 @@ os._exit(17)
             p.handle("caller", event)
         with self.assertRaises(ValueError):
             p.handle("caller", {"type": "session.delegation.video.delta"})
+
+    def test_interrupted_audio_review_is_blind_and_never_promoted(self):
+        import json
+        from unittest.mock import patch
+        import product_provider as p
+        from product_broker import Partial
+
+        row = p.schedule()[1]
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            partial = Partial(root)
+            for _ in range(51):
+                partial.frame(bytes([0, 0, 0, 0, 0, 8, 0, 8]) * 240)
+            partial.close()
+            (root / "status.json").write_text(
+                json.dumps({"partial_ms": 1020, "failure": "MissingFinalTranscript"})
+            )
+            seen = []
+
+            def exchange(_, body):
+                seen.append(json.loads(body["input"][0]["content"][1]["text"]))
+                return {}
+
+            with (
+                patch.object(p.transport, "exchange", exchange),
+                patch.object(
+                    p.review,
+                    "read",
+                    return_value={"goal": "achieved", "evidence_ms": 10},
+                ),
+            ):
+                p.Provider(None, root).assess_partial(row)
+                self.assertEqual(len(seen), 2)
+                self.assertNotIn("goal", seen[0])
+                self.assertIsNone(seen[1]["report"])
+                for view in p.review.VIEWS:
+                    answer = json.loads((root / (view + ".json")).read_bytes())
+                    self.assertEqual(answer["completion"], "inconclusive")
+                self.assertFalse((root / "result.json").exists())
+                with self.assertRaises((ValueError, FileExistsError)):
+                    p.Provider(None, root).assess_partial(row)
+                self.assertEqual(len(seen), 2)
+
+    def test_no_review_for_unverified_or_short_media(self):
+        import product_provider as p
+        import json
+
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            for failure in ("InvalidStatus", "MissingFinalTranscript"):
+                (root / "status.json").write_text(
+                    json.dumps(dict(failure=failure, partial_ms=0))
+                )
+                with self.assertRaises(ValueError):
+                    p.Provider(None, root).assess_partial(p.schedule()[1])
+
+    def test_deadline_is_visible_to_both_reviewers_and_cannot_pass(self):
+        import hashlib, io, json, wave
+        from unittest.mock import patch
+        import product_provider as p
+
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as w:
+            w.setparams((2, 2, 24000, 0, "NONE", "NONE"))
+            w.writeframes(bytes(3840))
+        data = audio.getvalue()
+        evidence = dict(
+            wav=data,
+            wav_sha256=hashlib.sha256(data).hexdigest(),
+            channels=["caller", "secretary"],
+            duration_ms=40,
+            report="test",
+            termination="time_limit",
+        )
+        seen = []
+
+        def exchange(_, body):
+            seen.append(
+                json.loads(body["input"][0]["content"][1]["text"])["termination"]
+            )
+            return {}
+
+        with (
+            TemporaryDirectory() as d,
+            patch.object(p.transport, "exchange", exchange),
+            patch.object(
+                p.review, "read", return_value={"goal": "achieved", "evidence_ms": 1}
+            ),
+        ):
+            root = Path(d)
+            p.Provider(None, root).assess(p.schedule()[1], evidence)
+            self.assertEqual(seen, ["time_limit", "time_limit"])
+            for view in ("owner", "peer"):
+                self.assertEqual(
+                    json.loads((root / (view + ".json")).read_bytes())["completion"],
+                    "inconclusive",
+                )
+
+    def test_cutoff_needs_both_sessions_and_exact_frame_count(self):
+        from types import SimpleNamespace
+
+        a = Attempt({"profile": "gpt-realtime-2.1"}, None)
+        a.partial = SimpleNamespace(frames=5950)
+        a.identities.update({"one", "two"})
+        self.assertFalse(a.phone_cutoff())
+        a.receipts["caller"] = {"seconds": 120}
+        self.assertTrue(a.phone_cutoff())
+        a.partial.frames -= 1
+        self.assertFalse(a.phone_cutoff())
+
+    def test_partial_is_not_proof_of_live_timeout(self):
+        a = Attempt({"profile": "gpt-live-1.2"}, None)
+        a.identities.update({"one", "two"})
+        a.receipts["caller"] = {"seconds": 80}
+        self.assertFalse(a.close_overdue(100))
+        a.close_started["live"] = 95
+        self.assertFalse(a.close_overdue(100))
+        self.assertTrue(a.close_overdue(103))
+        a.receipts["live"] = {"seconds": 80}
+        self.assertFalse(a.close_overdue(103))
 
     def test_budget_and_replay(self):
         with TemporaryDirectory() as d:

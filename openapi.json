@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.14.0"
+    "version": "1.17.0"
   },
   "servers": [
     {
@@ -377,6 +377,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/line/request": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
                 }
               }
             }
@@ -2746,7 +2782,10 @@
             "enum": [
               "it",
               "ru",
-              "en"
+              "en",
+              "de",
+              "fr",
+              "es"
             ],
             "description": "Independent language of future summaries."
           },
@@ -3469,6 +3508,9 @@
           },
           "internal": {
             "type": "boolean"
+          },
+          "outbound_only": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3502,6 +3544,9 @@
           },
           "secret_ref": {
             "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3843,6 +3888,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "source_call": {
+            "type": "string",
+            "format": "uuid"
+          },
           "created": {
             "type": "string"
           },
@@ -3915,6 +3964,10 @@
             "type": "string",
             "pattern": "^(700|[+][1-9][0-9]{6,14})$",
             "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
+          },
+          "source_call": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -4029,6 +4082,9 @@
           "internal": {
             "type": "boolean"
           },
+          "line_optional": {
+            "type": "boolean"
+          },
           "input": {
             "type": "integer"
           },
@@ -4037,6 +4093,12 @@
           },
           "receipts": {
             "type": "integer"
+          },
+          "active_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "estimate": {
             "type": "integer"
@@ -4059,9 +4121,11 @@
         },
         "required": [
           "internal",
+          "line_optional",
           "input",
           "output",
           "receipts",
+          "active_ms",
           "estimate",
           "invoiced",
           "carrier",
@@ -4095,6 +4159,12 @@
           "receipts": {
             "type": "integer"
           },
+          "active_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "estimate": {
             "type": "integer"
           },
@@ -4122,6 +4192,7 @@
           "input",
           "output",
           "receipts",
+          "active_ms",
           "estimate",
           "invoiced",
           "carrier",

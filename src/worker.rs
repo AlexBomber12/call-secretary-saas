@@ -30,14 +30,16 @@ async fn step(p: &PgPool) -> Result<bool> {
     let mut t = p.begin().await?;
     scope(&mut t, w).await?;
     if j.get::<&str, _>("kind") == "summary" {
-        let r=sqlx::query("select settings->>'summary' as lang,to_char(started at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as started_utc,outcome,(select title from outbound_tasks where attempt=calls.id and ws=calls.ws) as question,(select string_agg(body,' ' order by seq) from utterances where id=$1) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
+        let r=sqlx::query("select settings->>'summary' as lang,to_char(started at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as started_utc,outcome,(select title from outbound_tasks where attempt=calls.id and ws=calls.ws) as question,(select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('assistant_before',assistant_before,'other_party',body)) order by seq) from utterances where id=$1 and ws=calls.ws) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
         t.commit().await?;
-        let body = r.get::<Option<String>, _>("body").unwrap_or_default();
-        let summary = if body.is_empty() {
+        let body = r
+            .get::<Option<serde_json::Value>, _>("body")
+            .unwrap_or_default();
+        let summary = if body.is_null() {
             Ok((String::new(), serde_json::Value::Null))
         } else {
             let context = serde_json::json!({"started_utc":format!("{}Z",r.get::<&str,_>("started_utc").replace(' ',"T")),
-               "outcome":r.get::<&str,_>("outcome"),"question":r.get::<Option<String>,_>("question"),"speech":body});
+               "report_language":r.get::<&str,_>("lang"),"outcome":r.get::<&str,_>("outcome"),"question":r.get::<Option<String>,_>("question"),"speech":body});
             summarize(p, &context.to_string(), r.get("lang")).await
         };
         // Do not retry an ambiguous paid request or settle its hold.
@@ -47,7 +49,7 @@ async fn step(p: &PgPool) -> Result<bool> {
         // Offline marker echoes and the deterministic phrase oracle are not generated reports.
         let generated = !sandbox() || std::env::var("PRODUCT_PILOT").as_deref() == Ok("1");
         let mismatch =
-            generated && !body.is_empty() && !failed && checked_report(lang, &text).is_none();
+            generated && !body.is_null() && !failed && checked_report(lang, &text).is_none();
         let unavailable = failed || mismatch;
         if mismatch {
             text = unavailable_report(lang).to_owned();

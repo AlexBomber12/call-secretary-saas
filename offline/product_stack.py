@@ -114,6 +114,30 @@ class Stack:
         s["peer"]["volumes"] = [dict(mount, read_only=True)]
 
     def run(self, *args, timeout=300):
+        if getattr(self, "diagnostics", None) and args[0] == "run":
+            import tempfile
+            from product_diagnostics import scrub, write, MAX_TEXT
+
+            view, index = self.diagnostics
+            with tempfile.TemporaryFile() as output:
+                try:
+                    subprocess.run(
+                        [*self.cmd, "-", *args],
+                        cwd=self.root,
+                        env=self.env,
+                        check=True,
+                        timeout=timeout,
+                        input=json.dumps(self.config).encode(),
+                        stdout=output,
+                        stderr=subprocess.STDOUT,
+                    )
+                finally:
+                    output.seek(0)
+                    data = output.read(MAX_TEXT + 1)
+                    if len(data) > MAX_TEXT:
+                        data = data[:MAX_TEXT].rpartition(b"\n")[0] + b"\n[truncated]"
+                    write(view, f"{index}-acceptance.log", scrub(data))
+            return
         subprocess.run(
             [*self.cmd, "-", *args],
             cwd=self.root,
@@ -136,7 +160,29 @@ class Stack:
             self.run("up", "--wait", "--no-build", "--pull", "never", "api", "asterisk")
             self.run("run", "--rm", "-T", "--no-deps", "acceptance", *args)
         finally:
-            self.run("down", "--volumes", "--timeout", "5")
+            try:
+                if getattr(self, "diagnostics", None):
+                    from product_diagnostics import capture
+
+                    view, index = self.diagnostics
+                    capture(
+                        view,
+                        f"{index}-compose.log",
+                        [
+                            *self.cmd,
+                            "-",
+                            "logs",
+                            "--no-color",
+                            "--timestamps",
+                            "--tail",
+                            "3000",
+                        ],
+                        input=json.dumps(self.config).encode(),
+                        cwd=self.root,
+                        env=self.env,
+                    )
+            finally:
+                self.run("down", "--volumes", "--timeout", "5")
 
 
 if __name__ == "__main__":

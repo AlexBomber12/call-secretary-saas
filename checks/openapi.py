@@ -28,9 +28,9 @@ Rotation target slot version:i generation:i
 Profile target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i?
 Apply target version:i slot? paused:b? host? port:i? account? transport? input:i? output:i? context:i? transcription:i? summary:i? fixed:i? proof
 Preview proof hold:i registration version:i
-Invite email internal:b?
+Invite email internal:b? outbound_only:b?
 Issued invite id:u
-Inventory did ingress secret_ref
+Inventory did ingress secret_ref shared:b?
 Transition state reason ver:i cancelled:b?
 Start invite?
 OAuthPending pending:b client ticket
@@ -47,15 +47,15 @@ Permission number question
 Delegation generation:u permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
 DelegationEdit generation:u? permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
 Authorize consent:b history:b?
-Task id:u created version:i title state call_id:n result:n destination chat_required:b subscribed:b
-TaskDraft title idempotency_key:u destination?
+Task id:u source_call:u? created version:i title state call_id:n result:n destination chat_required:b subscribed:b
+TaskDraft title idempotency_key:u destination? source_call:u?
 SavedTask id:u title state version:i destination
 ApproveTask version:i destination
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
-Totals internal:b input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
-Charge id:u state started rate input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Totals internal:b line_optional:b input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
+Charge id:u state started rate input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
 Invoice id:u provider reference amount:i currency
 InvoiceApply id:u provider reference amount:i currency proof
 InvoicePlan budget:i invoiced:i proof
@@ -89,7 +89,7 @@ Audit id:u action created""".splitlines():
 
 schemas["Closure"]["properties"]["closure"]["enum"]=["confirmed"]
 schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
-schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
+schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en","de","fr","es"],description="Independent language of future summaries.")
 for kind in ("TaskDraft","SavedTask","Task","ApproveTask"):
     schemas[kind]["properties"]["destination"].update(pattern="^(700|[+][1-9][0-9]{6,14})$",description="Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only.")
 for kind in ("Delegation","DelegationEdit"):
@@ -123,6 +123,7 @@ post logout
 get me Me
 post enrollment/claim Claim
 get line Line
+post line/request
 post line/challenges Challenge
 post line/confirm Status Confirm
 post line/disconnect
@@ -244,7 +245,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.14.0"),
+            info=dict(title="Family Secretary", version="1.17.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

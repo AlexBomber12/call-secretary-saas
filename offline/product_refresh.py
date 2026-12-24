@@ -26,7 +26,7 @@ VIEW = Path("/run/cs-product-refresh")
 REPO = "AlexBomber12/call-secretary-saas"
 FIXED = ("Dockerfile", ".dockerignore", "compose.yaml")
 ALLOWED = re.compile(
-    r"(?:src/[\w./-]+\.rs|src/[\w./-]+\.txt|src/fallback/[\w-]+\.sln|checks/[\w-]+\.py|gateway/[\w.-]+|migrations/[\w.-]+\.sql|offline/(?:peer|smtp_peer|registrar|product_link|product_broker)\.py|offline/(?:roles|checkpoint)\.sh|offline/(?:seed|checkpoint)\.sql|Cargo.toml|Cargo.lock|rust-toolchain.toml|openapi.json)",
+    r"(?:src/[\w./-]+\.rs|src/[\w./-]+\.txt|src/(?:report|native|context|sufficiency)\.json|src/fallback/[\w-]+\.sln|checks/[\w-]+\.py|gateway/[\w.-]+|migrations/[\w.-]+\.sql|offline/(?:peer|smtp_peer|registrar|product_link|product_broker|sufficiency)\.py|offline/(?:roles|checkpoint)\.sh|offline/(?:seed|checkpoint)\.sql|Cargo.toml|Cargo.lock|rust-toolchain.toml|openapi.json)",
     re.ASCII,
 )
 
@@ -112,7 +112,11 @@ def download(sha, dest):
 
 
 def cursor(root):
-    require((root / "revision").read_text() == BASE)
+    return campaign_cursor(root, BASE, 2)
+
+
+def campaign_cursor(root, revision, minimum):
+    require((root / "revision").read_text() == revision)
     require(json.loads((root / "reserved.json").read_bytes()) == reservation(CONFIRM))
     rows = schedule()
     pos = 0
@@ -132,7 +136,7 @@ def cursor(root):
         ]
         require(len(markers) <= 1 and all(p.read_text() == row["id"] for p in markers))
         pos += 1
-    require(pos >= 2)
+    require(pos >= minimum)
     return pos
 
 

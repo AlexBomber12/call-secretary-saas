@@ -7,6 +7,17 @@ from server_prep import ROOT, validate, resolved
 
 
 class BuildInputs(unittest.TestCase):
+    def test_all_embedded_text_is_explicitly_packaged(self):
+        rules = (ROOT / "deploy/server/Dockerfile.dockerignore").read_text().splitlines()
+        embedded = {
+            "!" + (source.parent / path).resolve().relative_to(ROOT).as_posix()
+            for source in (ROOT / "src").rglob("*.rs")
+            for path in re.findall(r'include_str!\(\s*"([^"]+)"', source.read_text(encoding="utf8"))
+        }
+        self.assertIn("!openapi.json", embedded)
+        self.assertTrue(embedded.issubset(rules), sorted(embedded.difference(rules)))
+        self.assertEqual(embedded, {line for line in rules if line.startswith("!src/") and line.endswith((".txt",".json"))} | {"!openapi.json"})
+
     def test_only_embedded_notices_are_allowed(self):
         source = (ROOT / "src/bin/voice.rs").read_text()
         names = set(re.findall(r'include_bytes!\("\.\./fallback/([^"]+)"\)', source))

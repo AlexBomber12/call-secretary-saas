@@ -30,7 +30,7 @@ async def capture(
     return studio.save(db, trace, int(time.time()))
 
 
-def metrics(data, *, diagnostics=None):
+def metrics(data, *, diagnostics=None, activity=None):
     wav = data["wav"]
     check(hashlib.sha256(wav).hexdigest() == data["wav_sha256"])
     check(data["channels"] == ["caller", "secretary"])
@@ -50,6 +50,8 @@ def metrics(data, *, diagnostics=None):
             frame = array("h", w.readframes(960))
             check(len(frame) == 1920)
             a, b = (max(ch) - min(ch) >= 600 for ch in (frame[::2], frame[1::2]))
+            if activity is not None:
+                activity.append(int(a) + 2 * int(b))
             for i, heard in enumerate((a, b)):
                 if heard:
                     last[i] = offset + 40

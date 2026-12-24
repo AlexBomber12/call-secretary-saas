@@ -25,10 +25,12 @@ NUMBERS = {
 class Recording:
     def __init__(self):
         self.pcm = array("h")
+        self.termination = None
         self.heard = [False, False]
         self.last = 0
 
     def observe(self, ms, frame, packets):
+        greeting_started = self.heard[1]
         channels = [array("h", expand(f)) for f in (frame, packets[0])]
         for i, samples in enumerate(channels):
             if max(samples) - min(samples) >= 600:
@@ -37,9 +39,17 @@ class Recording:
         stereo = array("h", [0]) * 960
         stereo[::2], stereo[1::2] = channels
         self.pcm.extend(stereo)
+        # Both call directions start with the secretary. Do not require the
+        # other party to interrupt a long disclosure to prove duplex audio.
         if not all(self.heard) and ms > 18000:
-            raise ValueError("one-sided audio")
-        return all(self.heard) and ms - self.last >= 6000
+            if not greeting_started or ms - self.last >= 6000 or ms >= 36000:
+                raise ValueError("one-sided audio")
+        # Leave one second for scheduling jitter before the bridge watchdog.
+        if ms + 20 >= 119000:
+            self.termination = "time_limit"
+        elif all(self.heard) and ms - self.last >= 6000:
+            self.termination = "silence"
+        return self.termination is not None
 
     def wav(self):
         if not all(self.heard):
@@ -78,17 +88,28 @@ class Caller(Recording):
             self.loop.close()
 
     def __call__(self, sock, addr, start):
-        self.seconds, _ = self.loop.run(
-            bridge(
-                self.ws,
-                self.config,
-                sock,
-                addr,
-                self.observe,
-                admitted=self.admitted,
-                checkpoint=lambda: self.pcm[-960:].tobytes(),
+        try:
+            self.seconds, _ = self.loop.run(
+                bridge(
+                    self.ws,
+                    self.config,
+                    sock,
+                    addr,
+                    self.observe,
+                    admitted=self.admitted,
+                    checkpoint=lambda: self.pcm[-960:].tobytes(),
+                )
             )
-        )
+        except TimeoutError as exc:
+            raise ValueError("phone deadline") from exc
+
+
+def phone_profile(settings, lang):
+    # Same fictional identity in both arms. Leave the isolation fixtures intact.
+    return dict(
+        settings, name="Mira", language=lang if lang in ("it", "ru", "en") else "en",
+        summary="ru",
+    )
 
 
 def exercise(row, phone, owner, other):
@@ -101,7 +122,7 @@ def exercise(row, phone, owner, other):
     lang = row["lang"]
     number = NUMBERS[lang]
     settings = owner.get(BASE + "assistant", timeout=4).json()
-    settings.update(language=lang if lang in ("it", "ru", "en") else "en", summary="ru")
+    settings = phone_profile(settings, lang)
     owner.patch(
         BASE + "assistant",
         json=settings,
@@ -117,7 +138,7 @@ def exercise(row, phone, owner, other):
     task = None
     if row["direction"] == "inbound":
         with phone:
-            call(1, probe=phone, identity=number)
+            call(1, probe=phone, identity=number, teardown={})
     else:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sip:
             sip.bind(("127.0.0.1", 5098))
@@ -143,6 +164,14 @@ def exercise(row, phone, owner, other):
     (item,) = owner.get(BASE + "calls", timeout=4).json()
     cid = item["id"]
     body = brief.extract(sent, task or cid, bool(task))
+    if task:
+        (result,) = owner.get(BASE + "tasks", timeout=4).json()
+        if (
+            result["id"] != task
+            or result["call_id"] != cid
+            or other.get(BASE + "tasks", timeout=4).json() != []
+        ):
+            raise ValueError("task mismatch")
     fallback = "Не удалось подготовить отчёт на русском языке."
     if item["outcome"] == "partial" and item["summary"] == fallback:
         if brief.extract(sent, task or cid, False) != fallback:
@@ -155,24 +184,29 @@ def exercise(row, phone, owner, other):
             raise ValueError("missing rejection")
         if os.getenv("WRONG_REPORT") == "1":
             raise SystemExit(0)
-        raise ValueError("report language rejected")
-    if not body or body != item["summary"] or item["outcome"] != "complete":
-        raise ValueError("no verified delivery")
+        print("FAIL report language rejected", flush=True)
+        raise SystemExit(42)
     if other.get(BASE + "calls/" + cid, timeout=4).status_code != 404:
         raise ValueError("foreign read")
-    if task:
-        (result,) = owner.get(BASE + "tasks", timeout=4).json()
-        if (
-            result["id"] != task
-            or result["call_id"] != cid
-            or result["result"] != body
-            or other.get(BASE + "tasks", timeout=4).json() != []
-        ):
-            raise ValueError("task mismatch")
+    if (
+        item["outcome"] == "partial"
+        and not item["summary"]
+        and brief.extract(sent, task or cid, False) == fallback
+    ):
+        if phone.termination == "time_limit":
+            print("FAIL partial at phone time limit", flush=True)
+            raise SystemExit(45)
+        print("FAIL partial phone session", flush=True)
+        raise SystemExit(44)
+    if not body or body != item["summary"] or item["outcome"] != "complete":
+        raise ValueError("no verified delivery")
+    if task and result["result"] != body:
+        raise ValueError("task mismatch")
     detail = owner.get(BASE + "calls/" + cid, timeout=4).json()
     if not detail["transcript"]:
         raise ValueError("missing transcript")
     return {
+        "termination": phone.termination,
         "report": body,
         "transcript": detail["transcript"],
         "linked_task": bool(task),
@@ -201,7 +235,19 @@ if __name__ == "__main__":
     row = asyncio.run(request("plan", {}))
     if row.get("capture_version") != 1:
         raise SystemExit("host capture upgrade required")
-    result = exercise(row, Caller(row["caller"]), owners[1], owners[2])
+    try:
+        result = exercise(row, Caller(row["caller"]), owners[1], owners[2])
+    except ValueError as exc:
+        if str(exc) not in {
+            "one-sided audio",
+            "remote BYE before local hangup",
+            "missing BYE ACK",
+            "caller fell behind",
+            "phone deadline",
+        }:
+            raise
+        print("FAIL phone interruption", str(exc), flush=True)
+        raise SystemExit(43) from None
     if asyncio.run(request("evidence", result)) != {"saved": True}:
         raise SystemExit("missing receipt")
     print("PASS product phone evidence", flush=True)

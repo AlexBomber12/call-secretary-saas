@@ -128,7 +128,7 @@ pub async fn consent(
             .await?;
         ensure!(
             sqlx::query_scalar::<_, bool>(
-                "select exists(select from assignments where ws=$1 and ended is null)"
+                "select exists(select from assignments where ws=$1 and ended is null and not pooled) or exists(select from optional_coverage where ws=$1)"
             )
             .bind(w)
             .fetch_one(&mut **t)

@@ -18,7 +18,10 @@ ARMS = {"duplex-live": "gpt-live-1.2", "duplex-realtime": "gpt-realtime-2.1"}
 PILOT = ("courtyard", "shoe_shop", "bike_box", "school_trip", "repair_depot", "choir")
 
 
-def plan(pilot=False):
+GOALS = ("courtyard", "shoe_shop", "pool_lift", "electrician", "repair_depot", "choir")
+
+
+def plan(pilot=False, *, selection=PILOT):
     # Reuse the reviewed role catalogue only. No Studio bridge or secretary prompt.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "offline" / "studio"))
     try:
@@ -26,7 +29,7 @@ def plan(pilot=False):
     finally:
         sys.path.pop(0)
     cases = (
-        [(name, tuple(profiles.STYLES)[i % 3]) for i, name in enumerate(PILOT)]
+        [(name, tuple(profiles.STYLES)[i % 3]) for i, name in enumerate(selection)]
         if pilot
         else [job.rsplit("_", 1) for job, _ in profiles.JOBS]
     )

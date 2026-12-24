@@ -25,6 +25,16 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
         .bind(w)
         .execute(&mut **tx)
         .await?;
+    // Never adopt an assignment left behind by a previous uncertain attempt.
+    // A failed authorization rolls back the lease with the task update.
+    let pool_id: Option<Uuid> = sqlx::query_scalar(
+        "with pick as (select id from lines l where l.state='outbound' and l.ingress in ('line1','line2','line3')
+           and exists(select from optional_coverage where ws=$1)
+           and not exists(select from assignments a where a.ended is null and (a.line=l.id or a.ws=$1))
+           order by l.ver,l.id limit 1 for update of l skip locked),
+         lease as (update lines set ver=ver+1 from pick where lines.id=pick.id returning lines.id,lines.ver)
+         insert into assignments(line,ws,ver,pooled) select id,$1,ver,true from lease returning id",
+    ).bind(w).fetch_optional(&mut **tx).await?;
     let request = sqlx::query_scalar::<_, V>(
         "update outbound_tasks t set state='calling',version=version+1,
          delegated_hold=$5,delegated_at=case when $5::bigint is not null then clock_timestamp() end,
@@ -36,7 +46,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
          and t.destination=$4 and (t.destination='700' or not exists(select from lines where did=t.destination))
          and (t.origin_generation is null or exists(select from ai_subscriptions s where s.ws=t.ws
               and s.task=t.id and s.generation=t.origin_generation and s.expires>clock_timestamp() for share))
-         and a.ws=t.ws and a.ended is null and l.state='active' and not u.disabled
+         and a.ws=t.ws and a.ended is null and ((not a.pooled and l.state='active') or (a.pooled and a.id=$6 and l.state='outbound')) and not u.disabled
          and l.ingress in ('line1','line2','line3') and s.settings->>'enabled'='true'
          and not exists(select from outbound_tasks where state='calling')
          and not exists(select from calls where ended is null)
@@ -45,7 +55,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
     )
     .bind(w)
     .bind(id)
-    .bind(version).bind(destination).bind(delegated)
+    .bind(version).bind(destination).bind(delegated).bind(pool_id)
     .fetch_optional(&mut **tx)
     .await?;
     request.ok_or(anyhow::anyhow!("409"))
@@ -89,7 +99,7 @@ async fn submit(pool: &PgPool, w: Uuid, mut request: V) -> Result<()> {
        join assistants h on h.ws=t.ws
        where t.attempt=$1 and t.state='calling' and t.deadline>clock_timestamp()
        and s.waiting_answer and s.state='active' and s.lease>clock_timestamp()
-       and not u.disabled and a.ended is null and l.state='active' and h.settings->>'enabled'='true'
+       and not u.disabled and a.ended is null and ((not a.pooled and l.state='active') or (a.pooled and l.state='outbound' and exists(select from optional_coverage where ws=a.ws))) and h.settings->>'enabled'='true'
        and (t.delegated_at is null or (
             s.hold=t.delegated_hold and t.delegated_at>=date_trunc('day',clock_timestamp(),'UTC')
             and exists(select from ai_grants g cross join delegation_usage u

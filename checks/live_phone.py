@@ -210,7 +210,7 @@ async def bridge(
                 await asyncio.sleep(max(0, delay))
             else:
                 raise ValueError("phone deadline")
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(8 if checkpoint is not None else 3):
             await ws.send(json.dumps(stream.close()))
             await reader
         return stream.seconds, {"id": stream.identity, "model": CALLER}

@@ -31,7 +31,8 @@ CMD ["sh","/gateway/start.sh"]
 FROM alpine:3.24 AS test
 RUN apk add --no-cache py3-requests espeak-ng sipp
 COPY checks /checks
-COPY offline/product_link.py offline/product_broker.py /checks/
+COPY offline/product_link.py offline/product_broker.py offline/sufficiency.py /checks/
+COPY src/context.json src/sufficiency.json src/native.json /src/
 
 FROM node:24-alpine AS site
 WORKDIR /app
