@@ -11,6 +11,7 @@ pub mod language;
 pub mod playback;
 pub mod profiles;
 pub mod providers;
+pub mod runtime;
 pub mod vault;
 pub mod voice_profile;
 pub type Tx = Transaction<'static, Postgres>;
@@ -55,7 +56,12 @@ pub fn hash(s: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(s.as_bytes()))
 }
 pub fn mac(s: &str) -> Hmac<Sha256> {
-    let mut h = Hmac::<Sha256>::new_from_slice(env("CONTROL_KEY").as_bytes()).unwrap();
+    let key = if sandbox() {
+        env("CONTROL_KEY")
+    } else {
+        runtime::key("control").expect("control secret")
+    };
+    let mut h = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
     h.update(s.as_bytes());
     h
 }

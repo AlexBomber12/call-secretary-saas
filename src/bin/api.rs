@@ -21,6 +21,8 @@ mod invoice;
 mod mail;
 #[path = "../oauth.rs"]
 mod oauth;
+#[path = "../operator.rs"]
+mod operator;
 #[path = "../outbound.rs"]
 mod outbound;
 #[path = "../personal.rs"]
@@ -36,6 +38,9 @@ mod worker;
 #[tokio::main]
 async fn main() -> Result<()> {
     secretary::providers::validate_models()?;
+    if !sandbox() {
+        return operator::run(runtime::connect("cs_api").await?).await;
+    }
     let p = pool().await?;
     checkpoint::init(&p).await?;
     let queue = p.clone();
@@ -145,6 +150,9 @@ async fn route(
             .find_map(|x| x.trim().strip_prefix("__Host-cs="))
             .unwrap_or_default(),
     );
+    if !sandbox() {
+        return operator::route(p, path, verb, &h, b, browser).await;
+    }
     if sandbox() && path == "oauth/authorize" && verb == "GET" {
         return oauth::authorize(&p, uri.query().unwrap_or_default().as_bytes()).await;
     }
