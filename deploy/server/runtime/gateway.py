@@ -1,0 +1,200 @@
+"""One dedicated PJSIP registration, no public control port or arbitrary CLI."""
+
+import os
+import re
+import signal
+import subprocess as sp
+import time
+from pathlib import Path
+
+ROOT = Path("/run/secrets")
+
+
+def render(host, port, user, password):
+    if not (
+        len(host) <= 253
+        and all(
+            re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", s) for s in host.split(".")
+        )
+        and type(port) is int
+        and 1 <= port <= 65535
+        and re.fullmatch(r"[a-zA-Z0-9_.+-]{1,63}", user)
+        and re.fullmatch(r"[a-zA-Z0-9_!@.+/-]{12,128}", password)
+    ):
+        raise ValueError("invalid carrier profile")
+    return f"""[transport]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+[credential]
+type=auth
+auth_type=userpass
+username={user}
+password={password}
+[pilot]
+type=endpoint
+context=refuse
+disallow=all
+allow=ulaw
+direct_media=no
+dtmf_mode=rfc4733
+[pilot]
+type=registration
+outbound_auth=credential
+transport=transport
+server_uri=sip:{host}:{port}
+client_uri=sip:{user}@{host}
+contact_user={user}
+endpoint=pilot
+line=yes
+expiration=120
+max_random_initial_delay=1
+max_retries=0
+auth_rejection_permanent=yes
+"""
+
+
+def query(sql):
+    return sp.check_output(
+        [
+            "psql",
+            "-XqAt",
+            "-w",
+            "-h",
+            "/primary",
+            "-U",
+            "cs_gateway",
+            "-d",
+            "family",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            sql,
+        ],
+        timeout=3,
+        text=True,
+        stderr=sp.DEVNULL,
+    ).strip()
+
+
+def cli(command):
+    return sp.check_output(
+        ["asterisk", "-rx", command], timeout=3, text=True, stderr=sp.DEVNULL
+    )
+
+
+def stop(p):
+    if p is None:
+        return
+    if p.poll() is not None:
+        raise RuntimeError("unexpected gateway exit")
+    cli("core stop gracefully")
+    if p.wait(timeout=12) != 0:
+        raise RuntimeError("unconfirmed stop")
+
+
+def registration(output):
+    statuses = re.findall(
+        r"(?m)^[ \t]*pilot/sip:\S+[ \t]+credential[ \t]+(Registered|Unregistered|Rejected)\b",
+        output,
+    )
+    return statuses[0] if len(statuses) == 1 else None
+
+
+def run():
+    import fcntl
+
+    os.umask(0o077)
+    with Path("/ownership/controller").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        supervise()
+
+
+def supervise():
+    pw = (ROOT / "cs_gateway").read_text()
+    if not re.fullmatch("[a-f0-9]{64}", pw):
+        raise ValueError("invalid credential")
+    path = Path("/tmp/pgpass")
+    path.write_text("*:*:family:cs_gateway:" + pw + "\n")
+    os.environ["PGPASSFILE"] = str(path)
+    config = render(
+        (ROOT / "registrar").read_text(),
+        int((ROOT / "port").read_text()),
+        (ROOT / "username").read_text(),
+        (ROOT / "password").read_text(),
+    )
+    proc = None
+    current = None
+    state = "off"
+    try:
+        while True:
+            row = query(
+                "select revision,enabled,coalesce(issued>clock_timestamp()-interval '20 seconds',false),coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false) from pilot_route"
+            )
+            rev, on, fresh, voice = row.split("|")
+            rev = int(rev)
+            if current != rev:
+                stop(proc)
+                proc = None
+                state = "off"
+                if on == "t":
+                    # Never replay a start after restart, stale command or lost ownership.
+                    state = "blocked"
+                    if (
+                        current is not None
+                        and fresh == voice == "t"
+                        and rev == current + 1
+                        and query(f"""update pilot_route set applied={rev},status='starting',observed=clock_timestamp()
+                          where revision={rev} and enabled and applied={current} and status='off'
+                          and issued>clock_timestamp()-interval '20 seconds'
+                          and heartbeat>clock_timestamp()-interval '8 seconds' returning revision""")
+                        == str(rev)
+                    ):
+                        Path("/tmp/pilot.conf").write_text(config)
+                        proc = sp.Popen(
+                            ["asterisk", "-f", "-q"],
+                            stdout=sp.DEVNULL,
+                            stderr=sp.DEVNULL,
+                        )
+                        deadline = time.monotonic() + 14
+                        state = "starting"
+                current = rev
+            if proc:
+                if proc.poll() is not None:
+                    raise RuntimeError("gateway exited")
+                try:
+                    output = cli("pjsip show registrations")
+                except sp.CalledProcessError:
+                    output = ""
+                status = registration(output)
+                if (
+                    voice == "f"
+                    or status == "Rejected"
+                    or (
+                        status != "Registered"
+                        and (state == "registered" or time.monotonic() > deadline)
+                    )
+                ):
+                    stop(proc)
+                    proc = None
+                    state = "failed"
+                elif status == "Registered":
+                    state = "registered"
+            if proc is None:
+                Path("/tmp/pilot.conf").unlink(missing_ok=True)
+            query(
+                f"update pilot_route set applied={rev},status='{state}',observed=clock_timestamp() where revision={rev}"
+            )
+            time.sleep(1)
+    finally:
+        if proc and proc.poll() is None:
+            stop(proc)
+
+
+if __name__ == "__main__":
+
+    def shutdown(*_):
+        raise SystemExit
+
+    signal.signal(signal.SIGTERM, shutdown)
+    run()

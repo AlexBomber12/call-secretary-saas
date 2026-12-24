@@ -89,6 +89,7 @@ def validate(spec):
             if section == "networks":
                 require(
                     obj.get("internal") is True
+                    and obj.get("enable_ipv6", False) is False
                     and not obj.get("driver_opts")
                     and obj.get("driver", "bridge") == "bridge",
                     key,
@@ -195,6 +196,20 @@ def verify_db(name, query):
     require(value == "t", name + " empty schema and disabled logins")
 
 
+def check_ipv6(name, table):
+    for row in table.splitlines():
+        fields = row.split()
+        require(len(fields) == 10, name + " IPv6 route format")
+        try:
+            length = int(fields[1], 16)
+            flags = int(fields[8], 16)
+        except ValueError:
+            raise ValueError(name + " IPv6 route format") from None
+        # Linux includes an unreachable ::/0 sentinel on lo (RTF_REJECT).
+        require(0 <= length <= 128 and (length or (flags & 0x200 and fields[9] == "lo")),
+                name + " IPv6 default route")
+
+
 def probe():
     for name in ("web", "postgres", "witness", "asterisk"):
         routes = inside(name, "cat", "/proc/net/route").splitlines()
@@ -202,7 +217,8 @@ def probe():
             routes and all(row.split()[1] != "00000000" for row in routes[1:]),
             name + " default route",
         )
-    print("PASS no IPv4 default route on running services", flush=True)
+        check_ipv6(name, inside(name, "cat", "/proc/net/ipv6_route"))
+    print("PASS no usable IPv4 or IPv6 default route on running services", flush=True)
     verify_db(
         "postgres",
         """select not exists(select from accounts) and not exists(select from lines)

@@ -47,19 +47,23 @@ async fn verified(pool: &PgPool) -> Result<(i64, String)> {
     Ok(actual)
 }
 pub async fn init(primary: &PgPool) -> Result<()> {
-    let url = env("CHECKPOINT_URL");
-    let host = url::Url::parse(&url)?;
-    ensure!(
-        host.username() == "cs_checkpoint"
-            && matches!(host.host_str(), Some("witness" | "127.0.0.1"))
-            && host.path() == "/checkpoint_test"
-            && host.query().is_none()
-    );
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&url)
-        .await?;
+    let pool = if secretary::sandbox() {
+        let url = env("CHECKPOINT_URL");
+        let host = url::Url::parse(&url)?;
+        ensure!(
+            host.username() == "cs_checkpoint"
+                && matches!(host.host_str(), Some("witness" | "127.0.0.1"))
+                && host.path() == "/checkpoint_test"
+                && host.query().is_none()
+        );
+        PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect(&url)
+            .await?
+    } else {
+        secretary::runtime::connect("cs_checkpoint").await?
+    };
     ensure!(sqlx::query_scalar::<_,bool>("select current_user='cs_checkpoint' and not has_table_privilege('checkpoints','UPDATE,DELETE,TRUNCATE')").fetch_one(&pool).await?);
     let head = verified(&pool).await?;
     if head.0 == 0 {

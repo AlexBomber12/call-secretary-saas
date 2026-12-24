@@ -99,6 +99,10 @@ jobs:
         run: |
           python3 checks/server_policy_test.py
           python3 checks/server_prep.py test
+      - name: Exercise private operator release against a disposable SIP peer
+        run: |
+          python3 -B checks/test_runtime.py
+          python3 -B checks/pilot_runtime.py
       - name: Run internal Compose checks
         run: python3 offline/compose.py test
       - name: Exercise shared outbound and optional forwarding

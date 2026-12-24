@@ -1,0 +1,16 @@
+services:
+  peer:
+    build: {context: ../../.., dockerfile: deploy/server/Dockerfile, target: pilotpeer}
+    environment:
+      SIP_FIXTURE: ${PILOT_FIXTURE:?missing fixture}
+    networks: [carrier]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+  browser:
+    profiles: [checks]
+    build: {context: ../../.., dockerfile: deploy/server/Dockerfile, target: pilotbrowser}
+    networks: [edge]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

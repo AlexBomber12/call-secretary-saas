@@ -1,0 +1,214 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  type State = {
+    revision: number;
+    requested: boolean;
+    status: string;
+    voice: boolean;
+  };
+  let line = $state<State | null>(null);
+  let ticket = $state(""),
+    busy = $state(false),
+    error = $state(""),
+    confirm = $state(false),
+    pending = $state(false);
+  const labels: Record<string, string> = {
+    registered: "Регистрация подтверждена",
+    off: "АТС выключена",
+    pending: "Команда принята",
+    starting: "Ожидание регистрации",
+    failed: "Регистрация не удалась",
+    blocked: "Требуется откат",
+    unknown: "Нет свежих данных",
+  };
+  async function send(path: string, body?: object) {
+    const res = await fetch("/api/v1/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { "x-csrf": "1", "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.status === 401) {
+      line = null;
+      confirm = false;
+      return null;
+    }
+    if (!res.ok)
+      throw new Error(
+        res.status === 409
+          ? "Состояние изменилось. Проверьте его снова."
+          : res.status === 403
+            ? "Проверьте одноразовый код доступа."
+            : "Сервис недоступен. Проверьте состояние АТС.",
+      );
+    return res.json();
+  }
+  async function refresh() {
+    if (pending || busy || confirm) return;
+    pending = true;
+    try {
+      line = await send("admin/pilot");
+    } catch {
+      if (line) line = { ...line, status: "unknown", voice: false };
+      error = "Не удалось обновить состояние.";
+    } finally {
+      pending = false;
+    }
+  }
+  async function submit(action: string) {
+    if (busy || pending) return;
+    busy = true;
+    error = "";
+    confirm = false;
+    try {
+      if (action === "login") {
+        await send("operator/login", { ticket });
+      } else if (action === "logout") {
+        await send("logout", {});
+        line = null;
+      } else if (line) {
+        await send("admin/pilot", { action, revision: line.revision });
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Ошибка связи";
+    } finally {
+      ticket = "";
+      busy = false;
+      await refresh();
+    }
+  }
+  onMount(() => {
+    void refresh();
+    const timer = setInterval(refresh, 2000);
+    return () => clearInterval(timer);
+  });
+</script>
+
+<svelte:head><title>Local Call · АТС</title></svelte:head>
+<main>
+  <header>Local Call <span>01 / Пилот</span></header>
+  <h1>Телефонная линия</h1>
+  {#if line}
+    <section>
+      <h2>Ehiweb</h2>
+      <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
+      <p>
+        Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />Версия
+        команды · {line.revision}
+      </p>
+      <p>
+        Статус относится к локальной АТС. Снятие регистрации у оператора
+        проверяется отдельно. Входящие вызовы отклоняются. Исходящие вызовы и
+        платные модели отключены.
+      </p>
+      {#if confirm}
+        <p>
+          {line.requested
+            ? "Остановить выделенную АТС и снять регистрацию?"
+            : "Запустить регистрацию на выделенной линии?"}
+        </p>
+        <button
+          disabled={busy}
+          onclick={() => submit(line?.requested ? "rollback" : "start")}
+          >Подтвердить</button
+        >
+        <button class="sub" onclick={() => (confirm = false)}>Отмена</button>
+      {:else}
+        <button
+          disabled={busy ||
+            pending ||
+            (!line.requested && (!line.voice || line.status !== "off"))}
+          onclick={() => (confirm = true)}
+          >{line.requested ? "Откатить" : "Запустить АТС"}</button
+        >
+        <button
+          class="sub"
+          disabled={busy || pending}
+          onclick={() => submit("logout")}>Выйти</button
+        >
+      {/if}
+    </section>
+  {:else}
+    <form
+      onsubmit={(event) => {
+        event.preventDefault();
+        void submit("login");
+      }}
+    >
+      <label
+        >Одноразовый код оператора<input
+          type="password"
+          maxlength="64"
+          required
+          autocomplete="off"
+          bind:value={ticket}
+        /></label
+      >
+      <button disabled={busy || pending || !ticket}>Войти</button>
+    </form>
+  {/if}
+  {#if error}<p role="alert">{error}</p>{/if}
+</main>
+
+<style>
+  :global(body) {
+    margin: 0;
+    background: #f7f3e9;
+    color: #262720;
+    font: 17px/1.5 system-ui;
+  }
+  main {
+    width: min(90%, 720px);
+    margin: 7vh auto;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 700;
+    border-bottom: 1px solid;
+    padding-bottom: 1rem;
+  }
+  span,
+  [role="alert"] {
+    color: #a23822;
+  }
+  h1,
+  h2 {
+    font: normal clamp(2.4rem, 8vw, 5rem)/1 Georgia;
+    letter-spacing: -0.05em;
+  }
+  h2 {
+    font-size: 2rem;
+    margin: 0;
+  }
+  form,
+  section {
+    border-top: 5px solid #aa3920;
+    padding: 2rem 0;
+  }
+  input {
+    display: block;
+    font: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.75rem;
+    margin: 0.5rem 0 1rem;
+  }
+  button {
+    border: 0;
+    background: #a53218;
+    color: white;
+    border-radius: 2rem;
+    padding: 0.8rem 1.4rem;
+    font: inherit;
+    cursor: pointer;
+  }
+  .sub {
+    background: transparent;
+    color: inherit;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+</style>

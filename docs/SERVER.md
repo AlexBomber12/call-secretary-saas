@@ -1,5 +1,7 @@
 # SERVER preparation, stage 1
 
+For the separately selectable private registration console, see [Operator runtime](RUNTIME.md). The default closed rehearsal below is unchanged.
+
 This is a closed release rehearsal for a disposable Linux Docker Engine. No live installation is authorized. The current gateway remains the only registration owner. Never attach a second gateway to its network, socket or volumes. No prior call history is imported.
 
 ## What this build proves
@@ -8,7 +10,7 @@ This is a closed release rehearsal for a disposable Linux Docker Engine. No live
 * A fresh PostgreSQL 17 cluster receives migrations only. No account, line, invite or call is seeded. The application roles cannot log in. A second cluster holds only the receipt schema and its writer is disabled. Credentials for database initialization are generated per run. Both clusters are disposable and share a physical host.
 * The nginx container serves a multilingual closed page. No invitation input or sign-in requests. API and OIDC paths fail with HTTP 503. It has no published host port, DNS record, public origin, certificate or tunnel. A 204 from /healthz only establishes that nginx can respond.
 * Asterisk runs without transports, endpoints, credentials or registrations. The default dialplan rejects calls. CDR, CEL, AMI and HTTP are disabled. The isolated network can cause PJSIP to log the absence of a local resolver and fall back to system resolution. Do not configure carrier DNS for this drill.
-* Internal networks separate the web edge, database, receipt service and media. The probe checks the resolved Compose configuration before building and checks that the running services lack an IPv4 default route. No production mounts, carrier network, bot, external identity provider or model are used. Build dependency downloads still require access to public mirrors.
+* Internal networks separate the web edge, database, receipt service and media. The probe rejects Compose networks with IPv6 enabled before building. It checks both IPv4 and IPv6 default routes in each running service, allowing the Linux IPv6 reject entry on loopback. These checks do not establish host firewall policy or exclude more specific routes. No production mounts, carrier network, bot, external identity provider or model are used. Build dependency downloads still require access to public mirrors.
 
 ## Rehearse locally
 

@@ -36,11 +36,33 @@ fn sec(n: u64) -> Duration {
 #[tokio::main]
 async fn main() -> Result<()> {
     secretary::providers::validate_models()?;
-    let p = pool().await?;
-    vault::start(&p, true).await?;
+    let p = if sandbox() {
+        let p = pool().await?;
+        vault::start(&p, true).await?;
+        p
+    } else {
+        runtime::guard()?;
+        runtime::key("control")?;
+        runtime::connect("cs_voice").await?
+    };
     let map: Pending = Default::default();
     let ctl = TcpListener::bind("0.0.0.0:9091").await?;
     let media = TcpListener::bind("0.0.0.0:9092").await?;
+    if !sandbox() {
+        let health = p.clone();
+        tokio::spawn(async move {
+            loop {
+                if sqlx::query("update pilot_route set heartbeat=clock_timestamp()")
+                    .execute(&health)
+                    .await
+                    .is_err()
+                {
+                    eprintln!("voice heartbeat unavailable");
+                }
+                tokio::time::sleep(sec(2)).await;
+            }
+        });
+    }
     let cap = Arc::new(tokio::sync::Semaphore::new(32));
     let mut tick = interval(sec(1));
     #[cfg(unix)]
@@ -134,6 +156,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         row.get("did"),
         v["did"].as_str()
     ));
+    ensure!(sandbox() || (row.get::<&str, _>("state") == "pending" && v["outbound"] != true));
     let w = row.get("ws");
     // Never queue another workspace behind a changing member's privacy receipt.
     ensure!(

@@ -1,0 +1,80 @@
+openapi: 3.1.0
+info: {title: Local Call private operator, version: 1.0.0}
+servers: [{url: /api/v1}]
+security: [{session: []}]
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: __Host-cs}
+  parameters:
+    csrf: {name: X-CSRF, in: header, required: true, schema: {type: string, const: '1'}}
+    origin: {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+  responses:
+    denied: {description: Authentication, validation or dependency failure}
+paths:
+  /operator/login:
+    post:
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {$ref: '#/components/parameters/origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties: {ticket: {type: string, format: password, writeOnly: true}}
+      responses:
+        '200': {description: Single-use ticket consumed and session cookie issued}
+        default: {$ref: '#/components/responses/denied'}
+  /logout:
+    post:
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {$ref: '#/components/parameters/origin'}
+      responses:
+        '200': {description: Session revoked}
+        default: {$ref: '#/components/responses/denied'}
+  /admin/pilot:
+    get:
+      responses:
+        '200':
+          description: Local controller state and voice heartbeat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested, revision, status, voice]
+                properties:
+                  revision: {type: integer, minimum: 0}
+                  requested: {type: boolean}
+                  status: {enum: [off, starting, registered, blocked, failed, unknown, pending]}
+                  voice: {type: boolean}
+        default: {$ref: '#/components/responses/denied'}
+    post:
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {$ref: '#/components/parameters/origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, action]
+              properties:
+                revision: {type: integer, minimum: 0}
+                action: {enum: [start, rollback]}
+      responses:
+        '200':
+          description: Command stored. Read status separately.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision]
+                properties: {revision: {type: integer}}
+        '409': {description: Stale command, duplicate transition or unavailable heartbeat}
+        default: {$ref: '#/components/responses/denied'}

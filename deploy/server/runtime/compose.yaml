@@ -1,0 +1,109 @@
+name: cs-operator
+x-build: &build
+  context: ../../..
+  dockerfile: deploy/server/Dockerfile
+x-locked: &locked
+  read_only: true
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"]
+x-db: &db
+  network_mode: none
+  restart: "no"
+  command: ["postgres","-c","listen_addresses="]
+  security_opt: [no-new-privileges:true]
+  healthcheck:
+    test: ["CMD-SHELL","test -S /var/run/postgresql/.s.PGSQL.5432 && test \"$$(cat /proc/1/comm)\" = postgres && gosu postgres pg_isready -U postgres -d $$POSTGRES_DB"]
+    interval: 2s
+    retries: 25
+x-app: &app
+  MODE: operator
+  ORIGIN: ${PILOT_ORIGIN:?HTTPS origin required}
+services:
+  postgres:
+    <<: *db
+    build: {<<: *build, target: pilotdb}
+    environment:
+      POSTGRES_INITDB_ARGS: --auth-local=peer
+      POSTGRES_DB: family
+      POSTGRES_PASSWORD_FILE: /run/secrets/primary
+    volumes: [records:/var/lib/postgresql/data, family_socket:/var/run/postgresql]
+    secrets: [primary,cs_voice,cs_api,cs_gateway]
+  witness:
+    <<: *db
+    build: {<<: *build, target: pilotreceipts}
+    environment:
+      POSTGRES_INITDB_ARGS: --auth-local=peer
+      POSTGRES_DB: receipts
+      POSTGRES_PASSWORD_FILE: /run/secrets/receipt
+    volumes: [receipts:/var/lib/postgresql/data, receipt_socket:/var/run/postgresql]
+    secrets: [receipt,cs_checkpoint]
+  api:
+    <<: *locked
+    build: {<<: *build, target: runtime}
+    command: [/bin/api]
+    environment: *app
+    depends_on:
+      postgres: {condition: service_healthy}
+      witness: {condition: service_healthy}
+    networks: [edge]
+    volumes: [family_socket:/primary:ro,receipt_socket:/receipt:ro,ledger:/ledger]
+    secrets: [cs_api,cs_checkpoint]
+  voice:
+    <<: *locked
+    build: {<<: *build, target: runtime}
+    command: [/bin/voice]
+    environment: *app
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [media]
+    volumes: [family_socket:/primary:ro]
+    secrets: [cs_voice,control]
+    stop_grace_period: 320s
+  web:
+    <<: *locked
+    build: {<<: *build, target: pilotweb}
+    networks: [edge]
+    secrets: [cert,tls]
+  asterisk:
+    <<: *locked
+    build: {<<: *build, target: pilotpbx}
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [media,carrier]
+    volumes: [family_socket:/primary:ro,ownership:/ownership]
+    secrets: [cs_gateway,registrar,port,username,password]
+    stop_grace_period: 25s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /run/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /var/lib/asterisk:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /var/log/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+      - /var/spool/asterisk:rw,noexec,nosuid,nodev,size=4m,mode=1777
+volumes:
+  records: {}
+  receipts: {}
+  family_socket: {}
+  receipt_socket: {}
+  ledger: {}
+  ownership: {}
+networks:
+  edge: {internal: true}
+  media: {internal: true}
+  carrier: {internal: true}
+secrets:
+  cs_api: {file: "${PILOT_KEYS:?private directory required}/cs_api"}
+  cs_voice: {file: "${PILOT_KEYS:?private directory required}/cs_voice"}
+  cs_gateway: {file: "${PILOT_KEYS:?private directory required}/cs_gateway"}
+  cs_checkpoint: {file: "${PILOT_KEYS:?private directory required}/cs_checkpoint"}
+  control: {file: "${PILOT_KEYS:?private directory required}/control"}
+  primary: {file: "${PILOT_KEYS:?private directory required}/primary"}
+  receipt: {file: "${PILOT_KEYS:?private directory required}/receipt"}
+  cert: {file: "${PILOT_KEYS:?private directory required}/cert"}
+  tls: {file: "${PILOT_KEYS:?private directory required}/tls"}
+  registrar: {file: "${PILOT_KEYS:?private directory required}/registrar"}
+  port: {file: "${PILOT_KEYS:?private directory required}/port"}
+  username: {file: "${PILOT_KEYS:?private directory required}/username"}
+  password: {file: "${PILOT_KEYS:?private directory required}/password"}
