@@ -16,6 +16,56 @@
   import type { components } from "../api";
   type S = components["schemas"];
   const preparing = import.meta.env.VITE_SERVER_PREP === "1";
+  const site = import.meta.env.VITE_SERVER_SITE === "1";
+  const adminEntry =
+    site &&
+    typeof location !== "undefined" &&
+    location.pathname.replace(/\/$/, "") === "/admin";
+  let mailConfigured = $state(false);
+  const setupCopy = {
+    ru: [
+      "Вход по почте пока не настроен.",
+      "Вход для администратора",
+      "Для отправки писем нужен доступ к Proton SMTP. В изолированной сети отправка отключена.",
+      "Настройки сохраняются без запуска звонков. Регистрация линии доступна в разделе Asterisk.",
+    ],
+    it: [
+      "Accesso via email non ancora configurato.",
+      "Accesso amministratore",
+      "Per inviare email serve Proton SMTP. La rete isolata blocca l’invio.",
+      "Le impostazioni non attivano le chiamate. Registra la linea in Asterisk.",
+    ],
+    en: [
+      "Email sign-in is not configured yet.",
+      "Administrator sign-in",
+      "Mail requires Proton SMTP. Delivery is blocked on the isolated network.",
+      "Saving settings does not enable calls. Register the line under Asterisk.",
+    ],
+  };
+  let operatorCode = $state("");
+  const pilotCopy = {
+    ru: [
+      "Закрытый пилот · звонки отключены",
+      "По приглашению",
+      "Одноразовый код администратора",
+      "Войти",
+      "Только черновики. Звонки отключены.",
+    ],
+    it: [
+      "Pilota privato · chiamate disattivate",
+      "Solo su invito",
+      "Codice amministratore monouso",
+      "Accedi",
+      "Solo bozze. Chiamate disattivate.",
+    ],
+    en: [
+      "Private pilot · calls disabled",
+      "Invitation only",
+      "One-time administrator code",
+      "Sign in",
+      "Drafts only. Calls are disabled.",
+    ],
+  };
   const closed = {
     ru: [
       "Приём звонков отключён",
@@ -31,6 +81,7 @@
     ],
   };
   let locale: keyof typeof copy = $state("ru");
+  let pilot = $derived(pilotCopy[locale]);
   let t = $derived(copy[locale]);
   let mailStep = $state(0),
     address = $state(""),
@@ -605,7 +656,7 @@
   const ed = $derived(edition[locale]);
   let filter = $state("all");
   let question = $state("");
-  let destination = $state("700");
+  let destination = $state(site ? "" : "700");
   let draftKey = "";
   let sourceCall = $state("");
   const followCopy = {
@@ -647,7 +698,7 @@
         ...(sourceCall ? { source_call: sourceCall } : {}),
       });
       sourceCall = question = draftKey = "";
-      destination = "700";
+      destination = site ? "" : "700";
       filter = "all";
       tasks = await api("tasks");
     });
@@ -774,7 +825,7 @@
         accessKey = issued = link = code = "";
         tasks = [];
         sourceCall = question = draftKey = "";
-        destination = "700";
+        destination = site ? "" : "700";
         members = [];
         invites = [];
         items = [];
@@ -803,17 +854,21 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
+    if (site && !adminEntry && !me)
+      mailConfigured = (await api("auth/options")).email;
     if (me?.workspace) {
       totals = await api("costs");
-      connection = await api("oauth/request");
-      grant = await api("mcp");
-      const current: S["Delegation"] | undefined = grant?.active
-        ? await api("mcp/delegation")
-        : undefined;
-      if (!current || current.revision !== policy?.revision)
-        editDelegation(current);
-      else policy = current;
-      if (!grant?.active) accessKey = "";
+      if (!site) {
+        connection = await api("oauth/request");
+        grant = await api("mcp");
+        const current: S["Delegation"] | undefined = grant?.active
+          ? await api("mcp/delegation")
+          : undefined;
+        if (!current || current.revision !== policy?.revision)
+          editDelegation(current);
+        else policy = current;
+        if (!grant?.active) accessKey = "";
+      }
       tasks = await api("tasks");
       line = await api("line").catch((e) => {
         if (e !== 404) throw e;
@@ -915,7 +970,9 @@
 {/snippet}
 <header class={{ operator: me?.admin && page === 14 }}>
   <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
-  {#if !me && !preparing}<a href="#sign-in">{t[4]}</a>{/if}
+  {#if !me && !preparing && !adminEntry}<a href="#sign-in"
+      >{site ? pilot[3] : t[4]}</a
+    >{/if}
   <select
     aria-label="Language"
     bind:value={locale}
@@ -945,12 +1002,37 @@
       {@render mast(closed[locale][0], "Call Secretary")}
       <p>{closed[locale][1]}</p>
     </section>
+  {:else if adminEntry && !me}
+    <article data-admin="login">
+      {@render mast(ed.admin, pilot[0])}
+      <form
+        onsubmit={preventDefault(() =>
+          run(async () => {
+            const ticket = operatorCode.trim();
+            operatorCode = "";
+            await api("operator/login", "POST", { ticket });
+            await refresh();
+          }),
+        )}
+      >
+        <label
+          >{pilot[2]}<input
+            type="password"
+            autocomplete="off"
+            required
+            bind:value={operatorCode}
+          /></label
+        >
+        <button disabled={busy}>{pilot[3]}</button>
+      </form>
+      <a href="/">{t[2]}</a>
+    </article>
   {:else if !me}
     <div class="hero">
       <section>
-        <Cafe {locale} badge={t[47]} />
+        <Cafe {locale} badge={site ? pilot[1] : t[47]} />
         <p class="lead">{t[1]}</p>
-        <p data-sandbox>{ai.sandbox}</p>
+        <p data-sandbox>{site ? pilot[0] : ai.sandbox}</p>
         <div class="stories">
           {#each [[ai.inbound, ai.inExample, ai.inStory], [ai.outbound, ai.outExample, ai.outStory]] as story, i}
             <div data-scenario>
@@ -963,97 +1045,107 @@
       </section>
       <article id="sign-in" tabindex="-1">
         <h2>{t[2]}</h2>
-        <form
-          onsubmit={preventDefault(() =>
-            run(async () => {
-              if (mailStep) return;
-              location.assign(
-                (await api("auth/start", "POST", { invite })).url,
-              );
-            }),
-          )}
-        >
-          <label
-            >{t[3]}<input
-              type="password"
-              autocomplete="off"
-              bind:value={invite}
-            /></label
-          >
-          <p>{t[5]}</p>
-          {#if !mailStep}<button disabled={busy}>{t[4]} →</button>{/if}
-        </form>
-        {#if !mailStep}
-          <p>
-            <button
-              class="light"
-              data-email="open"
-              onclick={() => (mailStep = 1)}>{mail[0]}</button
-            >
-          </p>
+        {#if site && !mailConfigured}
+          <p>{setupCopy[locale][0]}</p>
         {:else}
           <form
-            onsubmit={preventDefault(() => {
-              if (mailStep === 1) {
-                sendCode();
-                return;
-              }
+            onsubmit={preventDefault(() =>
               run(async () => {
-                await api("auth/email/verify", "POST", { code: otp });
-                otp = invite = address = "";
-                mailStep = 0;
-                await refresh();
-              });
-            })}
+                if (mailStep) return;
+                if (site) {
+                  mailStep = 1;
+                  return;
+                }
+                location.assign(
+                  (await api("auth/start", "POST", { invite })).url,
+                );
+              }),
+            )}
           >
-            {#if mailStep === 1}
-              <label
-                >{mail[1]}<input
-                  data-email="address"
-                  type="email"
-                  required
-                  autocomplete="email"
-                  bind:value={address}
-                /></label
-              >
-              <button data-email="start" disabled={busy}>{mail[2]}</button>
-            {:else}
-              <p>{mail[3]}</p>
-              <label
-                >{mail[4]}<input
-                  data-email="code"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  maxlength="6"
-                  pattern={"[0-9]{6}"}
-                  required
-                  bind:value={otp}
-                /></label
-              >
-              <button data-email="verify" disabled={busy}>{mail[5]}</button>
-              <button
-                type="button"
-                class="light"
-                disabled={busy || clock < retryAt}
-                onclick={sendCode}
-                >{mail[6]}
-                {clock < retryAt
-                  ? Math.ceil((retryAt - clock) / 1000)
-                  : ""}</button
-              >
-            {/if}
+            <label
+              >{t[3]}<input
+                type="password"
+                autocomplete="off"
+                bind:value={invite}
+              /></label
+            >
+            {#if !site}<p>{t[5]}</p>{/if}
+            {#if !site && !mailStep}<button disabled={busy}>{t[4]} →</button
+              >{/if}
+          </form>
+          {#if !mailStep}
             <p>
               <button
-                type="button"
                 class="light"
-                onclick={() => {
-                  mailStep--;
-                  otp = error = "";
-                }}>{mail[7]}</button
+                data-email="open"
+                onclick={() => (mailStep = 1)}>{mail[0]}</button
               >
             </p>
-          </form>
+          {:else}
+            <form
+              onsubmit={preventDefault(() => {
+                if (mailStep === 1) {
+                  sendCode();
+                  return;
+                }
+                run(async () => {
+                  await api("auth/email/verify", "POST", { code: otp });
+                  otp = invite = address = "";
+                  mailStep = 0;
+                  await refresh();
+                });
+              })}
+            >
+              {#if mailStep === 1}
+                <label
+                  >{mail[1]}<input
+                    data-email="address"
+                    type="email"
+                    required
+                    autocomplete="email"
+                    bind:value={address}
+                  /></label
+                >
+                <button data-email="start" disabled={busy}>{mail[2]}</button>
+              {:else}
+                <p>{mail[3]}</p>
+                <label
+                  >{mail[4]}<input
+                    data-email="code"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    pattern={"[0-9]{6}"}
+                    required
+                    bind:value={otp}
+                  /></label
+                >
+                <button data-email="verify" disabled={busy}>{mail[5]}</button>
+                <button
+                  type="button"
+                  class="light"
+                  disabled={busy || clock < retryAt}
+                  onclick={sendCode}
+                  >{mail[6]}
+                  {clock < retryAt
+                    ? Math.ceil((retryAt - clock) / 1000)
+                    : ""}</button
+                >
+              {/if}
+              <p>
+                <button
+                  type="button"
+                  class="light"
+                  onclick={() => {
+                    mailStep--;
+                    otp = error = "";
+                  }}>{mail[7]}</button
+                >
+              </p>
+            </form>
+          {/if}
         {/if}
+        {#if site}<a href="/admin">{setupCopy[locale][1]}</a>{/if}
       </article>
     </div>
   {:else if me.workspace && connection?.pending}
@@ -1117,7 +1209,7 @@
             line.state}</small
         >
         <h2>{line.did}</h2>
-        {#if line.state === "pending"}
+        {#if !site && line.state === "pending"}
           <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
           <p>{t[line.direct ? 11 : 10]}</p>
           <p>{t[54]}</p>
@@ -1215,7 +1307,7 @@
       {/if}
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
-      <p>{ed.note}</p>
+      <p>{site ? pilot[4] : ed.note}</p>
       {#if sourceCall}
         <p>
           {follow[1]} · {sourceCall.slice(0, 10)}
@@ -1237,7 +1329,7 @@
             autocomplete="off"
             required
             maxlength="16"
-            pattern={"700|[+][1-9][0-9]{6,14}"}
+            pattern={site ? "[+][1-9][0-9]{6,14}" : "700|[+][1-9][0-9]{6,14}"}
             placeholder="+15145550123"
           />
         </label>
@@ -1289,15 +1381,17 @@
               {#if task.result}<blockquote>{task.result}</blockquote>{/if}
             </div>
             {#if task.state === "draft"}
-              <button
-                disabled={busy ||
-                  (line ? line.state !== "active" : !totals?.line_optional) ||
-                  !a?.enabled ||
-                  (task.chat_required && !task.subscribed) ||
-                  tasks.some((t) => t.state === "calling")}
-                onclick={() => approveTask(task)}
-                >{task.destination === "700" ? ai.dial : ai.simulate}</button
-              >
+              {#if !site}
+                <button
+                  disabled={busy ||
+                    (line ? line.state !== "active" : !totals?.line_optional) ||
+                    !a?.enabled ||
+                    (task.chat_required && !task.subscribed) ||
+                    tasks.some((t) => t.state === "calling")}
+                  onclick={() => approveTask(task)}
+                  >{task.destination === "700" ? ai.dial : ai.simulate}</button
+                >
+              {/if}
               <button
                 disabled={busy}
                 class="light"
@@ -1372,213 +1466,222 @@
             >{t[27]}</button
           >
         </article>
-        <article>
-          <h2>Telegram</h2>
-          <p>{t[30]}</p>
-          {#if !line?.linked}
-            <button
-              onclick={() =>
-                run(
-                  async () =>
-                    (link = (await api("telegram/link", "POST")).token),
-                )}>{t[31]}</button
-            >
-            {#if link}<p>/start {link}</p>
-              <label><input type="checkbox" bind:checked={full} />{t[32]}</label
-              ><button onclick={() => change("telegram/confirm", { full })}
-                >{t[33]}</button
-              >{/if}
-          {/if}
-          <button
-            class="light"
-            onclick={() => change("telegram/link", {}, "DELETE", true)}
-            >{t[56]}</button
-          >
-        </article>
-        <article>
-          <h2 id="personal-ai" tabindex="-1">{ai.title}</h2>
-          <p>{ai.scope}</p>
-          <label
-            ><input
-              type="checkbox"
-              data-mcp="history"
-              bind:checked={historyAccess}
-            />{ai.history}</label
-          >
-          {#if grant?.active && grant.expires}
-            <p>{ai.active} {date(grant.expires)}</p>
-            <p data-mcp="scope">
-              {ai.history} · {grant.history ? ai.yes : ai.no}
-            </p>
-            <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
-            {#if policy}
-              <form
-                class="delegation"
-                onsubmit={preventDefault(saveDelegation)}
-              >
-                <h3>{ai.delegation}</h3>
-                <p
-                  data-testid="delegation-status"
-                  data-enabled={policy.enabled}
-                  role="status"
-                >
-                  {policy.enabled ? ai.enabled : ai.disabled} · {ai.today} · {policy.used_calls}/{policy.daily_calls}
-                  · {(policy.used_micro_eur / 1000000).toLocaleString(locale, {
-                    maximumFractionDigits: 6,
-                  })} €
-                </p>
-                <label
-                  ><input
-                    type="checkbox"
-                    data-testid="delegate"
-                    bind:checked={delegated}
-                    disabled={busy}
-                  />{ai.delegate}</label
-                >
-                <p>{ai.boundaries}</p>
-                {#if delegated}
-                  <fieldset disabled={busy}>
-                    <legend>{ai.routes}</legend>
-                    {#each Object.entries(regions) as [code, prefix]}
-                      <label
-                        ><input
-                          type="checkbox"
-                          bind:group={destinations}
-                          value={code}
-                        />{regionNames.of(code)} <small>{prefix}</small></label
-                      >
-                    {/each}
-                  </fieldset>
-                  <p>{ai.authority}</p>
-                  {#each permissions as pair, i}
-                    <fieldset disabled={busy}>
-                      <legend>{String(i + 1).padStart(2, "0")}</legend>
-                      <label
-                        >{ai.trusted}<input
-                          data-testid="trusted-number"
-                          type="tel"
-                          autocomplete="off"
-                          placeholder="+14165550124"
-                          pattern={"[+][1-9][0-9]{6,14}"}
-                          required
-                          bind:value={pair.number}
-                        /></label
-                      >
-                      <label
-                        >{ai.exact}<input
-                          data-testid="trusted-question"
-                          maxlength="256"
-                          required
-                          bind:value={pair.question}
-                        /></label
-                      >
-                      {#if permissions.length > 1}<button
-                          type="button"
-                          class="light"
-                          onclick={() => permissions.splice(i, 1)}
-                          >{ai.remove}</button
-                        >{/if}
-                    </fieldset>
-                  {/each}
-                  {#if permissions.length < 12}<button
-                      type="button"
-                      class="light"
-                      disabled={busy}
-                      onclick={() =>
-                        permissions.push({ number: "", question: "" })}
-                      >{ai.add}</button
-                    >{/if}
-                  <div class="limits">
-                    <label
-                      >{ai.maxCalls}<input
-                        type="number"
-                        data-testid="daily-calls"
-                        required
-                        min="1"
-                        max="10"
-                        step="1"
-                        bind:value={maxCalls}
-                      /></label
-                    >
-                    <label
-                      >{ai.maxCost}<input
-                        type="number"
-                        data-testid="daily-eur"
-                        required
-                        min="0.000001"
-                        max="0.2"
-                        step="0.000001"
-                        bind:value={maxCost}
-                      /></label
-                    >
-                  </div>
-                {/if}
-                <button
-                  data-testid="save-delegation"
-                  disabled={busy ||
-                    (delegated
-                      ? !destinations.length ||
-                        permissions.some((p) => !p.number || !p.question.trim())
-                      : !policy.enabled)}
-                  >{delegated ? ai.apply : ai.stop}</button
-                >
-              </form>
-            {/if}
-            {#if accessKey}
-              <label
-                >{ai.token}<input
-                  data-mcp="token"
-                  readonly
-                  type="password"
-                  autocomplete="off"
-                  value={accessKey}
-                  onfocus={(e) => e.currentTarget.select()}
-                /></label
-              >
+        {#if !site}
+          <article>
+            <h2>Telegram</h2>
+            <p>{t[30]}</p>
+            {#if !line?.linked}
               <button
                 onclick={() =>
-                  run(async () => {
-                    await navigator.clipboard.writeText(accessKey);
-                    accessKey = "";
-                  })}>{ai.copy}</button
+                  run(
+                    async () =>
+                      (link = (await api("telegram/link", "POST")).token),
+                  )}>{t[31]}</button
               >
-              <button class="light" onclick={() => (accessKey = "")}
-                >{ai.hide}</button
-              >
+              {#if link}<p>/start {link}</p>
+                <label
+                  ><input type="checkbox" bind:checked={full} />{t[32]}</label
+                ><button onclick={() => change("telegram/confirm", { full })}
+                  >{t[33]}</button
+                >{/if}
             {/if}
             <button
-              data-mcp="revoke"
-              disabled={busy}
-              onclick={() => change("mcp", {}, "DELETE", true)}
-              >{ai.revoke}</button
+              class="light"
+              onclick={() => change("telegram/link", {}, "DELETE", true)}
+              >{t[56]}</button
             >
-          {:else}
+          </article>
+          <article>
+            <h2 id="personal-ai" tabindex="-1">{ai.title}</h2>
+            <p>{ai.scope}</p>
             <label
               ><input
-                data-mcp="consent"
                 type="checkbox"
-                bind:checked={consent}
-              />{ai.consent}</label
+                data-mcp="history"
+                bind:checked={historyAccess}
+              />{ai.history}</label
             >
-            <button
-              data-mcp="issue"
-              disabled={!consent || busy}
-              onclick={() =>
-                run(async () => {
-                  accessKey = (
-                    await api("mcp", "POST", {
-                      consent,
-                      history: historyAccess,
-                    })
-                  ).token;
-                  consent = false;
-                  historyAccess = false;
-                  oauthHistory = false;
-                  await refresh();
-                })}>{ai.issue}</button
-            >
-          {/if}
-        </article>
+            {#if grant?.active && grant.expires}
+              <p>{ai.active} {date(grant.expires)}</p>
+              <p data-mcp="scope">
+                {ai.history} · {grant.history ? ai.yes : ai.no}
+              </p>
+              <p>{ai.push} · {grant.subscribed ? ai.yes : ai.no}</p>
+              {#if policy}
+                <form
+                  class="delegation"
+                  onsubmit={preventDefault(saveDelegation)}
+                >
+                  <h3>{ai.delegation}</h3>
+                  <p
+                    data-testid="delegation-status"
+                    data-enabled={policy.enabled}
+                    role="status"
+                  >
+                    {policy.enabled ? ai.enabled : ai.disabled} · {ai.today} · {policy.used_calls}/{policy.daily_calls}
+                    · {(policy.used_micro_eur / 1000000).toLocaleString(
+                      locale,
+                      {
+                        maximumFractionDigits: 6,
+                      },
+                    )} €
+                  </p>
+                  <label
+                    ><input
+                      type="checkbox"
+                      data-testid="delegate"
+                      bind:checked={delegated}
+                      disabled={busy}
+                    />{ai.delegate}</label
+                  >
+                  <p>{ai.boundaries}</p>
+                  {#if delegated}
+                    <fieldset disabled={busy}>
+                      <legend>{ai.routes}</legend>
+                      {#each Object.entries(regions) as [code, prefix]}
+                        <label
+                          ><input
+                            type="checkbox"
+                            bind:group={destinations}
+                            value={code}
+                          />{regionNames.of(code)}
+                          <small>{prefix}</small></label
+                        >
+                      {/each}
+                    </fieldset>
+                    <p>{ai.authority}</p>
+                    {#each permissions as pair, i}
+                      <fieldset disabled={busy}>
+                        <legend>{String(i + 1).padStart(2, "0")}</legend>
+                        <label
+                          >{ai.trusted}<input
+                            data-testid="trusted-number"
+                            type="tel"
+                            autocomplete="off"
+                            placeholder="+14165550124"
+                            pattern={"[+][1-9][0-9]{6,14}"}
+                            required
+                            bind:value={pair.number}
+                          /></label
+                        >
+                        <label
+                          >{ai.exact}<input
+                            data-testid="trusted-question"
+                            maxlength="256"
+                            required
+                            bind:value={pair.question}
+                          /></label
+                        >
+                        {#if permissions.length > 1}<button
+                            type="button"
+                            class="light"
+                            onclick={() => permissions.splice(i, 1)}
+                            >{ai.remove}</button
+                          >{/if}
+                      </fieldset>
+                    {/each}
+                    {#if permissions.length < 12}<button
+                        type="button"
+                        class="light"
+                        disabled={busy}
+                        onclick={() =>
+                          permissions.push({ number: "", question: "" })}
+                        >{ai.add}</button
+                      >{/if}
+                    <div class="limits">
+                      <label
+                        >{ai.maxCalls}<input
+                          type="number"
+                          data-testid="daily-calls"
+                          required
+                          min="1"
+                          max="10"
+                          step="1"
+                          bind:value={maxCalls}
+                        /></label
+                      >
+                      <label
+                        >{ai.maxCost}<input
+                          type="number"
+                          data-testid="daily-eur"
+                          required
+                          min="0.000001"
+                          max="0.2"
+                          step="0.000001"
+                          bind:value={maxCost}
+                        /></label
+                      >
+                    </div>
+                  {/if}
+                  <button
+                    data-testid="save-delegation"
+                    disabled={busy ||
+                      (delegated
+                        ? !destinations.length ||
+                          permissions.some(
+                            (p) => !p.number || !p.question.trim(),
+                          )
+                        : !policy.enabled)}
+                    >{delegated ? ai.apply : ai.stop}</button
+                  >
+                </form>
+              {/if}
+              {#if accessKey}
+                <label
+                  >{ai.token}<input
+                    data-mcp="token"
+                    readonly
+                    type="password"
+                    autocomplete="off"
+                    value={accessKey}
+                    onfocus={(e) => e.currentTarget.select()}
+                  /></label
+                >
+                <button
+                  onclick={() =>
+                    run(async () => {
+                      await navigator.clipboard.writeText(accessKey);
+                      accessKey = "";
+                    })}>{ai.copy}</button
+                >
+                <button class="light" onclick={() => (accessKey = "")}
+                  >{ai.hide}</button
+                >
+              {/if}
+              <button
+                data-mcp="revoke"
+                disabled={busy}
+                onclick={() => change("mcp", {}, "DELETE", true)}
+                >{ai.revoke}</button
+              >
+            {:else}
+              <label
+                ><input
+                  data-mcp="consent"
+                  type="checkbox"
+                  bind:checked={consent}
+                />{ai.consent}</label
+              >
+              <button
+                data-mcp="issue"
+                disabled={!consent || busy}
+                onclick={() =>
+                  run(async () => {
+                    accessKey = (
+                      await api("mcp", "POST", {
+                        consent,
+                        history: historyAccess,
+                      })
+                    ).token;
+                    consent = false;
+                    historyAccess = false;
+                    oauthHistory = false;
+                    await refresh();
+                  })}>{ai.issue}</button
+              >
+            {/if}
+          </article>
+        {/if}
       </div>
       {#if line}<article class="disconnect">
           <h2>{ed.line}</h2>
@@ -1657,7 +1760,7 @@
                 clearCheck();
                 pendingSip = undefined;
                 billPreview = undefined;
-                if (section === "asterisk") {
+                if (!site && section === "asterisk") {
                   routes = [];
                   run(loadSip);
                 }
@@ -1765,7 +1868,7 @@
           {:else if panel === "mail" && activeMail}
             <article>
               <h2>{mc.title}</h2>
-              <p>{mc.local}</p>
+              <p>{site ? setupCopy[locale][2] : mc.local}</p>
               <strong
                 data-mail="active"
                 data-version={activeMail.version}
@@ -1776,7 +1879,7 @@
               <p>
                 <button
                   class="light"
-                  disabled={busy}
+                  disabled={busy || (site && !activeMail.version)}
                   data-mail="test"
                   onclick={() => mailAction("test")}>{mc.test}</button
                 >
@@ -1814,8 +1917,8 @@
                       mailDraft.slot = "A";
                     }
                   }}
-                  ><option value="postmark">Postmark</option><option
-                    value="proton">Proton Mail SMTP</option
+                  >{#if !site}<option value="postmark">Postmark</option
+                    >{/if}<option value="proton">Proton Mail SMTP</option
                   ></select
                 ></label
               >
@@ -1956,12 +2059,14 @@
               <label>{labels.route}<input bind:value={ingress} /></label><label
                 >{labels.ref}<input bind:value={secret_ref} /></label
               >
-              <label
-                ><input
-                  type="checkbox"
-                  bind:checked={sharedLine}
-                />{coverage[1]}</label
-              >
+              {#if !site}
+                <label
+                  ><input
+                    type="checkbox"
+                    bind:checked={sharedLine}
+                  />{coverage[1]}</label
+                >
+              {/if}
               <button
                 onclick={() =>
                   change("admin/lines", {
@@ -2018,6 +2123,12 @@
                   </fieldset>
                 {/if}
               </article>{/each}
+          {:else if panel === "asterisk" && site}
+            <article>
+              <h2>Asterisk PJSIP</h2>
+              <p>{pilot[0]}</p>
+              <a href="/pilot">Asterisk →</a>
+            </article>
           {:else if panel === "asterisk"}
             <div class="setting">
               <h2>Asterisk · PJSIP</h2>
@@ -2120,7 +2231,7 @@
             </article>
             <article>
               <h2>{ui.title}</h2>
-              <p>{ui.hint}</p>
+              <p>{site ? setupCopy[locale][3] : ui.hint}</p>
               <fieldset disabled={busy}>
                 <label
                   >{ui.target}<select

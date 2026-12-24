@@ -12,12 +12,39 @@ Use a fresh archive as in [SERVER.md](SERVER.md), on a disposable Linux Docker E
 python3 -B checks/server_policy_test.py
 python3 -B checks/test_runtime.py
 python3 -B checks/pilot_runtime.py
+python3 -B checks/test_server_site.py
+python3 -B checks/pilot_runtime.py --site
 python3 -B checks/server_prep.py test
 ```
 
 The runtime test generates credentials under a private temporary directory, builds the images, runs the private Compose profile with the additional [lab overlay](../checks/pilot_lab.yaml), and removes the disposable project and its volumes even after test failures. Dependency downloads occur at build time. The separate synthetic registrar and Chromium are only included by the overlay. No host ports are published. Never combine this overlay with an existing installation. Docker build caches may remain. The final command verifies the default release still refuses an unspecified deployment profile.
 
 The registrar independently verifies the SIP digest and records the requested expiration and subsequent zero expiry. Chromium signs in at 360 px and rolls back at 1280 px. The test also exercises a second bootstrap, replayed tickets, forged sessions without an enabled operator, stale revisions, simultaneous starts, loss of voice heartbeat, controller restart, audit records, closed egress and an empty call table. Only synthetic identifiers are used. A real registrar's response, subscription rights, incoming media, renewal and the time it retains a Contact after a crash cannot be inferred from this test.
+
+## Private website and administration
+
+The optional [site overlay](../deploy/server/runtime/site.yaml) reuses the release database, witness and dedicated operator. It builds the full SvelteKit client and routes same-origin API requests to the release API. The operator-only manifest below and the closed preparation build remain available separately.
+
+| URL on the private network | Access and effect |
+| --- | --- |
+| https://calls.alexbomber.com/ | Multilingual landing page and invitation entry. A signed-in member gets the inbox, assistant preferences, costs and task drafts. |
+| https://calls.alexbomber.com/admin | Exchange the owner's one-use ticket here. Manage invitations, access, inventory, configuration, mail, charges and audit. Server-side role checks protect the data even if someone loads the page directly. |
+| https://calls.alexbomber.com/pilot | Follow the Asterisk link in administration. This shares the operator session. Registration and withdrawal are explicit actions on the pre-provisioned gateway. Saving an inventory or tariff record never registers a line. |
+
+For a deployment review use both manifests in order, from the repository root. Set PILOT_KEYS as described below and use a certificate for calls.alexbomber.com. Add two independent files readable only by the API in its container. Use 32 random bytes encoded as 64 hex characters without a newline for site-proof and exactly 32 random **binary** bytes for vault-root. Keep both stable across restarts. The media control key is never shared with the site. Validate the configuration without starting services:
+
+```sh
+export PILOT_ORIGIN=https://calls.alexbomber.com
+docker compose --env-file /dev/null -p cs-operator \
+  -f deploy/server/runtime/compose.yaml \
+  -f deploy/server/runtime/site.yaml config --quiet
+```
+
+The DNS alias exists only on the internal edge network. The web service accepts HTTPS on container port 443 with the exact Host header. A separately authorized ingress must preserve Host, Origin and cookies, verify the upstream certificate and restrict operator access. Do not expose the API or give a proxy access to the database or media network. No DNS, public tunnel or host listener is provisioned. To withdraw site access, disconnect the ingress and recreate only web and api using the base manifest, preserving both databases, ledger and key files. The base site uses port 8443 again. Revoke active sessions before switching profiles. Never run the disposable test against stored data.
+
+The private site supports the [application contract](../openapi.json) for the routes above and [operator extensions](../deploy/server/runtime/openapi.yaml), including GET /auth/options. Until an administrator verifies and saves a Proton SMTP profile, member login displays the setup status. A saved profile does not guarantee delivery. SMTP requires a separately approved restricted egress path and an API-only secret mounted as /run/secrets/smtp-A or /run/secrets/smtp-B before importing the slot. Neither is included. This profile disables Google login, Telegram, MCP, phone verification, task confirmation and call workers. Credentials, invitation codes and tickets must never appear in URLs or deployment logs.
+
+The --site rehearsal signs in through Chromium, creates an internal invitation and supplies a synthetic verified identity directly at the pending-session boundary. It exercises the real enrollment transaction, membership checks and persisted task drafts. It does not verify external identity, mail delivery, public routing or carrier readiness.
 
 ## Operator and deployment contract
 

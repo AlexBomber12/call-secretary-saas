@@ -6,9 +6,13 @@ use sqlx::{
 };
 use std::time::Duration;
 
+pub fn site() -> bool {
+    !crate::sandbox() && std::env::var("MODE").as_deref() == Ok("site")
+}
+
 pub fn guard() -> Result<()> {
     ensure!(
-        std::env::var("MODE").as_deref() == Ok("operator")
+        (std::env::var("MODE").as_deref() == Ok("operator") || site())
             && std::env::vars_os().all(|(k, _)| matches!(
                 k.to_str(),
                 Some("PATH" | "HOME" | "HOSTNAME" | "MODE" | "ORIGIN" | "TERM" | "LANG")
@@ -18,7 +22,8 @@ pub fn guard() -> Result<()> {
     let origin = std::env::var("ORIGIN")?;
     let url = url::Url::parse(&origin)?;
     ensure!(
-        url.scheme() == "https"
+        (!site() || origin == "https://calls.alexbomber.com")
+            && url.scheme() == "https"
             && url.origin().ascii_serialization() == origin
             && url.domain().is_some(),
         "invalid origin"
@@ -28,7 +33,7 @@ pub fn guard() -> Result<()> {
 pub fn key(name: &str) -> Result<String> {
     ensure!(matches!(
         name,
-        "cs_api" | "cs_checkpoint" | "cs_voice" | "control"
+        "cs_api" | "cs_checkpoint" | "cs_voice" | "control" | "site-proof"
     ));
     let v = std::fs::read_to_string(format!("/run/secrets/{name}"))?;
     ensure!(

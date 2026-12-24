@@ -59,7 +59,12 @@ pub fn mac(s: &str) -> Hmac<Sha256> {
     let key = if sandbox() {
         env("CONTROL_KEY")
     } else {
-        runtime::key("control").expect("control secret")
+        runtime::key(if runtime::site() {
+            "site-proof"
+        } else {
+            "control"
+        })
+        .expect("control secret")
     };
     let mut h = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
     h.update(s.as_bytes());
