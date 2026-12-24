@@ -75,3 +75,15 @@ with concurrent.futures.ThreadPoolExecutor(2) as pool:
 assert sorted(codes) == [200, 409], codes
 assert users[2+codes.index(200)].get(BASE+"line").json()["state"] == "pending"
 print("PASS forwarding capacity race")
+
+follow = dict(source_call=first, destination="+15145550123", title="Ask about the unresolved point",
+              idempotency_key=str(uuid.uuid4()))
+assert post(users[winner], "tasks", **{k:v for k,v in follow.items() if k != "destination"}).status_code == 422
+assert post(users[other], "tasks", **follow).status_code == 404
+child = post(users[winner], "tasks", **follow).json()
+assert child["state"] == "draft"
+assert post(users[winner], "tasks", **follow).json()["id"] == child["id"]
+assert post(users[winner], "tasks", **{k:v for k,v in follow.items() if k != "source_call"}).status_code == 409
+assert users[winner].get(BASE+"tasks").json()[0]["source_call"] == first
+assert len(users[winner].get(BASE+"calls").json()) == 1
+print("PASS private follow-up draft linked once with fresh destination and no dispatch")

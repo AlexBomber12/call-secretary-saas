@@ -607,6 +607,34 @@
   let question = $state("");
   let destination = $state("700");
   let draftKey = "";
+  let sourceCall = $state("");
+  const followCopy = {
+    ru: [
+      "Задать вопрос по звонку",
+      "Исходное сообщение",
+      "Отвязать",
+      "Ответ неполный. Проверьте, что осталось неясным.",
+    ],
+    it: [
+      "Fai una domanda sulla chiamata",
+      "Messaggio originale",
+      "Scollega",
+      "Risposta parziale. Verifica cosa resta da chiarire.",
+    ],
+    en: [
+      "Ask a follow-up question",
+      "Original message",
+      "Unlink",
+      "Partial reply. Check what remains unresolved.",
+    ],
+  };
+  let follow = $derived(followCopy[locale]);
+  function beginFollowUp() {
+    if (!detail || question.trim() || busy) return;
+    sourceCall = detail.id;
+    destination = question = draftKey = "";
+    navigate(15);
+  }
   function saveQuestion() {
     const title = question.trim();
     if (!title || busy) return;
@@ -616,8 +644,9 @@
         title,
         destination,
         idempotency_key: draftKey,
+        ...(sourceCall ? { source_call: sourceCall } : {}),
       });
-      question = draftKey = "";
+      sourceCall = question = draftKey = "";
       destination = "700";
       filter = "all";
       tasks = await api("tasks");
@@ -744,7 +773,7 @@
         integrations = [];
         accessKey = issued = link = code = "";
         tasks = [];
-        question = draftKey = "";
+        sourceCall = question = draftKey = "";
         destination = "700";
         members = [];
         invites = [];
@@ -1136,7 +1165,15 @@
               <p>{detail.caller}</p>
             </details>
           {/if}
+          {#if detail.outcome === "partial"}<p role="status">
+              {follow[3]}
+            </p>{/if}
           <p>{detail.summary || ed.empty}</p>
+          {#if detail.outcome !== "active"}<button
+              data-testid="follow-up"
+              onclick={beginFollowUp}
+              disabled={busy || !!question.trim()}>{follow[0]}</button
+            >{/if}
           <details>
             <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
                 {text}
@@ -1179,6 +1216,16 @@
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
       <p>{ed.note}</p>
+      {#if sourceCall}
+        <p>
+          {follow[1]} · {sourceCall.slice(0, 10)}
+          <button
+            class="light"
+            disabled={busy}
+            onclick={() => (sourceCall = draftKey = "")}>{follow[2]}</button
+          >
+        </p>
+      {/if}
       <form class="row" onsubmit={preventDefault(saveQuestion)}>
         <label
           >{ai.destination}
@@ -1227,6 +1274,18 @@
               <p>
                 {ai[task.state]} · {task.id.slice(0, 10)} · {date(task.created)}
               </p>
+              {#if task.source_call}
+                <button
+                  class="light"
+                  disabled={busy}
+                  onclick={() =>
+                    run(async () => {
+                      const letter = await api("calls/" + task.source_call);
+                      navigate(12);
+                      detail = letter;
+                    })}>{follow[1]}</button
+                >
+              {/if}
               {#if task.result}<blockquote>{task.result}</blockquote>{/if}
             </div>
             {#if task.state === "draft"}

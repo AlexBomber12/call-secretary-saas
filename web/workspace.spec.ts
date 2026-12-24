@@ -352,3 +352,31 @@ test("line clearance belongs to one number and expires on refresh", async ({
       ],
     ]);
 });
+
+test("follow up never imports an untrusted destination or starts a call", async ({
+  page,
+}) => {
+  const writes = await fixture(page, false);
+  await page.getByText("Серджо просит подтвердить визит во вторник.").click();
+  await page.getByTestId("follow-up").click();
+  const form = page.locator("form:has(input[type=tel])");
+  await expect(form.locator("input[type=tel]")).toHaveValue("");
+  await expect(form.locator("input:not([type])")).toHaveValue("");
+  expect(writes).toEqual([]);
+  await form.locator("input[type=tel]").fill("+15145550123");
+  await form.locator("input:not([type])").fill("Уточнить время визита");
+  await form.locator("button").click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes).toEqual([
+    [
+      "POST",
+      "tasks",
+      {
+        title: "Уточнить время визита",
+        destination: "+15145550123",
+        source_call: "c",
+        idempotency_key: expect.any(String),
+      },
+    ],
+  ]);
+});

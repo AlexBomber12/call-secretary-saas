@@ -218,9 +218,11 @@ fn question(a: &V) -> Result<&str> {
 pub async fn create(tx: &mut Tx, w: Uuid, a: &V, generation: Option<Uuid>) -> Result<V> {
     let title = question(a)?;
     ensure!(
-        a.as_object().is_some_and(|o| o
-            .keys()
-            .all(|k| matches!(k.as_str(), "title" | "idempotency_key" | "destination"))),
+        a.as_object().is_some_and(|o| o.keys().all(|k| matches!(
+            k.as_str(),
+            "title" | "idempotency_key" | "destination"
+        ) || (generation.is_none()
+            && k == "source_call"))),
         "422"
     );
     let number = a
@@ -230,14 +232,34 @@ pub async fn create(tx: &mut Tx, w: Uuid, a: &V, generation: Option<Uuid>) -> Re
     ensure!(super::outbound::valid(number), "422");
     let origin = generation.filter(|_| number != "700");
     let key = uuid(field(a, "idempotency_key")?)?;
-    let digest = if number == "700" {
+    let source = if a.get("source_call").is_some() {
+        ensure!(a.get("destination").is_some(), "422");
+        let call = uuid(field(a, "source_call")?)?;
+        ensure!(
+            sqlx::query(
+                "select 1 from calls where ws=$1 and id=$2 and ended is not null for key share"
+            )
+            .bind(w)
+            .bind(call)
+            .fetch_optional(&mut **tx)
+            .await?
+            .is_some(),
+            "404"
+        );
+        Some(call)
+    } else {
+        None
+    };
+    let digest = if let Some(call) = source {
+        hash(&json!(["follow-up", call, number, title]).to_string())
+    } else if number == "700" {
         hash(title)
     } else {
         hash(&format!("{number}\n{title}"))
     };
-    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title,destination,origin_generation,author_generation,policy_revision)
-        values($1,$2,$3,$4,$5,$6,$7,(select policy_revision from ai_grants where ws=$1 and generation=$6 and cardinality(countries)>0)) on conflict(ws,dedupe) do nothing")
-            .bind(w).bind(key).bind(&digest).bind(title).bind(number).bind(origin).bind(generation).execute(&mut **tx).await?;
-    sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'title',title,'state',state,'version',version,'destination',destination) from outbound_tasks where dedupe=$1 and original=$2 and origin_generation is not distinct from $3")
-            .bind(key).bind(digest).bind(origin).fetch_optional(&mut **tx).await?.ok_or(anyhow::anyhow!("409"))
+    sqlx::query("insert into outbound_tasks(ws,dedupe,original,title,destination,origin_generation,author_generation,source_call,policy_revision)
+        values($1,$2,$3,$4,$5,$6,$7,$8,(select policy_revision from ai_grants where ws=$1 and generation=$6 and cardinality(countries)>0)) on conflict(ws,dedupe) do nothing")
+            .bind(w).bind(key).bind(&digest).bind(title).bind(number).bind(origin).bind(generation).bind(source).execute(&mut **tx).await?;
+    sqlx::query_scalar::<_,V>("select jsonb_build_object('id',id,'title',title,'state',state,'version',version,'destination',destination) from outbound_tasks where dedupe=$1 and original=$2 and origin_generation is not distinct from $3 and source_call is not distinct from $4")
+            .bind(key).bind(digest).bind(origin).bind(source).fetch_optional(&mut **tx).await?.ok_or(anyhow::anyhow!("409"))
 }

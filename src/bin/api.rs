@@ -620,7 +620,8 @@ async fn route(
             }
             ("GET", ["tasks"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select * from task_feedback order by created desc,id desc limit 30)r"
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select f.*,t.source_call from task_feedback f join outbound_tasks t using(id) where t.ws=$1 order by f.created desc,f.id desc limit 30)r",
+                    w
                 );
             }
             ("POST", ["tasks"]) if sandbox() => {

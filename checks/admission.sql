@@ -40,6 +40,7 @@ begin
  update outbound_tasks set state='calling',version=version+1 where id=t.id;
  delete from calls where ws=t.ws and id=t.attempt;
  assert (select state='removed' from outbound_tasks where id=t.id);
+ assert not exists(select from outbound_tasks where source_call=t.attempt);
  assert (select ended is not null from assignments where id=t.assignment);
  update assignments set ended=null where id=t.assignment;
  update outbound_tasks set state='calling',version=version+1 where id=t.id;

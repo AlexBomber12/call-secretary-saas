@@ -47,8 +47,8 @@ Permission number question
 Delegation generation:u permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
 DelegationEdit generation:u? permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
 Authorize consent:b history:b?
-Task id:u created version:i title state call_id:n result:n destination chat_required:b subscribed:b
-TaskDraft title idempotency_key:u destination?
+Task id:u source_call:n created version:i title state call_id:n result:n destination chat_required:b subscribed:b
+TaskDraft title idempotency_key:u destination? source_call:u?
 SavedTask id:u title state version:i destination
 ApproveTask version:i destination
 Cancel version:i
@@ -245,7 +245,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.16.0"),
+            info=dict(title="Family Secretary", version="1.17.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
