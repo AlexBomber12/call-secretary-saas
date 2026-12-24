@@ -33,6 +33,22 @@ class Dial(unittest.TestCase):
         with self.assertRaises(ValueError):
             target(number, "line1", carrier_routes={"line1": number})
 
+    def test_deployment_routes_are_independent_of_lab_names(self):
+        for size in (3, 10, 100, 1000):
+            routes = {f"trunk_{i}": frozenset({"+15145550123" if i % 2 else "+390600001"})
+                      for i in range(size)}
+            for name, numbers in routes.items():
+                number = next(iter(numbers))
+                self.assertEqual(target(number, name, carrier_routes=routes), f"PJSIP/{number}@out-{name}")
+                with self.assertRaises(ValueError):
+                    target(number, name)
+                with self.assertRaises(ValueError):
+                    target("+390600001" if number.startswith("+1") else "+15145550123",
+                           name, carrier_routes=routes)
+        for key in ["", "trunk/2", "out@trunk", "trunk\n", "a" * 49]:
+            with self.assertRaises(ValueError):
+                target("+15145550123", key, carrier_routes={key: frozenset({"+15145550123"})})
+
     def test_syntax(self):
         for bad in [
             "+112",
