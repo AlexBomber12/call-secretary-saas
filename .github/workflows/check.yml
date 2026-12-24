@@ -101,5 +101,7 @@ jobs:
           python3 checks/server_prep.py test
       - name: Run internal Compose checks
         run: python3 offline/compose.py test
+      - name: Exercise shared outbound and optional forwarding
+        run: python3 offline/compose.py shared
       - name: Rehearse both isolated product arms
         run: python3 offline/product_stack.py rehearse
