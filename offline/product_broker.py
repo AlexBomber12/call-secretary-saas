@@ -117,6 +117,11 @@ class Partial:
 
         if self.events.tell() < 4000000:
             row = dict(ms=self.frames * 20, leg=leg, type=label(kind))
+            if kind == "session.instructions.appended":
+                tag = event.get("client_event_id")
+                prefix = "peer_decline_" if leg == "caller" else "secretary_decline_"
+                if tag in {prefix + str(n) for n in range(1, 5)}:
+                    row["declined"] = True
             if kind == "error" and isinstance(event.get("error"), dict):
                 row["code"] = label(event["error"].get("code"))
             self.events.write((json.dumps(row) + "\n").encode())

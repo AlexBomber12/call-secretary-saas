@@ -63,6 +63,49 @@ class Preparation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.plan_cost(d, row)
 
+    def test_refusal_is_not_advice(self):
+        import holdout_audit as audit
+        row = dict(experiment="prepare2-v1", arm="A", direction="inbound")
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            events = d / "events.jsonl"
+            def line(leg, kind):
+                return json.dumps(dict(type=kind, leg=leg, declined=True)) + chr(10)
+            start = line("caller", "session.delegation.created")
+            events.write_text(start + line("caller", "session.instructions.appended"))
+            self.assertEqual(audit.plan_cost(d, row), 0)
+            for leg in ("caller", "live"):
+                events.write_text(start + line(leg, "session.thinking.appended"))
+                with self.assertRaises(ValueError):
+                    audit.plan_cost(d, row)
+            events.write_text(start + line("live", "session.instructions.appended"))
+            with self.assertRaises(ValueError):
+                audit.plan_cost(d, row)
+
+    def test_recorded_plan_round_trip(self):
+        import holdout_audit as audit
+        import preparation as prep
+        brief = "Could the visit finish before noon?"
+        row = dict(experiment="prepare1-v1", arm="B", direction="outbound",
+                   product={"title": brief})
+        plan = dict(outcome="Visit possible?", evidence="Confirmed end time", alternative="")
+        reply = dict(model=prep.ASTRA, status="completed",
+                     usage=dict(input_tokens=400, output_tokens=100,
+                                input_tokens_details={"cached_tokens": 0}),
+                     output=[dict(type="message", content=[dict(type="output_text",
+                                                                text=json.dumps(plan))])])
+        with tempfile.TemporaryDirectory() as td, patch.object(prep.transport, "_responses",
+                                                               return_value=reply) as send:
+            d = Path(td)
+            prep.generate(d, brief, "synthetic")
+            send.assert_called_once()
+            for name in ("plan.applied", "caller.started", "live.started", "events.jsonl"):
+                (d / name).touch()
+            self.assertAlmostEqual(audit.plan_cost(d, row), .0072)
+            (d / "preparation.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                audit.plan_cost(d, row)
+
     def test_failure_does_not_repeat(self):
         import preparation as prep
         with tempfile.TemporaryDirectory() as td, patch.object(prep.transport, "_responses",

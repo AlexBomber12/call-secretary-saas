@@ -1205,3 +1205,47 @@ Neither includes missing voice receipts for the interruption. Keep
 that attempt reserved. These are local estimates using
 [OpenAI pricing](https://developers.openai.com/api/docs/pricing).
 No new charges are authorized by this record. No production changes.
+
+### Pre-call decision guide
+
+Question: can an assistant obtain a more useful answer with one private
+planning pass before dialing, without any in-call adviser? The unit is a
+matched pair. The primary endpoint is verified owner completion across
+the six outbound pairs. Show grade disagreements, missing evidence,
+peer complaints, overlap, elapsed preparation time, phone duration and
+incremental spend separately. The six inbound pairs have no advance
+brief and are unchanged controls for conversation variability. Never
+credit a difference in those pairs to planning. The scenarios have
+already been used in earlier experiments.
+
+* A uses ordinary GPT Live 1.2. B on outbound tasks additionally receives
+  an Astra guide. Both use Low and the same approved task, original
+  initiative policy, simulated phone, report generation and Astra grading.
+  Neither enables runtime checks, external model delegation or hints.
+  The only allowed append is the broker's fixed refusal of a requested
+  action, matched to a pending request on the same leg.
+* The only variable input to Astra is the task text. Convert it into the
+  desired outcome, evidence needed to decide, and an optional fallback.
+  The guide cannot supply facts, broaden disclosure or authorize an action.
+  Keep a definitive no as a legitimate answer. A guide is advisory and
+  may still contain mistakes. Never send the hidden role, scoring criteria,
+  destination or conversation history for planning.
+* In the isolated WSL test, preparation runs after campaign admission
+  before either voice socket or the synthetic phone call. A failed
+  preparation stops that position before dialing. Never repeat an
+  uncertain request. The controller binds only one read-only file to a
+  disposable voice stack and removes the mount after the attempt. Rust
+  checks the task and schema and preserves the original brief. The broker
+  independently checks the guide on the outgoing Live session request.
+  Production routing, database schema and permissions are unchanged.
+  This file handoff is for isolated synthetic stacks only.
+* Use `python3 -B checks/test_preparation.py` and the Rust
+  `voice_profiles` test target. Rehearse locally with
+  `./offline/wsl_lab.ps1 rehearse -Holdout prepare1`. Rehearsal uses
+  static notes, simulated providers and an actual product call path.
+  It cannot measure planning quality. Paid blocks prepare1 and prepare2
+  need separate explicit campaign authorization. The private ledgers are
+  `/var/lib/cs-wsl-lab/prepare{1,2}-v1`. After both finish, run
+  `python3 -IB offline/holdout_audit.py prepare` inside CSFamilyLab.
+  The audit checks pre-call ordering, request and response provenance,
+  the absence of hints and the original grade evidence.

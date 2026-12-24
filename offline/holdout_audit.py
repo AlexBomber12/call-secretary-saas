@@ -16,10 +16,20 @@ def plan_cost(d, row):
     from preparation import ASTRA, request, parse, render, digest
 
     require(not list(d.glob("check*")))
+    # The broker matches decline IDs to fixed refusal payloads. An action
+    # refusal is the only permitted append, on the same leg as its request.
+    pending = {"caller": 0, "live": 0}
     for line in (d / "events.jsonl").read_bytes().splitlines():
-        require(json.loads(line)["type"] not in (
-            "session.thinking.appended", "session.instructions.appended",
-            "session.delegation.created"))
+        event = json.loads(line)
+        kind, leg = event["type"], event.get("leg")
+        require(kind != "session.thinking.appended")
+        if kind == "session.delegation.created":
+            require(leg in pending)
+            pending[leg] += 1
+        if kind == "session.instructions.appended":
+            require(leg in pending and pending[leg] and event.get("declined") is True)
+            pending[leg] -= 1
+    require(not any(pending.values()))
     if not needs_plan(row):
         require(not list(d.glob("plan.*")) and not (d / "preparation.json").exists())
         return 0
