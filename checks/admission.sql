@@ -28,4 +28,26 @@ begin
  assert (select active_ms=900 and receipts=1 from charges where id=attempt);
  assert (select active_ms is null from charges where ws=b and state='active');
 end$$;
+
+-- Emulate three different outcomes for the same synthetic assignment. No
+-- gateway traffic is generated. Only the uncertain handoff must stay fenced.
+do $$
+declare t outbound_tasks%rowtype;
+begin
+ select ot.* into strict t from outbound_tasks ot join accounts u using(ws)
+ where u.sub='u1' and ot.state='completed';
+ update assignments set ended=null where id=t.assignment;
+ update outbound_tasks set state='calling',version=version+1 where id=t.id;
+ delete from calls where ws=t.ws and id=t.attempt;
+ assert (select state='removed' from outbound_tasks where id=t.id);
+ assert (select ended is not null from assignments where id=t.assignment);
+ update assignments set ended=null where id=t.assignment;
+ update outbound_tasks set state='calling',version=version+1 where id=t.id;
+ update outbound_tasks set state='unknown',version=version+1 where id=t.id;
+ assert (select ended is null from assignments where id=t.assignment);
+ update outbound_tasks set state='calling',version=version+1,attempt=gen_random_uuid(),
+   deadline=now()-interval '1 minute' where id=t.id;
+ update outbound_tasks set state='unknown',version=version+1 where id=t.id;
+ assert (select ended is not null from assignments where id=t.assignment);
+end$$;
 rollback;

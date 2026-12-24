@@ -28,7 +28,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
     // Never adopt an assignment left behind by a previous uncertain attempt.
     // A failed authorization rolls back the lease with the task update.
     let pool_id: Option<Uuid> = sqlx::query_scalar(
-        "with pick as (select id from lines l where l.state='outbound'
+        "with pick as (select id from lines l where l.state='outbound' and l.ingress in ('line1','line2','line3')
            and exists(select from optional_coverage where ws=$1)
            and not exists(select from assignments a where a.ended is null and (a.line=l.id or a.ws=$1))
            order by l.ver,l.id limit 1 for update of l skip locked),

@@ -797,13 +797,17 @@ async fn route(
             }
             ("DELETE", ["telegram", "link"]) | ("POST", ["line", "disconnect"]) => {
                 if verb == "POST" {
+                    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
+                        .bind(w)
+                        .execute(&mut *tx)
+                        .await?;
                     ensure!(!sqlx::query_scalar::<_,bool>("select exists(select from assignments where ws=$1 and ended is null and pooled)").bind(w).fetch_one(&mut *tx).await?, "409");
                     exec!(
-                        "update lines set state='quarantine' where id in(select line from assignments where ws=$1 and ended is null)",
+                        "update lines set state='quarantine' where id in(select line from assignments where ws=$1 and ended is null and not pooled)",
                         w
                     );
                     exec!(
-                        "update assignments set ended=now() where ws=$1 and ended is null",
+                        "update assignments set ended=now() where ws=$1 and ended is null and not pooled",
                         w
                     );
                     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))")

@@ -43,9 +43,16 @@ create function release_pool() returns trigger language plpgsql
 begin
  update public.assignments a set ended=clock_timestamp()
  where a.id=new.assignment and a.ws=new.ws and a.ver=new.line_version and a.pooled and a.ended is null
- and exists(select from public.slots s where s.ws=a.ws and s.id=new.attempt and s.state='closed');
+ and (
+   (new.state in ('completed','partial','removed') and
+     exists(select from public.slots s where s.ws=a.ws and s.id=new.attempt and s.state='closed'))
+   -- Reconciliation holds the same workspace lock as preflight. Without a
+   -- durable slot, submit could never have handed this attempt to the PBX.
+   or (new.state='unknown' and new.deadline<clock_timestamp() and
+     not exists(select from public.slots s where s.id=new.attempt))
+ );
  return null;
 end$$;
 revoke all on function release_pool() from public;
 create trigger close_outbound_lease after update of state on outbound_tasks for each row
- when(new.state in ('completed','partial') and old.state='calling') execute function release_pool();
+ when(new.state in ('completed','partial','removed','unknown') and old.state='calling') execute function release_pool();
