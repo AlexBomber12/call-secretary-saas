@@ -6,6 +6,8 @@ P0 starts with independent [voice quality](VOICE-QUALITY.md) for both participan
 
 P0 uses [OpenAI voice screening](OPENAI-VOICE.md). Verify both protocols offline, then seek a separate budget for a matched provider screen before full qualification of finalists.
 
+The [internal pilot profile](PILOT-PROFILE.md) tracks the release candidate for steps 2–7. The synthetic profile leaves external traffic disabled. A shared outgoing identity has no callback authority. Use the private owner draft for follow-up until client intent and one-shot authorization are independently verified.
+
 ## Ownership decisions
 
 Baseline at 45d02e6. Existing means implemented in the lab. Proposed components have no live qualification. Reuse an existing installation when it meets the checks before adding another service.

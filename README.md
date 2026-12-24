@@ -6,6 +6,8 @@ Start with [the setup and operator guide](docs/LAB.md) and [verification results
 
 For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
 
+See the [internal pilot profile](docs/v2/PILOT-PROFILE.md) for line-free membership, shared outbound identity, follow-up drafts and admission headroom.
+
 For the operator panel, member-authorized AI access and signed local events see the [operator guide](docs/OPERATOR.md), [MCP guide](docs/MCP.md) and [regression record](docs/AI-CHECKS.md).
 
 See [pilot checks and limitations](docs/PILOT-CLOSEOUT.md) for the personal OAuth connection, measured usage, invoice review, login email transport and locked installation rehearsal.
