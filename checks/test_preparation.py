@@ -13,6 +13,23 @@ import wsl_lab as w
 
 
 class Preparation(unittest.TestCase):
+    def test_unstarted_owner_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            row = {"experiment": "prepare2-v1"}
+            status = dict(phase="review", failure="ValueError", receipts={})
+            (d / "status.json").write_text(json.dumps(status))
+            for name in ("result.json", "peer.started", "phone.wav", "summary.response.json"):
+                (d / name).touch()
+            self.assertTrue(p.missing_peer(d, row))
+            self.assertFalse(p.missing_peer(d, {"experiment": "observe1-v1"}))
+            (d / "peer.response.json").touch()
+            self.assertFalse(p.missing_peer(d, row))
+            (d / "peer.response.json").unlink()
+            (d / "owner.started").touch()
+            with self.assertRaises(ValueError):
+                p.Provider("synthetic", d).unused_owner(row)
+
     def test_pairs(self):
         names = set()
         for mode in ("prepare1", "prepare2"):

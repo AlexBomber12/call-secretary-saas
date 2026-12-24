@@ -12,7 +12,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "checks"), str(HERE / "studio")]
 from product_broker import (
-    BLIND, BLIND_RUNS, OBSERVE, control,
+    BLIND, BLIND_RUNS, OBSERVE, PREPARE_RUNS, control,
     Partial,
     Attempt,
     COUNT,
@@ -207,6 +207,18 @@ def disconnected(row, status):
     )
 
 
+def missing_peer(d, row):
+    status = json.loads((d / "status.json").read_bytes())
+    return (
+        row.get("experiment") in PREPARE_RUNS
+        and status.get("phase") == "review"
+        and status.get("failure") == "ValueError"
+        and all((d / name).is_file() for name in (
+            "result.json", "peer.started", "phone.wav", "summary.response.json"))
+        and not any((d / name).exists() for name in ("peer.response.json", "peer.json"))
+    )
+
+
 class Provider:
     def __init__(self, key, out):
         self.key = key
@@ -319,7 +331,17 @@ class Provider:
         if usable:
             self.assess(row, data)
 
-    def assess(self, row, evidence):
+    def unused_owner(self, row):
+        require(missing_peer(self.out, row))
+        require(not list(self.out.glob("owner.*")))
+        result = json.loads((self.out / "result.json").read_bytes())
+        require(result["row"] == row)
+        require(set(result["receipts"]) == {"live", "caller", "summary"})
+        data = dict(result["evidence"], wav=(self.out / "phone.wav").read_bytes())
+        require(data["termination"] in ("silence", "time_limit") and data["report"])
+        self.assess(row, data, owner_only=True)
+
+    def assess(self, row, evidence, *, owner_only=False):
         lang, direction, role, goal = review_case(row)
         data = dict(
             evidence,
@@ -331,7 +353,7 @@ class Provider:
         if data["termination"] == "interrupted":
             require(data["report"] is None)
         bodies = review.prepare(data, report=data["report"])
-        for view in review.VIEWS:
+        for view in (("owner",) if owner_only else review.VIEWS):
             save(self.out / (view + ".started"), b"")
             reply = transport.exchange(self.key, bodies[view])
             record(self.out / (view + ".response.json"), reply)
@@ -401,7 +423,11 @@ if __name__ == "__main__":
             row = schedule()[i]
             for suffix in ("started", "uncertain"):
                 require((ROOT / f"{i}.{suffix}").read_text() == row["id"])
-            Provider(profiles.pilot.credential(), ROOT / str(i)).assess_partial(row)
+            provider = Provider(profiles.pilot.credential(), ROOT / str(i))
+            if row.get("experiment") in PREPARE_RUNS and (provider.out / "result.json").exists():
+                provider.unused_owner(row)
+            else:
+                provider.assess_partial(row)
         else:
             worker(int(sys.argv[1]), recovery=len(sys.argv) == 3)
     except Exception as exc:

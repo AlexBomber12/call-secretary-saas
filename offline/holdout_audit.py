@@ -67,7 +67,7 @@ def interrupted(root, i, row):
                 duration_ms=(len(wav)-44)//96, termination="interrupted", report=None)
 
 
-def collect(base, modes=BLIND[:2], *, include_interrupted=False):
+def collect(base, modes=BLIND[:2], *, include_interrupted=False, include_ungraded=False):
     records = []
     revisions = set()
     for mode in modes:
@@ -87,12 +87,19 @@ def collect(base, modes=BLIND[:2], *, include_interrupted=False):
                 require((root / f"{i}.started").read_text() == row["id"])
             d = root / str(i)
             partial = (root / f"{i}.uncertain").exists()
-            if partial:
+            ungraded = partial and mode in PREPARE and include_ungraded
+            if ungraded:
+                require(provider.missing_peer(d, row))
+                require(not (root / f"{i}.complete").exists())
+                for suffix in ("started", "uncertain"):
+                    require((root / f"{i}.{suffix}").read_text() == row["id"])
+            if partial and not ungraded:
                 require(include_interrupted and mode in OBSERVE and not (root / f"{i}.complete").exists())
                 evidence = interrupted(root, i, row)
                 usd = 0  # No final voice receipts. Exclude from usage estimate.
             else:
-                require((root / f"{i}.complete").read_text() == row["id"])
+                if not ungraded:
+                    require((root / f"{i}.complete").read_text() == row["id"])
                 result = read(d / "result.json")
                 require(result["row"] == row)
                 evidence = dict(result["evidence"], wav=(d / "phone.wav").read_bytes())
@@ -103,6 +110,9 @@ def collect(base, modes=BLIND[:2], *, include_interrupted=False):
             stats = review.metrics(evidence)
             grades = {}
             for view in ("owner", "peer"):
+                if view == "peer" and ungraded:
+                    grades[view] = {"answer": {"verdict": "unavailable"}}
+                    continue
                 raw = read(d / (view + ".response.json"))
                 answer = review.read(raw, stats["duration_ms"])
                 saved = read(d / (view + ".json"))
@@ -135,10 +145,11 @@ def collect(base, modes=BLIND[:2], *, include_interrupted=False):
 
 
 if __name__ == "__main__":
-    require(sys.argv[1:] in ([], ["prepare"], ["observe"], ["observe", "--include-interrupted"]))
-    modes = PREPARE if sys.argv[1:] == ["prepare"] else OBSERVE if sys.argv[1:] else BLIND[:2]
+    require(sys.argv[1:] in ([], ["prepare"], ["prepare", "--include-ungraded"], ["observe"], ["observe", "--include-interrupted"]))
+    modes = PREPARE if sys.argv[1:2] == ["prepare"] else OBSERVE if sys.argv[1:] else BLIND[:2]
     data = collect(BASE, modes,
-                   include_interrupted="--include-interrupted" in sys.argv)
+                   include_interrupted="--include-interrupted" in sys.argv,
+                   include_ungraded="--include-ungraded" in sys.argv)
     for record in data:
         print(*record.values())
     if modes == PREPARE:
@@ -152,7 +163,7 @@ if __name__ == "__main__":
                       "peer ok", sum(r["peer"] == "ok" for r in rows))
     for arm in "AB":
         rows = [r for r in data if r["arm"] == arm]
-        print(arm, "achieved", sum(r["goal"] == "achieved" for r in rows),
+        print(arm, "peer missing", sum(r["peer"] == "unavailable" for r in rows), "achieved", sum(r["goal"] == "achieved" for r in rows),
               "peer ok", sum(r["peer"] == "ok" for r in rows),
               {k: round(sum(r[k] for r in rows), 5)
                for k in ("overlap", "duration", "hints", "cost")})

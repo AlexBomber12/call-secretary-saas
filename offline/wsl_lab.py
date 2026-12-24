@@ -383,6 +383,18 @@ def recover_observer(stack, mode, i, key, action, sha):
     from product_provider import disconnected
     from product_refresh import campaign_cursor
 
+    if action == "grade-owner":
+        from product_provider import missing_peer
+        require(mode in PREPARE and os.environ["CS_LIVE_AB"] == mode)
+        root = BASE / (mode + "-v1")
+        pin = "761c854d293fd75b6e62309cbc3d3fd420cef026"
+        require(campaign_cursor(root, pin, 12) == 12)
+        require(missing_peer(root / str(i), schedule()[i]))
+        require(not list((root / str(i)).glob("owner.*")))
+        require((root / f"{i}.uncertain").read_text() == schedule()[i]["id"])
+        stack.run("build", "acceptance")
+        review_failed(stack, root, i, key)
+        return
     require(mode in OBSERVE and os.environ["CS_LIVE_AB"] == mode)
     root = BASE / (mode + "-v1")
     require(campaign_cursor(root, OBSERVER_PIN, 12) == 12)
@@ -454,7 +466,7 @@ def main():
             else "live-ab-"
         )
     paid = re.fullmatch("approved-new-30-(0|[1-9]|10|11)", mode)
-    grade = re.fullmatch("(grade-disconnect|start-unopened)-(0|[1-9]|10|11)", mode)
+    grade = re.fullmatch("(grade-owner|grade-disconnect|start-unopened)-(0|[1-9]|10|11)", mode)
     require(mode in ("rehearse", "check") or paid or grade)
     validate_launch(os.getenv("CS_LIVE_AB"), paid=bool(paid))
     os.umask(0o077)
