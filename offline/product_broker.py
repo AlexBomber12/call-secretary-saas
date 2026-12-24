@@ -16,11 +16,20 @@ CAP = 100_000_000
 
 
 OBSERVE = ("observe1", "observe2")
-BLIND = ("blind1", "blind2", *OBSERVE)
+PREPARE = ("prepare1", "prepare2")
+PREPARE_RUNS = tuple(m + "-v1" for m in PREPARE)
+BLIND = ("blind1", "blind2", *OBSERVE, *PREPARE)
 BLIND_RUNS = tuple(mode + "-v1" for mode in BLIND)
 
 
+def needs_plan(row):
+    return (row.get("experiment") in PREPARE_RUNS and row["arm"] == "B"
+            and row["direction"] == "outbound")
+
+
 def control(experiment, arm):
+    if experiment in PREPARE_RUNS:
+        return True
     return experiment in ("observe1-v1", "observe2-v1") and arm == "A"
 
 
@@ -462,6 +471,15 @@ class Attempt:
                         in prompt
                     )
                 require(("Ask a concise follow-up" in prompt) == (not candidate))
+            if experiment in PREPARE_RUNS:
+                marker = " Planning notes JSON: "
+                instructions = session["instructions"]
+                require((marker in instructions) == needs_plan(self.row))
+                if needs_plan(self.row):
+                    notes = json.loads(instructions.split(marker, 1)[1].rsplit(" Private brief JSON: ", 1)[0])
+                    expected_plan = json.loads((self.provider.out / "preparation.json").read_bytes())
+                    require(expected_plan == dict(brief=self.row["product"]["title"], plan=notes))
+                    save(self.provider.out / "plan.applied", b"")
             require(f"Opening language: {self.row['lang']}." in session["instructions"])
             require(
                 not session.get("tools")

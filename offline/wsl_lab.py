@@ -1,5 +1,6 @@
 """Run the product lab in the dedicated WSL distro. Never import Spark holds."""
 
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -15,7 +16,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from product_stack import Stack, MODELS
-from product_broker import OBSERVE, BLIND, BLIND_RUNS, CONFIRM, require, save, reserve, reservation
+from product_broker import PREPARE, PREPARE_RUNS, needs_plan, OBSERVE, BLIND, BLIND_RUNS, CONFIRM, require, save, reserve, reservation
 from product_provider import CONTEXT, ROOT, WHEEL, admit, schedule
 from product_recovery import resume, series
 from product_diagnostics import export, bundle
@@ -126,6 +127,8 @@ def review_failed(stack, root, i, key, probe=False):
 
 
 def variant(row):
+    if row.get("experiment") in PREPARE_RUNS:
+        return "A"
     if row.get("experiment") in BLIND_RUNS:
         return "quiet-low"
     for mode in CONTEXT:
@@ -146,7 +149,32 @@ def variant(row):
 
 def attempt(stack, root, i, key, probe=False):
     row = claim(root, i)
-    run_claimed(stack, root, i, key, row, probe)
+    if probe or not needs_plan(row):
+        return run_claimed(stack, root, i, key, row, probe)
+
+    from preparation import generate
+
+    folder = root / str(i)
+    generate(folder, row["product"]["title"], key.decode().strip())
+    with mounted_plan(stack, folder):
+        run_claimed(stack, root, i, key, row, probe)
+
+
+@contextmanager
+def mounted_plan(stack, folder):
+    # One disposable stack per call. Mount only the bound notes, never the ledger.
+    voice = stack.config["services"]["voice"]
+    source = folder / "preparation.json"
+    os.chown(source, 65534, 65534)
+    source.chmod(0o400)
+    mount = dict(type="bind", source=str(source), target="/run/preparation.json", read_only=True)
+    voice.setdefault("volumes", []).append(mount)
+    voice["environment"]["CS_PRECALL_PROBE"] = "1"
+    try:
+        yield
+    finally:
+        voice["volumes"].remove(mount)
+        del voice["environment"]["CS_PRECALL_PROBE"]
 
 
 def run_claimed(stack, root, i, key, row, probe):
@@ -263,13 +291,13 @@ def usable(samples):
     )
 
 
-def observer_budget(root, i, enabled):
+def observer_budget(root, i, enabled, *, plans=0):
     # Upper bounds including write rate, framing and full output, even for Astra.
     # A missing receipt never releases a reservation.
     from report_matrix import cost
 
     summary, check = 160_000_000, 120_000_000
-    reserved = summary + (4 * check if enabled else 0)
+    reserved = summary + (4 * check if enabled else 0) + plans * 100_000_000
     for k in range(i):
         d = root / str(k)
         for marker in [*d.glob("check-*.started"), *d.glob("summary.started")]:
@@ -477,11 +505,18 @@ def main():
                     stack.config["services"]["acceptance"]["environment"]["TIMING_FIXTURE"] = "1"
                 if turns:
                     stack.config["services"]["acceptance"]["environment"]["TURN_FIXTURE"] = "1"
-                if (check or turns) and model == MODELS[0]:
+                if (check or turns) and context not in PREPARE and model == MODELS[0]:
                     stack.config["services"]["acceptance"]["environment"][
                         "CHECK_FIXTURE"
                     ] = "1"
-                stack.call()
+                if context in PREPARE and model == MODELS[0]:
+                    fixture = dict(brief="Ask for the total. Do not book.", plan=dict(
+                        outcome="Total price", evidence="What is included?", alternative=""))
+                    save(trial / "preparation.json", json.dumps(fixture).encode())
+                    with mounted_plan(stack, trial):
+                        stack.call()
+                else:
+                    stack.call()
                 stack.config["services"]["acceptance"]["environment"].pop(
                     "NATIVE_FIXTURE", None
                 )
@@ -543,6 +578,8 @@ def main():
                 limits = {"usd": 2, "observer_max": 48, "astra_reports": 12}
                 if context:
                     limits["mode"] = context
+                    if context in PREPARE:
+                        limits.update(observer_max=0, preparations=3)
                     if context in OBSERVE:
                         limits["observer_max"] = 24
                 if first == 0:
@@ -561,6 +598,10 @@ def main():
                 require(json.loads(text_hold.read_bytes()) == limits)
 
             def run(i):
+                if context in PREPARE:
+                    # Each block admits only three plans. Charge past summaries and
+                    # reserve a full report plus all plans even on unknown usage.
+                    observer_budget(root, i, False, plans=3)
                 if context in OBSERVE:
                     observer_budget(root, i, schedule()[i]["arm"] == "B")
                 if native:

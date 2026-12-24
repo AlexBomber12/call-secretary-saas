@@ -573,3 +573,31 @@ fn ambiguous_sentence_does_not_veto_a_russian_report() {
         Some(report)
     );
 }
+
+#[test]
+fn preparation_is_private_and_bound_to_the_approved_task() {
+    use secretary::providers::apply_preparation;
+    let brief = "Can this be done before Friday?";
+    let base = Profile::Live12.start(&json!({"language":"en","name":"Beta"}), Some(brief));
+    let plan = json!({"outcome":"Is Friday feasible?", "evidence":"Any prerequisites?",
+                      "alternative":"Is there another approach?"});
+    let data = json!({"brief":brief,"plan":plan});
+    for bad in [
+        json!({"brief":"different task", "plan":plan}),
+        json!({"brief":brief, "plan":{"outcome":"no"}}),
+        json!({"brief":brief, "plan":plan,"extra":true}),
+    ] {
+        let mut start = base.clone();
+        assert!(apply_preparation(&mut start, Some(brief), &bad).is_err());
+        assert_eq!(base, start);
+    }
+    let mut start = base.clone();
+    assert!(apply_preparation(&mut start, None, &data).is_err());
+    apply_preparation(&mut start, Some(brief), &data).unwrap();
+    let policy = start["session"]["instructions"].as_str().unwrap();
+    assert!(policy.contains("Never make commitments"));
+    assert!(policy.contains("Any prerequisites?"));
+    assert!(policy.ends_with(&format!("Private brief JSON: {}", json!(brief))));
+    start["session"]["instructions"] = base["session"]["instructions"].clone();
+    assert_eq!(base, start);
+}

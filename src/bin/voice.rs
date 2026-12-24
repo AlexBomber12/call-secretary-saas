@@ -444,6 +444,17 @@ async fn conversation(
         None => session(&c.settings, c.approved.as_deref()),
     };
     let mut start = start;
+    if std::env::var_os("CS_PRECALL_PROBE").is_some() {
+        ensure!(probe == Some(voice_profile::Profile::Live12));
+        ensure!(std::env::var("CS_PRECALL_PROBE").as_deref() == Ok("1"));
+        let raw = tokio::fs::read("/run/preparation.json").await?;
+        ensure!(raw.len() <= 16384);
+        secretary::providers::apply_preparation(
+            &mut start,
+            c.approved.as_deref(),
+            &serde_json::from_slice(&raw)?,
+        )?;
+    }
     let setting = std::env::var("CS_INITIATIVE");
     let mut native = voice_profile::Native::default();
     let delegated = setting.as_deref() == Ok("N");

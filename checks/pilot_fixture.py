@@ -13,7 +13,7 @@ import controlled
 import live_phone
 import paired_provider
 from duplex import ScriptedSocket
-from product_broker import Attempt, Partial, serve
+from product_broker import Attempt, Partial, serve, needs_plan
 import tempfile
 import wave
 import io
@@ -341,6 +341,10 @@ if __name__ == "__main__":
     provider = Synthetic()
     provider.out = Path(tmp.name)
     provider.partial = Partial(Path(tmp.name))
+    if needs_plan(row):
+        expected = dict(brief=row["product"]["title"], plan=dict(
+            outcome="Total price", evidence="What is included?", alternative=""))
+        (provider.out / "preparation.json").write_text(json.dumps(expected))
     test = Attempt(row, provider)
     try:
         asyncio.run(serve(test, Path(PATH)))
@@ -354,6 +358,10 @@ if __name__ == "__main__":
             )
             assert not list(provider.out.glob("check*"))
             print("PASS native completion metered without local advisor", flush=True)
+        if needs_plan(row):
+            assert (provider.out / "plan.applied").exists()
+            assert not list(provider.out.glob("check*"))
+            print("PASS prepared brief delivered without in-call hints", flush=True)
         if check_fixture:
             assert (provider.out / "check_route.ack").exists()
             print("PASS independent hint acknowledged", flush=True)
