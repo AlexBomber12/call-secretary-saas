@@ -47,6 +47,22 @@ class Preparation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prep.parse(raw)
 
+    def test_audit_forbids_hidden_advice_and_extra_plans(self):
+        import holdout_audit as audit
+        row = dict(experiment="prepare1-v1", arm="B", direction="inbound")
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "events.jsonl").write_text("")
+            self.assertEqual(audit.plan_cost(d, row), 0)
+            for name in ("plan.started", "preparation.json", "check-1.started", "check_use.ack"):
+                (d / name).touch()
+                with self.assertRaises(ValueError):
+                    audit.plan_cost(d, row)
+                (d / name).unlink()
+            (d / "events.jsonl").write_text('{"type":"session.thinking.appended"}')
+            with self.assertRaises(ValueError):
+                audit.plan_cost(d, row)
+
     def test_failure_does_not_repeat(self):
         import preparation as prep
         with tempfile.TemporaryDirectory() as td, patch.object(prep.transport, "_responses",

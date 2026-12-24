@@ -8,7 +8,30 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import product_provider as provider
 from turn_audit import BASE, cost, read, require, review
-from product_broker import BLIND, OBSERVE, control
+from product_broker import BLIND, OBSERVE, PREPARE, control, needs_plan
+
+
+def plan_cost(d, row):
+    import json
+    from preparation import ASTRA, request, parse, render, digest
+
+    require(not list(d.glob("check*")))
+    for line in (d / "events.jsonl").read_bytes().splitlines():
+        require(json.loads(line)["type"] not in (
+            "session.thinking.appended", "session.instructions.appended",
+            "session.delegation.created"))
+    if not needs_plan(row):
+        require(not list(d.glob("plan.*")) and not (d / "preparation.json").exists())
+        return 0
+    brief = row["product"]["title"]
+    require((d / "plan.started").read_bytes() == digest(request(brief)))
+    reply = read(d / "plan.response.json")
+    require(reply["model"] == ASTRA and reply["status"] == "completed")
+    require(read(d / "preparation.json") == dict(brief=brief, plan=parse(render(reply, "D"))))
+    require((d / "plan.applied").exists() and int((d / "plan.ms").read_text()) >= 0)
+    for leg in ("caller", "live"):
+        require((d / "preparation.json").stat().st_mtime_ns <= (d / (leg + ".started")).stat().st_mtime_ns)
+    return cost(reply) / 1e9
 
 
 def interrupted(root, i, row):
@@ -65,6 +88,8 @@ def collect(base, modes=BLIND[:2], *, include_interrupted=False):
                 evidence = dict(result["evidence"], wav=(d / "phone.wav").read_bytes())
                 usd = sum(result["receipts"][k]["seconds"] for k in ("caller", "live")) / 1200
                 usd += cost(read(d / "summary.response.json")) / 1e9
+            if mode in PREPARE:
+                usd += plan_cost(d, row)
             stats = review.metrics(evidence)
             grades = {}
             for view in ("owner", "peer"):
@@ -100,11 +125,21 @@ def collect(base, modes=BLIND[:2], *, include_interrupted=False):
 
 
 if __name__ == "__main__":
-    require(sys.argv[1:] in ([], ["observe"], ["observe", "--include-interrupted"]))
-    data = collect(BASE, OBSERVE if sys.argv[1:] else BLIND[:2],
+    require(sys.argv[1:] in ([], ["prepare"], ["observe"], ["observe", "--include-interrupted"]))
+    modes = PREPARE if sys.argv[1:] == ["prepare"] else OBSERVE if sys.argv[1:] else BLIND[:2]
+    data = collect(BASE, modes,
                    include_interrupted="--include-interrupted" in sys.argv)
     for record in data:
         print(*record.values())
+    if modes == PREPARE:
+        for direction in ("outbound", "inbound"):
+            for arm in "AB":
+                rows = [r for mode in modes
+                        for r, task in zip(data[12*modes.index(mode):], provider.holdout_rows(mode))
+                        if task["direction"] == direction and r["arm"] == arm]
+                require(len(rows) == 6)
+                print(direction, arm, "achieved", sum(r["goal"] == "achieved" for r in rows),
+                      "peer ok", sum(r["peer"] == "ok" for r in rows))
     for arm in "AB":
         rows = [r for r in data if r["arm"] == arm]
         print(arm, "achieved", sum(r["goal"] == "achieved" for r in rows),
