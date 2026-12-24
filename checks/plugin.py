@@ -24,6 +24,10 @@ def build(origin, destination):
             archive.writestr(ZipInfo(path), data)
     with ZipFile(destination) as archive:
         assert archive.testzip() is None
+        skill = archive.read("skills/secretary-task/SKILL.md").decode()
+        for rule in ("materially change", "minimum facts", "new user request",
+                     "Do not redial automatically", "task.result", "get_task"):
+            assert rule in skill, rule
         assert (
             json.loads(archive.read("plugin.json"))["name"] == "family-call-secretary"
         )
