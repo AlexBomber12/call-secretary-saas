@@ -2899,7 +2899,7 @@ export interface components {
              * @description Independent language of future summaries.
              * @enum {string}
              */
-            summary: "it" | "ru" | "en";
+            summary: "it" | "ru" | "en" | "de" | "fr" | "es";
             voice: string;
             greeting: string;
             enabled: boolean;
@@ -3239,6 +3239,7 @@ export interface components {
             input: number;
             output: number;
             receipts: number;
+            active_ms: number | null;
             estimate: number;
             invoiced: number;
             carrier: number;
@@ -3255,6 +3256,7 @@ export interface components {
             input: number;
             output: number;
             receipts: number;
+            active_ms: number | null;
             estimate: number;
             invoiced: number;
             carrier: number;

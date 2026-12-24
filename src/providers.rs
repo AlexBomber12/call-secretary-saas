@@ -164,7 +164,9 @@ pub fn apply_preparation(start: &mut V, approved: Option<&str>, data: &V) -> Res
         let value = plan[field]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("invalid note"))?;
-        ensure!(value.chars().count() <= 320 && (field == "alternative" || !value.trim().is_empty()));
+        ensure!(
+            value.chars().count() <= 320 && (field == "alternative" || !value.trim().is_empty())
+        );
     }
     let text = start["session"]["instructions"]
         .as_str()
@@ -204,15 +206,49 @@ pub fn voice_model(name: &str) -> Result<&str> {
     ensure!(matches!(name, "gpt-realtime-2.1" | "gpt-realtime-2.1-mini"));
     Ok(name)
 }
+pub fn release_profile(name: Option<&str>) -> Result<voice_profile::Profile> {
+    match name.unwrap_or("gpt-live-1.2") {
+        "gpt-live-1.2" => Ok(voice_profile::Profile::Live12),
+        other => voice_profile::Profile::parse(voice_model(other)?),
+    }
+}
+pub fn release_url(name: Option<&str>) -> Result<String> {
+    Ok(format!(
+        "wss://api.openai.com{}",
+        release_profile(name)?.path()
+    ))
+}
+pub fn configured_profile() -> Result<voice_profile::Profile> {
+    match std::env::var("CS_REALTIME_MODEL") {
+        Ok(model) => release_profile(Some(&model)),
+        Err(std::env::VarError::NotPresent) => release_profile(None),
+        Err(e) => Err(e.into()),
+    }
+}
 pub fn validate_models() -> Result<()> {
-    voice_model(&std::env::var("CS_REALTIME_MODEL").unwrap_or_else(|_| "gpt-realtime-2.1".into()))?;
+    configured_profile()?;
+    if !sandbox() {
+        for name in [
+            "CS_INITIATIVE",
+            "CS_PRECALL_PROBE",
+            "VOICE_BENCH_MODEL",
+            "VOICE_PROBE",
+            "PRODUCT_PILOT",
+            "CS_TURN_REPORT",
+        ] {
+            ensure!(std::env::var_os(name).is_none());
+        }
+    }
     ensure!(
         std::env::var("CS_TRANSCRIBE_MODEL").unwrap_or_else(|_| "gpt-transcribe".into())
             == "gpt-transcribe"
     );
-    ensure!(
-        std::env::var("CS_SUMMARY_MODEL").unwrap_or_else(|_| "gpt-6-luna".into()) == "gpt-6-luna"
-    );
+    ensure!(matches!(
+        std::env::var("CS_SUMMARY_MODEL")
+            .as_deref()
+            .unwrap_or("gpt-6.3-astra"),
+        "gpt-6.3-astra" | "gpt-6-luna"
+    ));
     Ok(())
 }
 pub async fn realtime(
@@ -227,12 +263,7 @@ pub async fn realtime(
     } else if sandbox() {
         "ws://peer:8000/realtime".to_owned()
     } else {
-        format!(
-            "wss://api.openai.com/v1/realtime?model={}",
-            voice_model(
-                &std::env::var("CS_REALTIME_MODEL").unwrap_or_else(|_| "gpt-realtime-2.1".into())
-            )?
-        )
+        release_url(Some(configured_profile()?.name()))?
     }
     .into_client_request()?;
     let key = vault::read(p, "realtime").await?;
@@ -251,6 +282,9 @@ pub fn checked_report<'a>(lang: &str, text: &'a str) -> Option<&'a str> {
         "ru" => Lang::Rus,
         "en" => Lang::Eng,
         "it" => Lang::Ita,
+        "de" => Lang::Deu,
+        "es" => Lang::Spa,
+        "fr" => Lang::Fra,
         _ => return None,
     };
     // A majority-language paragraph can mask a sentence in another language.
@@ -304,6 +338,9 @@ pub fn unavailable_report(lang: &str) -> &'static str {
     match lang {
         "ru" => "Не удалось подготовить отчёт на русском языке.",
         "it" => "Non è stato possibile preparare il riepilogo in italiano.",
+        "de" => "Zusammenfassung nicht verfügbar.",
+        "es" => "Resumen no disponible.",
+        "fr" => "Résumé indisponible.",
         _ => "Summary unavailable",
     }
 }
@@ -340,7 +377,7 @@ pub fn report_request(input: &str, lang: &str) -> Result<V> {
 
 pub fn pilot_report(input: &str, lang: &str) -> Result<V> {
     let mut context: V = serde_json::from_str(input)?;
-    ensure!(context.is_object() && lang == "ru");
+    ensure!(context.is_object());
     context["report_language"] = json!(lang);
     let policy = report_policy(lang)?;
     Ok(
@@ -350,10 +387,16 @@ pub fn pilot_report(input: &str, lang: &str) -> Result<V> {
 }
 
 pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V)> {
-    let request = if sandbox()
-        && std::env::var("PRODUCT_PILOT").as_deref() == Ok("1")
-        && std::env::var("CS_TURN_REPORT").as_deref() == Ok("1")
-    {
+    let astra = if sandbox() {
+        std::env::var("PRODUCT_PILOT").as_deref() == Ok("1")
+            && std::env::var("CS_TURN_REPORT").as_deref() == Ok("1")
+    } else {
+        std::env::var("CS_SUMMARY_MODEL")
+            .as_deref()
+            .unwrap_or("gpt-6.3-astra")
+            == "gpt-6.3-astra"
+    };
+    let request = if astra {
         pilot_report(input, lang)?
     } else {
         report_request(input, lang)?
@@ -374,7 +417,21 @@ pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V
         .error_for_status()?
         .json::<V>()
         .await?;
+    if !sandbox() {
+        ensure!(v["model"] == request["model"] && v["status"] == "completed");
+        ensure!(valid_receipt(&v));
+    }
     Ok((report_text(&v)?.to_owned(), v))
+}
+pub fn valid_receipt(v: &V) -> bool {
+    v["id"]
+        .as_str()
+        .is_some_and(|id| !id.trim().is_empty() && id.len() <= 256)
+        && ["input_tokens", "output_tokens"].iter().all(|k| {
+            v["usage"][*k]
+                .as_u64()
+                .is_some_and(|n| (1..=1_000_000_000).contains(&n))
+        })
 }
 pub fn report_text(v: &V) -> Result<&str> {
     ensure!(v["status"].is_null() || v["status"] == "completed");

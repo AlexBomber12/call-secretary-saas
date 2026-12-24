@@ -1,4 +1,4 @@
-//! OpenAI wire profiles. Selection is restricted to the isolated voice probe.
+//! OpenAI wire profiles. Release uses the workspace voice. Comparisons pin a common voice.
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value as V, json};
 
@@ -54,6 +54,11 @@ impl Profile {
         } else {
             format!("/v1/realtime?model={}", self.name())
         }
+    }
+    pub fn owner_start(self, settings: &V, approved: Option<&str>) -> V {
+        let mut start = self.start(settings, approved);
+        start["session"]["audio"]["output"]["voice"] = settings["voice"].clone();
+        start
     }
     pub fn start(self, settings: &V, approved: Option<&str>) -> V {
         let mut config = crate::providers::session(settings, approved);

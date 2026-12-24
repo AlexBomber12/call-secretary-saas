@@ -118,3 +118,50 @@ fn pilot_report_uses_plain_astra_and_limits_negative_claims() {
     assert_eq!(v["instructions"], report_policy("ru").unwrap());
     assert_eq!(v["max_output_tokens"], 1200);
 }
+
+#[test]
+fn live_release_uses_only_qualified_wire_profiles() {
+    use secretary::providers::{release_profile, release_url};
+    use secretary::voice_profile::Profile;
+    assert_eq!(release_profile(None).unwrap(), Profile::Live12);
+    assert_eq!(
+        release_url(None).unwrap(),
+        "wss://api.openai.com/v1/live/sessions"
+    );
+    assert_eq!(
+        release_profile(Some("gpt-realtime-2.1")).unwrap(),
+        Profile::Realtime
+    );
+    for invalid in ["gpt-live-1.1", "gpt-live-1.2?x", "", "gpt-live-1.2 "] {
+        assert!(release_url(Some(invalid)).is_err());
+    }
+}
+
+#[test]
+fn astra_supports_owner_languages_without_changing_speech() {
+    let source =
+        json!({"outcome":"partial","speech":[{"assistant_before":"Domani?", "other_party":"No."}]});
+    for lang in ["ru", "en", "de", "fr", "es", "it"] {
+        let v = secretary::providers::pilot_report(&source.to_string(), lang).unwrap();
+        let data: serde_json::Value = serde_json::from_str(v["input"].as_str().unwrap()).unwrap();
+        assert_eq!(data["speech"], source["speech"]);
+        assert_eq!(data["report_language"], lang);
+        assert_eq!(v["instructions"], report_policy(lang).unwrap());
+    }
+    assert!(secretary::providers::pilot_report("{}", "xx").is_err());
+}
+
+#[test]
+fn release_voice_and_receipt_are_not_probe_defaults() {
+    let settings = json!({"voice":"cedar","language":"it","name":"Beta"});
+    let profile = secretary::voice_profile::Profile::Live12;
+    let v = profile.owner_start(&settings, None);
+    assert_eq!(v["session"]["audio"]["output"]["voice"], "cedar");
+    assert_eq!(v["session"]["speech_eagerness"], "low");
+    let mut r = json!({"usage":{"input_tokens":1,"output_tokens":2}});
+    assert!(!secretary::providers::valid_receipt(&r));
+    r["id"] = json!("x");
+    assert!(secretary::providers::valid_receipt(&r));
+    r["usage"]["input_tokens"] = json!(1000000001);
+    assert!(!secretary::providers::valid_receipt(&r));
+}

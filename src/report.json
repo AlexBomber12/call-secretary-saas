@@ -10,6 +10,9 @@
       "Italian",
       "Scrivi tutto il resoconto in italiano, anche la prima frase. Sii breve."
     ],
+    "fr": ["French", "Rédige uniquement en français, dès la première phrase. Sois bref."],
+    "es": ["Spanish", "Escribe todo el informe en español, incluida la primera frase. Sé breve."],
+    "de": ["German", "Schreibe den gesamten Bericht auf Deutsch. Fasse dich kurz."],
     "en": [
       "English",
       "Write the whole report in English, including the first sentence. Be brief."

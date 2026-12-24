@@ -847,7 +847,11 @@
     {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
     · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
   </p>
-  <small>{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}</small>
+  <small
+    >{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}
+    {#if c.active_ms != null}
+      · Live {c.active_ms} ms{/if}</small
+  >
 {/snippet}
 
 {#snippet mast(title: string, kicker: string)}
@@ -1258,7 +1262,7 @@
           >
           <label
             >{t[24]}<select bind:value={a.summary}
-              >{#each languages as l}<option value={l}
+              >{#each [...languages, "de", "fr", "es"] as l}<option value={l}
                   >{new Intl.DisplayNames([locale], { type: "language" }).of(
                     l,
                   )}</option

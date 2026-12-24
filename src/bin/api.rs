@@ -600,7 +600,7 @@ async fn route(
             }
             ("GET", ["costs"]) => {
                 out = val!(
-                    "select jsonb_build_object('internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
+                    "select jsonb_build_object('internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'active_ms',sum(active_ms),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
                     w
                 )
             }
@@ -667,9 +667,11 @@ async fn route(
             }
             ("PATCH", ["assistant"]) => {
                 if !["marin", "cedar"].contains(&field(&v, "voice")?)
-                    || !["language", "summary"]
-                        .iter()
-                        .all(|k| matches!(v[*k].as_str(), Some("it" | "en" | "ru")))
+                    || !matches!(v["language"].as_str(), Some("it" | "en" | "ru"))
+                    || !matches!(
+                        v["summary"].as_str(),
+                        Some("it" | "en" | "ru" | "de" | "fr" | "es")
+                    )
                     || field(&v, "name")?.chars().count() > 40
                     || v["greeting"].as_str().is_none_or(|s| s.len() > 256)
                     || !v["enabled"].is_boolean()

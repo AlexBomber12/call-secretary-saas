@@ -427,7 +427,11 @@ async fn conversation(
     c: &Call,
 ) -> Result<bool> {
     let probe = voice_profile::Profile::probe()?;
-    let profile = probe.unwrap_or(voice_profile::Profile::Realtime);
+    let profile = if sandbox() {
+        probe.unwrap_or(voice_profile::Profile::Realtime)
+    } else {
+        configured_profile()?
+    };
     let mut responses = voice_profile::Responses::default();
     let mut fragments = voice_profile::Fragments::default();
     let mut delegations = voice_profile::Delegations::default();
@@ -441,6 +445,7 @@ async fn conversation(
     let mut ws = timeout(sec(3), realtime(p, probe)).await??;
     let start = match probe {
         Some(model) => model.start(&c.settings, c.approved.as_deref()),
+        None if profile.live() => profile.owner_start(&c.settings, c.approved.as_deref()),
         None => session(&c.settings, c.approved.as_deref()),
     };
     let mut start = start;
@@ -488,7 +493,7 @@ async fn conversation(
     }
     ws.send(Message::text(start.to_string())).await?;
     let mut questions = std::collections::HashMap::new();
-    if probe.is_none() {
+    if probe.is_none() && !profile.live() {
         ws.send(Message::text(r#"{"type":"response.create"}"#))
             .await?;
     }
@@ -605,15 +610,16 @@ async fn conversation(
         ensure!(m.len()<131072);
         let v:V=serde_json::from_str(m.to_text()?)?;
         match v["type"].as_str().unwrap_or_default(){
-        "session.started" if profile.live()=>{fragments.start_timed(profile,&v,medium)?;ready=true;},
-        "session.updated" if !profile.live() && !closing=>{
+        kind if (kind=="session.started" && profile.live()) ||
+                (kind=="session.updated" && !profile.live() && !closing)=>{
+           if profile.live(){fragments.start_timed(profile,&v,medium)?;}
            if !ready {
               let remote=v["session"]["id"].as_str().ok_or(anyhow::anyhow!("missing provider session"))?;
               ensure!(!remote.is_empty() && remote.len()<=256);
               ensure!(sqlx::query("update slots set session_tag=encode(sha256(convert_to($1,'UTF8')),'hex') where id=$2 and fence=$3 and state='active' and lease>clock_timestamp() and session_tag is null")
                 .bind(remote).bind(c.id).bind(c.f).execute(p).await?.rows_affected()==1);
            }
-           if probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
+           if !profile.live() && probe.is_some(){ensure!(!ready);profile.identity(&v)?;responses.ready()?;ws.send(Message::text(r#"{"type":"response.create"}"#)).await?;}
            ready=true;
         },
         "input_audio_buffer.speech_started" if !closing || !profile.live()=>{
@@ -663,7 +669,7 @@ async fn conversation(
         }).await??;
         }
         kind @ ("response.output_audio.delta"|"session.output_audio.delta")=>{
-        ensure!(profile.live()==kind.starts_with("session.") && (probe.is_none()||ready));
+        ensure!(profile.live()==kind.starts_with("session.") && ((probe.is_none() && !profile.live())||ready));
         if closing {continue;}
 
         asked=false;
@@ -702,7 +708,14 @@ async fn conversation(
         }
         "session.closed"=>{
           ensure!(closing);
-          fragments.closed(&v)?;
+          let seconds=fragments.closed(&v)?;
+          let mut tx=p.begin().await?;
+          scope(&mut tx,c.w).await?;
+          let result=sqlx::query("insert into live_receipts(id,model,active_ms) select id,$4,$5 from slots where id=$1 and ws=$2 and fence=$3 and state='active' and lease>clock_timestamp() for update")
+              .bind(c.id).bind(c.w).bind(c.f).bind(profile.name()).bind((seconds*1000.).ceil() as i32)
+              .execute(&mut *tx).await?;
+          ensure!(result.rows_affected()==1);
+          tx.commit().await?;
           delegations.finish()?;
           native.finish()?;
           if let Some(text)=fragments.flush(){transcript.live(p,c,&audio,&text).await?;}

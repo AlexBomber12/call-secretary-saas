@@ -54,8 +54,8 @@ ApproveTask version:i destination
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
-Totals internal:b input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
-Charge id:u state started rate input:i output:i receipts:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Totals internal:b input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
+Charge id:u state started rate input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
 Invoice id:u provider reference amount:i currency
 InvoiceApply id:u provider reference amount:i currency proof
 InvoicePlan budget:i invoiced:i proof
@@ -89,7 +89,7 @@ Audit id:u action created""".splitlines():
 
 schemas["Closure"]["properties"]["closure"]["enum"]=["confirmed"]
 schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
-schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en"],description="Independent language of future summaries.")
+schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en","de","fr","es"],description="Independent language of future summaries.")
 for kind in ("TaskDraft","SavedTask","Task","ApproveTask"):
     schemas[kind]["properties"]["destination"].update(pattern="^(700|[+][1-9][0-9]{6,14})$",description="Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only.")
 for kind in ("Delegation","DelegationEdit"):
@@ -244,7 +244,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.14.0"),
+            info=dict(title="Family Secretary", version="1.15.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

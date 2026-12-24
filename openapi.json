@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.14.0"
+    "version": "1.15.0"
   },
   "servers": [
     {
@@ -2746,7 +2746,10 @@
             "enum": [
               "it",
               "ru",
-              "en"
+              "en",
+              "de",
+              "fr",
+              "es"
             ],
             "description": "Independent language of future summaries."
           },
@@ -4038,6 +4041,12 @@
           "receipts": {
             "type": "integer"
           },
+          "active_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "estimate": {
             "type": "integer"
           },
@@ -4062,6 +4071,7 @@
           "input",
           "output",
           "receipts",
+          "active_ms",
           "estimate",
           "invoiced",
           "carrier",
@@ -4095,6 +4105,12 @@
           "receipts": {
             "type": "integer"
           },
+          "active_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "estimate": {
             "type": "integer"
           },
@@ -4122,6 +4138,7 @@
           "input",
           "output",
           "receipts",
+          "active_ms",
           "estimate",
           "invoiced",
           "carrier",
