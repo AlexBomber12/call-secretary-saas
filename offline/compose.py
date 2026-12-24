@@ -186,6 +186,8 @@ print("PASS internal network without default route, egress canary unreachable")
             interactive()
     elif sys.argv[1] == "shared":
         run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/shared.py")
+        run("exec", "-T", "postgres", "psql", "-X", "-U", "postgres", "-d", "family_test",
+            "-v", "ON_ERROR_STOP=1", "-c", Path("checks/admission.sql").read_text())
     else:
         run("run", "--rm", "--no-deps", "acceptance")
         run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/outbound.py")
