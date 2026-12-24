@@ -5,20 +5,65 @@ const browser = await chromium.launch({executablePath:'/usr/bin/chromium', args:
 try {
  const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:360,height:800}});
  page.setDefaultTimeout(20000);
+ page.on("response", r=>{
+   if(r.status()>=400 && r.url().includes("/api/v1/"))console.error("site-response",r.status(),new URL(r.url()).pathname.split("/")[3]);
+ });
  const ticket=readFileSync(0,"utf8").trim();
+ const origin="https://calls.alexbomber.com";
+ if(process.argv[2]==="member"){
+   await page.context().addCookies([{url:origin,name:"__Host-cs",value:ticket,secure:true,httpOnly:true}]);
+   await page.goto(origin);
+   await page.locator("main > button").click();
+   await page.locator("nav.primary").waitFor();
+   assert.equal(await page.locator("nav.primary button[aria-pressed]").count(),3);
+   for(const [path,status] of [["admin/members",403],["admin/pilot",401],["mcp",404]]){
+     assert.equal((await page.request.get(origin+"/api/v1/"+path)).status(),status);
+   }
+   await page.locator("nav.primary button").nth(1).click();
+   await page.locator(".preferences .assistant").waitFor();
+   await page.locator("nav.primary button").nth(2).click();
+   await page.locator('form.row input[type=tel]').fill("+12025550123");
+   await page.locator("form.row input[aria-label]").fill("Check opening hours");
+   await page.locator("form.row button").click();
+   await page.locator("[data-task=draft]").waitFor();
+   await page.reload();
+   await page.locator("nav.primary button").nth(2).click();
+   await page.locator("[data-task=draft]").waitFor();
+   const tasks=await (await page.request.get(origin+"/api/v1/tasks")).json();
+   assert.equal(tasks.length,1);
+   const dial=await page.request.post(origin+"/api/v1/tasks/"+tasks[0].id+"/confirm",{
+     headers:{origin,"x-csrf":"1"},data:{version:tasks[0].version}
+   });
+   assert.equal(dial.status(),404);
+   page.once("dialog", dialog=>dialog.accept());
+   await page.locator("[data-task=draft] button").click();
+   await page.locator("[data-task=cancelled]").waitFor();
+ }else{
  if(process.argv[2]==="site"){
-   const origin="https://calls.alexbomber.com";
+
    await page.goto(origin);
    await page.locator(".hero video").waitFor({state:"attached"});
    await page.locator("#sign-in").waitFor();
-   await page.goto(origin+"/admin");
+   await page.locator('#sign-in a[href="/admin"]').click();
+   await page.waitForURL(origin+"/admin");
+   const failed=[];
+   page.on("response", r=>{
+     if(r.url().includes("/api/v1/admin/") && !r.ok()) failed.push(new URL(r.url()).pathname);
+   });
    await page.locator("[data-admin=login] input").fill(ticket);
    await page.locator("[data-admin=login] button").click();
    await page.locator("[data-admin=members]").waitFor();
+   const form=page.locator("article").filter({has:page.locator("input[type=email]")});
+   await form.locator("input[type=email]").fill("member@example.invalid");
+   await form.getByTestId("internal-plan").check();
+   await form.locator("input[type=checkbox]").nth(1).check();
+   await form.locator("button").first().click();
+   await page.getByText("member@example.invalid",{exact:true}).waitFor();
    for(const name of ["numbers","mail","integrations","charges","asterisk"]){
      await page.locator("[data-panel="+name+"]").click();
      await page.locator("[data-panel="+name+"][aria-pressed=true]").waitFor();
    }
+   assert.deepEqual(failed,[]);
    await page.locator('a[href="/pilot"]').click();
  }else{
    await page.goto("https://web:8443/pilot");
@@ -36,4 +81,9 @@ try {
  await page.getByText("АТС выключена",{exact:true}).waitFor();
  await page.getByText("Выйти",{exact:true}).click();
  await page.locator("input").waitFor();
+ }
+} catch(error) {
+ const line=String(error.stack).match(/pilot_browser\.mjs:(\d+):/);
+ console.error("site-check",line?.[1]||0);
+ throw error;
 } finally { await browser.close(); }

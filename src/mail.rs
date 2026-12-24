@@ -81,7 +81,10 @@ pub async fn configure(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V
         valid_sender(sender)
             && matches!(slot, "A" | "B")
             && (provider == "proton"
-                || (provider == "postmark" && sender == default_sender()? && slot == "A")),
+                || (sandbox()
+                    && provider == "postmark"
+                    && sender == default_sender()?
+                    && slot == "A")),
         "422"
     );
     let generation = if provider == "proton" {

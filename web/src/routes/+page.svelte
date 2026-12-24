@@ -21,6 +21,27 @@
     site &&
     typeof location !== "undefined" &&
     location.pathname.replace(/\/$/, "") === "/admin";
+  let mailConfigured = $state(false);
+  const setupCopy = {
+    ru: [
+      "Вход по почте пока не настроен.",
+      "Вход для администратора",
+      "Для отправки писем нужен доступ к Proton SMTP. В изолированной сети отправка отключена.",
+      "Настройки сохраняются без запуска звонков. Регистрация линии доступна в разделе Asterisk.",
+    ],
+    it: [
+      "Accesso via email non ancora configurato.",
+      "Accesso amministratore",
+      "Per inviare email serve Proton SMTP. La rete isolata blocca l’invio.",
+      "Le impostazioni non attivano le chiamate. Registra la linea in Asterisk.",
+    ],
+    en: [
+      "Email sign-in is not configured yet.",
+      "Administrator sign-in",
+      "Mail requires Proton SMTP. Delivery is blocked on the isolated network.",
+      "Saving settings does not enable calls. Register the line under Asterisk.",
+    ],
+  };
   let operatorCode = $state("");
   const pilotCopy = {
     ru: [
@@ -833,6 +854,8 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
+    if (site && !adminEntry && !me)
+      mailConfigured = (await api("auth/options")).email;
     if (me?.workspace) {
       totals = await api("costs");
       if (!site) {
@@ -1022,101 +1045,107 @@
       </section>
       <article id="sign-in" tabindex="-1">
         <h2>{t[2]}</h2>
-        <form
-          onsubmit={preventDefault(() =>
-            run(async () => {
-              if (mailStep) return;
-              if (site) {
-                mailStep = 1;
-                return;
-              }
-              location.assign(
-                (await api("auth/start", "POST", { invite })).url,
-              );
-            }),
-          )}
-        >
-          <label
-            >{t[3]}<input
-              type="password"
-              autocomplete="off"
-              bind:value={invite}
-            /></label
-          >
-          {#if !site}<p>{t[5]}</p>{/if}
-          {#if !site && !mailStep}<button disabled={busy}>{t[4]} →</button>{/if}
-        </form>
-        {#if !mailStep}
-          <p>
-            <button
-              class="light"
-              data-email="open"
-              onclick={() => (mailStep = 1)}>{mail[0]}</button
-            >
-          </p>
+        {#if site && !mailConfigured}
+          <p>{setupCopy[locale][0]}</p>
         {:else}
           <form
-            onsubmit={preventDefault(() => {
-              if (mailStep === 1) {
-                sendCode();
-                return;
-              }
+            onsubmit={preventDefault(() =>
               run(async () => {
-                await api("auth/email/verify", "POST", { code: otp });
-                otp = invite = address = "";
-                mailStep = 0;
-                await refresh();
-              });
-            })}
+                if (mailStep) return;
+                if (site) {
+                  mailStep = 1;
+                  return;
+                }
+                location.assign(
+                  (await api("auth/start", "POST", { invite })).url,
+                );
+              }),
+            )}
           >
-            {#if mailStep === 1}
-              <label
-                >{mail[1]}<input
-                  data-email="address"
-                  type="email"
-                  required
-                  autocomplete="email"
-                  bind:value={address}
-                /></label
-              >
-              <button data-email="start" disabled={busy}>{mail[2]}</button>
-            {:else}
-              <p>{mail[3]}</p>
-              <label
-                >{mail[4]}<input
-                  data-email="code"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  maxlength="6"
-                  pattern={"[0-9]{6}"}
-                  required
-                  bind:value={otp}
-                /></label
-              >
-              <button data-email="verify" disabled={busy}>{mail[5]}</button>
-              <button
-                type="button"
-                class="light"
-                disabled={busy || clock < retryAt}
-                onclick={sendCode}
-                >{mail[6]}
-                {clock < retryAt
-                  ? Math.ceil((retryAt - clock) / 1000)
-                  : ""}</button
-              >
-            {/if}
+            <label
+              >{t[3]}<input
+                type="password"
+                autocomplete="off"
+                bind:value={invite}
+              /></label
+            >
+            {#if !site}<p>{t[5]}</p>{/if}
+            {#if !site && !mailStep}<button disabled={busy}>{t[4]} →</button
+              >{/if}
+          </form>
+          {#if !mailStep}
             <p>
               <button
-                type="button"
                 class="light"
-                onclick={() => {
-                  mailStep--;
-                  otp = error = "";
-                }}>{mail[7]}</button
+                data-email="open"
+                onclick={() => (mailStep = 1)}>{mail[0]}</button
               >
             </p>
-          </form>
+          {:else}
+            <form
+              onsubmit={preventDefault(() => {
+                if (mailStep === 1) {
+                  sendCode();
+                  return;
+                }
+                run(async () => {
+                  await api("auth/email/verify", "POST", { code: otp });
+                  otp = invite = address = "";
+                  mailStep = 0;
+                  await refresh();
+                });
+              })}
+            >
+              {#if mailStep === 1}
+                <label
+                  >{mail[1]}<input
+                    data-email="address"
+                    type="email"
+                    required
+                    autocomplete="email"
+                    bind:value={address}
+                  /></label
+                >
+                <button data-email="start" disabled={busy}>{mail[2]}</button>
+              {:else}
+                <p>{mail[3]}</p>
+                <label
+                  >{mail[4]}<input
+                    data-email="code"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    pattern={"[0-9]{6}"}
+                    required
+                    bind:value={otp}
+                  /></label
+                >
+                <button data-email="verify" disabled={busy}>{mail[5]}</button>
+                <button
+                  type="button"
+                  class="light"
+                  disabled={busy || clock < retryAt}
+                  onclick={sendCode}
+                  >{mail[6]}
+                  {clock < retryAt
+                    ? Math.ceil((retryAt - clock) / 1000)
+                    : ""}</button
+                >
+              {/if}
+              <p>
+                <button
+                  type="button"
+                  class="light"
+                  onclick={() => {
+                    mailStep--;
+                    otp = error = "";
+                  }}>{mail[7]}</button
+                >
+              </p>
+            </form>
+          {/if}
         {/if}
+        {#if site}<a href="/admin">{setupCopy[locale][1]}</a>{/if}
       </article>
     </div>
   {:else if me.workspace && connection?.pending}
@@ -1839,7 +1868,7 @@
           {:else if panel === "mail" && activeMail}
             <article>
               <h2>{mc.title}</h2>
-              <p>{mc.local}</p>
+              <p>{site ? setupCopy[locale][2] : mc.local}</p>
               <strong
                 data-mail="active"
                 data-version={activeMail.version}
@@ -1850,7 +1879,7 @@
               <p>
                 <button
                   class="light"
-                  disabled={busy}
+                  disabled={busy || (site && !activeMail.version)}
                   data-mail="test"
                   onclick={() => mailAction("test")}>{mc.test}</button
                 >
@@ -1888,8 +1917,8 @@
                       mailDraft.slot = "A";
                     }
                   }}
-                  ><option value="postmark">Postmark</option><option
-                    value="proton">Proton Mail SMTP</option
+                  >{#if !site}<option value="postmark">Postmark</option
+                    >{/if}<option value="proton">Proton Mail SMTP</option
                   ></select
                 ></label
               >
@@ -2202,7 +2231,7 @@
             </article>
             <article>
               <h2>{ui.title}</h2>
-              <p>{ui.hint}</p>
+              <p>{site ? setupCopy[locale][3] : ui.hint}</p>
               <fieldset disabled={busy}>
                 <label
                   >{ui.target}<select

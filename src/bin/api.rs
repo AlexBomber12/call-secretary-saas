@@ -160,6 +160,16 @@ async fn route(
         return operator::route(p, path, verb, &h, b, browser).await;
     }
     if runtime::site() {
+        let options = (verb, path) == ("GET", "auth/options");
+        if options || path.starts_with("auth/email/") {
+            let email = sqlx::query_scalar::<_, bool>(
+                "select exists(select from provider_profiles where target='smtp' and settings->>'provider'='proton')"
+            ).fetch_one(&p).await?;
+            if options {
+                return Ok(reply(json!({"email":email})));
+            }
+            ensure!(email, "503");
+        }
         // No webhook, OAuth client, carrier pairing or dial actions on the private site.
         ensure!(
             matches!(
@@ -182,16 +192,6 @@ async fn route(
                 || (path.starts_with("tasks/") && path.ends_with("/cancel")),
             "404"
         );
-        if path.starts_with("auth/email/") {
-            ensure!(
-                sqlx::query_scalar::<_, bool>(
-                    "select exists(select from provider_profiles where target='smtp')"
-                )
-                .fetch_one(&p)
-                .await?,
-                "503"
-            );
-        }
     }
     if sandbox() && path == "oauth/authorize" && verb == "GET" {
         return oauth::authorize(&p, uri.query().unwrap_or_default().as_bytes()).await;
