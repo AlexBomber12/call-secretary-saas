@@ -48,6 +48,7 @@ contact_user={user}
 endpoint=pilot
 line=yes
 expiration=120
+max_random_initial_delay=1
 max_retries=0
 auth_rejection_permanent=yes
 """

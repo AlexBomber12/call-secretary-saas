@@ -350,6 +350,27 @@ def execute(tmp):
           assert.equal((await post('logout',{},true,cookie))[0],200);
           assert.equal((await post('admin/pilot',cmd,true,cookie))[0],401);
         """
+        # Exercise disabled and non-admin sessions through HTTPS, without forging headers in production.
+        import base64
+        import hashlib
+
+        for admin, disabled in (("false", "false"), ("true", "true")):
+            key = secrets.token_urlsafe(32)
+            digest = (
+                base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest())
+                .decode()
+                .rstrip("=")
+            )
+            sql(f"""with actor as (insert into accounts(issuer,sub,email,admin,disabled)
+                  values('test','subject-{admin}','subject@example.invalid',{admin},{disabled}) returning id)
+                  insert into sessions(token,uid) select '{digest}',id from actor;""")
+            browser(
+                negative.split("const cmd=")[0]
+                + """
+              assert.equal((await post('admin/pilot',{action:'start',revision:0},true,'__Host-cs='+ticket))[0],401);
+            """,
+                key,
+            )
         browser(negative, ticket)
         assert sql("select revision from pilot_route") == "0"
         c("restart", "api")
@@ -423,6 +444,40 @@ def execute(tmp):
         )
         until(lambda: sql("select applied=4 and status='off' from pilot_route") == "t")
         assert inside("peer", "cat", "/tmp/registrar-confirmed") == before
+        browser(
+            helper
+            + """
+          assert.equal((await post('admin/pilot',{action:'start',revision:4},true,cookie))[0],200);
+        """,
+            issue(sql, "ticket", "operator-lab"),
+        )
+        until(
+            lambda: (
+                sql("select applied=5 and status='registered' from pilot_route") == "t"
+            )
+        )
+        c("stop", "voice")
+        until(lambda: sql("select status='failed' from pilot_route") == "t")
+        lost = inside("peer", "cat", "/tmp/registrar-confirmed")
+        assert lost != before and lost.splitlines()[-1].endswith(" 0")
+        c("start", "voice")
+        until(
+            lambda: (
+                sql(
+                    "select heartbeat>clock_timestamp()-interval '4 seconds' from pilot_route"
+                )
+                == "t"
+            )
+        )
+        browser(
+            helper
+            + """
+          assert.equal((await post('admin/pilot',{action:'rollback',revision:5},true,cookie))[0],200);
+        """,
+            issue(sql, "ticket", "operator-lab"),
+        )
+        until(lambda: sql("select applied=6 and status='off' from pilot_route") == "t")
+        assert inside("peer", "cat", "/tmp/registrar-confirmed") == lost
         assert sql("select count(*) from calls") == "0"
         logs = c("logs", "--no-color").stdout
         assert all(
