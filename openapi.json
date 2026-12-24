@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   "servers": [
     {
@@ -377,6 +377,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/line/request": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
                 }
               }
             }
@@ -3472,6 +3508,9 @@
           },
           "internal": {
             "type": "boolean"
+          },
+          "outbound_only": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3505,6 +3544,9 @@
           },
           "secret_ref": {
             "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4032,6 +4074,9 @@
           "internal": {
             "type": "boolean"
           },
+          "line_optional": {
+            "type": "boolean"
+          },
           "input": {
             "type": "integer"
           },
@@ -4068,6 +4113,7 @@
         },
         "required": [
           "internal",
+          "line_optional",
           "input",
           "output",
           "receipts",

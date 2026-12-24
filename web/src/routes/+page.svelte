@@ -512,6 +512,27 @@
     });
   }
   let ai = $derived(personal[locale]);
+  let optionalLine = $state(false);
+  let sharedLine = $state(false);
+  let coverage = $derived(
+    {
+      ru: [
+        "Без личного номера. Переадресацию можно подключить позже.",
+        "Общая линия для исходящих. Обратные звонки недоступны.",
+        "Запросить номер для переадресации",
+      ],
+      it: [
+        "Senza numero personale. Puoi attivare il trasferimento in seguito.",
+        "Linea condivisa in uscita. Non può ricevere richiamate.",
+        "Richiedi un numero per il trasferimento",
+      ],
+      en: [
+        "No personal number. You can enable forwarding later.",
+        "Shared outbound line. Callbacks are unavailable.",
+        "Request a forwarding number",
+      ],
+    }[locale],
+  );
   let sponsored = $derived(
     {
       ru: "Внутренний тариф · €0 в месяц, бессрочно. Действуют технические лимиты.",
@@ -842,7 +863,7 @@
   });
 </script>
 
-{#snippet expenses(c: Omit<S["Totals"], "internal">)}
+{#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
   <p>
     {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
     · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
@@ -1051,6 +1072,14 @@
         <span class="reload-label">{t[44]}</span></button
       >
     </nav>
+    {#if me.workspace && totals?.line_optional && !line && page !== 14}
+      <article>
+        <p>{coverage[0]} {coverage[1]}</p>
+        <button disabled={busy} onclick={() => change("line/request", {})}
+          >{coverage[2]}</button
+        >
+      </article>
+    {/if}
     {#if line && page !== 14 && me.workspace}<article
         class={{ compact: line.state !== "pending" }}
       >
@@ -1203,7 +1232,7 @@
             {#if task.state === "draft"}
               <button
                 disabled={busy ||
-                  line?.state !== "active" ||
+                  (line ? line.state !== "active" : !totals?.line_optional) ||
                   !a?.enabled ||
                   (task.chat_required && !task.subscribed) ||
                   tasks.some((t) => t.state === "calling")}
@@ -1627,17 +1656,27 @@
                   bind:checked={internal}
                 />{sponsored}</label
               >
+              {#if internal}<label
+                  ><input
+                    type="checkbox"
+                    bind:checked={optionalLine}
+                  />{coverage[0]}</label
+                >{/if}
               <button
                 onclick={() =>
                   run(async () => {
                     const r = await api("admin/invitations", "POST", {
                       email,
                       internal,
+                      ...(internal && optionalLine
+                        ? { outbound_only: true }
+                        : {}),
                     });
                     issued = r.invite;
                     issuedId = r.id;
                     email = "";
                     internal = false;
+                    optionalLine = false;
                     await refresh();
                   })}>{t[34]}</button
               >
@@ -1858,10 +1897,20 @@
               <label>{labels.route}<input bind:value={ingress} /></label><label
                 >{labels.ref}<input bind:value={secret_ref} /></label
               >
+              <label
+                ><input
+                  type="checkbox"
+                  bind:checked={sharedLine}
+                />{coverage[1]}</label
+              >
               <button
                 onclick={() =>
-                  change("admin/lines", { did, ingress, secret_ref })}
-                >{t[35]}</button
+                  change("admin/lines", {
+                    did,
+                    ingress,
+                    secret_ref,
+                    ...(sharedLine ? { shared: true } : {}),
+                  })}>{t[35]}</button
               >
             </article>
             {#each lines as l (l.id)}

@@ -127,7 +127,7 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     sqlx::query("select pg_advisory_xact_lock(6819)")
         .execute(&mut *t)
         .await?;
-    let row=sqlx::query("select a.id,a.ws,a.ver,l.did,l.ingress,l.state from assignments a join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws where not u.disabled and a.ended is null and l.ingress=$1 and l.state in ('pending','active') for update of l").bind(route).fetch_one(&mut *t).await?;
+    let row=sqlx::query("select a.id,a.ws,a.ver,l.did,l.ingress,case when a.pooled then 'active' else l.state end as state from assignments a join lines l on l.id=a.line and l.ver=a.ver join accounts u on u.ws=a.ws where not u.disabled and a.ended is null and l.ingress=$1 and ((not a.pooled and l.state in ('pending','active')) or ($2 and a.pooled and l.state='outbound')) for update of l").bind(route).bind(v["outbound"] == true).fetch_one(&mut *t).await?;
     ensure!(valid_route(
         route,
         row.get("ingress"),
@@ -283,7 +283,7 @@ async fn stream(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         _=sleep_until(c.at+sec(300))=>break "partial",
         _=renew.tick()=>{
         let at=Instant::now();
-        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.state='active' and exists(select from accounts u where u.ws=a.ws and not u.disabled))").bind(id).bind(c.f).bind(c.assignment).execute(p);
+        let q=sqlx::query("update slots set lease=clock_timestamp()+interval '15 seconds' where id=$1 and fence=$2 and state='active' and lease>clock_timestamp() and exists(select from assignments a join lines l on l.id=a.line where a.id=$3 and a.ended is null and l.ver=a.ver and ((not a.pooled and l.state='active') or (a.pooled and l.state='outbound')) and exists(select from accounts u where u.ws=a.ws and not u.disabled))").bind(id).bind(c.f).bind(c.assignment).execute(p);
         match timeout(Duration::from_millis(800),q).await{
         Ok(Ok(r)) if r.rows_affected()==1 && Instant::now()<deadline=>deadline=at+sec(10),
         Ok(Ok(_))=>break "interrupted",

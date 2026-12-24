@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use axum::{
     Router,
     body::Bytes,
@@ -378,7 +378,7 @@ async fn route(
             }
             ("GET", ["admin", "members"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select u.id,u.email,u.disabled,u.access_version as version,l.did from accounts u left join assignments a on a.ws=u.ws and a.ended is null left join lines l on l.id=a.line where not u.admin and u.ws is not null order by u.email,u.id)r"
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select u.id,u.email,u.disabled,u.access_version as version,l.did from accounts u left join assignments a on a.ws=u.ws and a.ended is null and not a.pooled left join lines l on l.id=a.line where not u.admin and u.ws is not null order by u.email,u.id)r"
                 )
             }
             ("GET", ["admin", "integrations"]) => {
@@ -430,17 +430,24 @@ async fn route(
             ("POST", ["admin", "invitations"]) => {
                 let k = token();
                 let email = field(&v, "email")?.to_lowercase();
+                let optional = v
+                    .get("outbound_only")
+                    .unwrap_or(&V::Bool(false))
+                    .as_bool()
+                    .ok_or(anyhow::anyhow!("422"))?;
+                ensure!(!optional || v["internal"] == true, "422");
                 if !email.ends_with("@example.invalid") && sandbox() {
                     bail!("422")
                 }
                 out = val!(
-                    "insert into invites(token,email,internal) values($1,$2,$3) returning jsonb_build_object('id',id)",
+                    "insert into invites(token,email,internal,outbound_only) values($1,$2,$3,$4) returning jsonb_build_object('id',id)",
                     hash(&k),
                     email,
                     match v.get("internal") {
                         None => false,
                         Some(flag) => flag.as_bool().ok_or(anyhow::anyhow!("422"))?,
-                    }
+                    },
+                    optional
                 );
                 out["invite"] = json!(k)
             }
@@ -454,11 +461,18 @@ async fn route(
                 }
             }
             ("POST", ["admin", "lines"]) => {
+                let shared = v
+                    .get("shared")
+                    .unwrap_or(&V::Bool(false))
+                    .as_bool()
+                    .ok_or(anyhow::anyhow!("422"))?;
+                ensure!(!shared || sandbox(), "403");
                 exec!(
-                    "insert into lines(did,ingress,secret_ref) values($1,$2,$3)",
+                    "insert into lines(did,ingress,secret_ref,state) values($1,$2,$3,case when $4 then 'outbound' else 'available' end)",
                     field(&v, "did")?,
                     field(&v, "ingress")?,
-                    field(&v, "secret_ref")?
+                    field(&v, "secret_ref")?,
+                    shared
                 );
             }
             ("GET", ["admin", "lines"]) => {
@@ -565,7 +579,7 @@ async fn route(
                     .await?;
                 if verb == "POST"
                     && !sqlx::query_scalar::<_, bool>(
-                        "select exists(select from assignments where ws=$1 and ended is null)",
+                        "select exists(select from assignments where ws=$1 and ended is null and not pooled) or exists(select from optional_coverage where ws=$1)",
                     )
                     .bind(w)
                     .fetch_one(&mut *tx)
@@ -600,7 +614,7 @@ async fn route(
             }
             ("GET", ["costs"]) => {
                 out = val!(
-                    "select jsonb_build_object('internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'active_ms',sum(active_ms),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
+                    "select jsonb_build_object('line_optional',exists(select from optional_coverage where ws=$1),'internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'active_ms',sum(active_ms),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
                     w
                 )
             }
@@ -630,10 +644,25 @@ async fn route(
             }
             ("GET", ["line"]) => {
                 out = val!(
-                    "select jsonb_build_object('did',l.did,'state',l.state,'direct',a.direct,'verified',c.verified is not null and c.browser=$2 and c.expires>now(),'linked',exists(select from bindings where confirmed and revoked is null)) from assignments a join lines l on l.id=a.line left join challenges c on c.assignment=a.id where a.ws=$1 and a.ended is null",
+                    "select jsonb_build_object('did',l.did,'state',l.state,'direct',a.direct,'verified',c.verified is not null and c.browser=$2 and c.expires>now(),'linked',exists(select from bindings where confirmed and revoked is null)) from assignments a join lines l on l.id=a.line left join challenges c on c.assignment=a.id where a.ws=$1 and a.ended is null and not a.pooled",
                     w,
                     &browser
                 )
+            }
+            ("POST", ["line", "request"]) => {
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
+                    .bind(w)
+                    .execute(&mut *tx)
+                    .await?;
+                ensure!(exec!(
+                    "with pick as (select id from lines where state='available'
+                       and exists(select from optional_coverage where ws=$1)
+                       and not exists(select from assignments where ws=$1 and ended is null)
+                       order by did limit 1 for update skip locked),
+                     lease as (update lines set state='pending',ver=ver+1 from pick where lines.id=pick.id
+                       returning lines.id,lines.ver)
+                     insert into assignments(line,ws,ver) select id,$1,ver from lease", w
+                ) == 1, "409");
             }
             ("POST", ["line", "challenges"]) => {
                 use rand::Rng;
@@ -768,6 +797,7 @@ async fn route(
             }
             ("DELETE", ["telegram", "link"]) | ("POST", ["line", "disconnect"]) => {
                 if verb == "POST" {
+                    ensure!(!sqlx::query_scalar::<_,bool>("select exists(select from assignments where ws=$1 and ended is null and pooled)").bind(w).fetch_one(&mut *tx).await?, "409");
                     exec!(
                         "update lines set state='quarantine' where id in(select line from assignments where ws=$1 and ended is null)",
                         w
