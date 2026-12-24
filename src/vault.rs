@@ -165,6 +165,7 @@ async fn provision(p: &PgPool, voice: bool, initial: bool) -> Result<bool> {
             let value = tokio::fs::read_to_string(format!("/run/secrets/{name}-{slot}")).await?;
             value.trim_end().to_owned()
         };
+        ensure!(!value.is_empty());
         let sealed = seal(&key, &aad, &value)?;
         ensure!(open(&key, &aad, sealed.clone())? == value);
         Ok::<_, anyhow::Error>(sealed)

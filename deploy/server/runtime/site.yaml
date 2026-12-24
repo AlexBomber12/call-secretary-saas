@@ -1,0 +1,14 @@
+services:
+  api:
+    environment:
+      MODE: site
+      ORIGIN: https://calls.alexbomber.com
+    secrets: [site-proof, vault-root]
+  web:
+    build: {target: siteweb}
+    networks:
+      edge:
+        aliases: [calls.alexbomber.com]
+secrets:
+  site-proof: {file: "${PILOT_KEYS:?private directory required}/site-proof"}
+  vault-root: {file: "${PILOT_KEYS:?private directory required}/vault-root"}

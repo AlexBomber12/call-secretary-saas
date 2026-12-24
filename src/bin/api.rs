@@ -38,10 +38,16 @@ mod worker;
 #[tokio::main]
 async fn main() -> Result<()> {
     secretary::providers::validate_models()?;
-    if !sandbox() {
-        return operator::run(runtime::connect("cs_api").await?).await;
-    }
-    let p = pool().await?;
+    let p = if sandbox() {
+        pool().await?
+    } else {
+        let p = runtime::connect("cs_api").await?;
+        if !runtime::site() {
+            return operator::run(p).await;
+        }
+        runtime::key("site-proof")?;
+        p
+    };
     checkpoint::init(&p).await?;
     let queue = p.clone();
     tokio::spawn(async move {
@@ -54,8 +60,8 @@ async fn main() -> Result<()> {
         }
     });
     vault::start(&p, false).await?;
-    tokio::spawn(worker::run(p.clone()));
     if sandbox() {
+        tokio::spawn(worker::run(p.clone()));
         tokio::spawn(sip::worker(p.clone()));
         tokio::spawn(outbound::observe(p.clone()));
     }
@@ -150,8 +156,42 @@ async fn route(
             .find_map(|x| x.trim().strip_prefix("__Host-cs="))
             .unwrap_or_default(),
     );
-    if !sandbox() {
+    if !sandbox() && (!runtime::site() || matches!(path, "operator/login" | "admin/pilot")) {
         return operator::route(p, path, verb, &h, b, browser).await;
+    }
+    if runtime::site() {
+        // No webhook, OAuth client, carrier pairing or dial actions on the private site.
+        ensure!(
+            matches!(
+                path,
+                "logout"
+                    | "me"
+                    | "enrollment/claim"
+                    | "auth/email/start"
+                    | "auth/email/verify"
+                    | "costs"
+                    | "tasks"
+                    | "assistant"
+                    | "calls"
+                    | "export"
+                    | "line"
+                    | "line/request"
+                    | "line/disconnect"
+            ) || path.starts_with("admin/")
+                || path.starts_with("calls/")
+                || (path.starts_with("tasks/") && path.ends_with("/cancel")),
+            "404"
+        );
+        if path.starts_with("auth/email/") {
+            ensure!(
+                sqlx::query_scalar::<_, bool>(
+                    "select exists(select from provider_profiles where target='smtp')"
+                )
+                .fetch_one(&p)
+                .await?,
+                "503"
+            );
+        }
     }
     if sandbox() && path == "oauth/authorize" && verb == "GET" {
         return oauth::authorize(&p, uri.query().unwrap_or_default().as_bytes()).await;
@@ -215,7 +255,7 @@ async fn route(
     if verb != "GET" && (header("origin") != env("ORIGIN") || header("x-csrf") != "1") {
         bail!("403")
     }
-    if sandbox() && verb == "POST" {
+    if verb == "POST" {
         if path == "auth/email/start" {
             return mail::start(&p, &v).await;
         }
@@ -351,11 +391,11 @@ async fn route(
             }
         }
         match (verb, parts.as_slice()) {
-            ("GET", ["admin", "mail"]) if sandbox() => out = mail::status(&mut tx).await?,
-            ("POST", ["admin", "mail", "check"]) | ("POST", ["admin", "mail"]) if sandbox() => {
+            ("GET", ["admin", "mail"]) => out = mail::status(&mut tx).await?,
+            ("POST", ["admin", "mail", "check"]) | ("POST", ["admin", "mail"]) => {
                 out = mail::configure(&mut tx, uid, v, path == "admin/mail").await?
             }
-            ("POST", ["admin", "mail", "test"]) if sandbox() => {
+            ("POST", ["admin", "mail", "test"]) => {
                 return mail::test(&p, tx, &v).await;
             }
             ("GET", ["admin", "sip"]) if sandbox() => out = sip::list(&mut tx).await?,
@@ -634,7 +674,11 @@ async fn route(
                     w
                 );
             }
-            ("POST", ["tasks"]) if sandbox() => {
+            ("POST", ["tasks"]) => {
+                ensure!(
+                    sandbox() || field(&v, "destination")?.starts_with('+'),
+                    "422"
+                );
                 out = personal::create(&mut tx, w, &v, None).await?;
             }
             ("POST", ["tasks", id, "confirm"]) if sandbox() => {

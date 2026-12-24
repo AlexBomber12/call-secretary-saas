@@ -30,6 +30,7 @@
 !web/tsconfig.json
 !deploy/server/runtime/*.conf
 !deploy/server/runtime/nginx.cfg
+!deploy/server/runtime/site.cfg
 !deploy/server/runtime/init.sh
 !deploy/server/runtime/gateway.py
 !checks/pilot_browser.mjs

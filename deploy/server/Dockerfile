@@ -63,4 +63,10 @@ COPY offline/registrar.py /opt/registrar.py
 ENV CS_DISPOSABLE_REGISTRAR=1
 CMD ["python3","-IB","/opt/registrar.py"]
 
+FROM site AS fullsite
+RUN VITE_SERVER_PREP=0 VITE_SERVER_SITE=1 npm run build
+FROM web AS siteweb
+COPY --from=fullsite /app/build /srv/site
+COPY deploy/server/runtime/site.cfg /etc/nginx/nginx.conf
+
 FROM web AS closed

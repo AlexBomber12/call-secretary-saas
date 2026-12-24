@@ -84,9 +84,13 @@
   });
 </script>
 
-<svelte:head><title>Local Call · АТС</title></svelte:head>
+<svelte:head><title>Call Secretary · АТС</title></svelte:head>
 <main>
-  <header>Local Call <span>01 / Пилот</span></header>
+  <header>
+    {#if import.meta.env.VITE_SERVER_SITE === "1"}<a href="/admin"
+        >Call Secretary</a
+      >{:else}Call Secretary{/if} <span>01 / Пилот</span>
+  </header>
   <h1>Телефонная линия</h1>
   {#if line}
     <section>

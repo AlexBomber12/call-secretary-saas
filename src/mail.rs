@@ -43,6 +43,9 @@ async fn current(t: &mut Tx) -> Result<V> {
  .fetch_optional(&mut **t).await?;
     match row {
         Some(v) => Ok(v),
+        None if runtime::site() => {
+            Ok(json!({"provider":"proton","sender":"","version":0,"slot":"A"}))
+        }
         None => {
             Ok(json!({"provider":"postmark","sender":default_sender()?,"version":0,"slot":"A"}))
         }
@@ -234,12 +237,7 @@ pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
     let verifier = digest(&format!("mail-v1:{browser}:{code}"));
     let mut t = p.begin().await?;
-    let valid_address = email.strip_suffix("@example.invalid").is_some_and(|s| {
-        !s.is_empty()
-            && s.len() <= 64
-            && s.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
-    });
+    let valid_address = valid_sender(&email);
     let inserted=valid_address && sqlx::query("insert into mail_codes(email,browser,verifier,invite,uid,access_version)
  select $1,$2,$3,case when a.id is null then $4 end,a.id,a.access_version
  from (select 1) x left join accounts a on lower(a.email)=$1

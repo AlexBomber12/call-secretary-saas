@@ -28,6 +28,12 @@ roles = {
 }
 
 
+SITE = sys.argv[1:] == ["--site"]
+ORIGIN = "https://calls.alexbomber.com" if SITE else "https://web:8443"
+if SITE:
+    roles["api"].update({"site-proof", "vault-root"})
+
+
 def validate(spec, keys):
     require(spec["name"] == PROJECT and set(spec["services"]) == set(roles), "project")
     require(set(spec["networks"]) == {"edge", "media", "carrier"}, "networks")
@@ -128,7 +134,7 @@ def execute(tmp):
         "PATH": os.environ["PATH"],
         "HOME": str(tmp),
         "DOCKER_CONFIG": str(tmp),
-        "PILOT_ORIGIN": "https://web:8443",
+        "PILOT_ORIGIN": ORIGIN,
         "PILOT_KEYS": str(keys),
         "PILOT_FIXTURE": secrets.token_hex(32),
     }
@@ -139,6 +145,8 @@ def execute(tmp):
         port="5070",
         password=hmac.digest(env["PILOT_FIXTURE"].encode(), b"line1A", "sha256").hex(),
     )
+    if SITE:
+        inputs["vault-root"] = secrets.token_hex(16)
     for k, v in inputs.items():
         (keys / k).write_text(v)
         (keys / k).chmod(0o444)
@@ -164,6 +172,7 @@ def execute(tmp):
             PROJECT,
             "-f",
             "deploy/server/runtime/compose.yaml",
+            *(["-f", "deploy/server/runtime/site.yaml"] if SITE else []),
             "-f",
             "checks/pilot_lab.yaml",
             "--profile",
@@ -323,7 +332,7 @@ def execute(tmp):
                 "browser",
                 "--input-type=module",
                 "-e",
-                script,
+                script.replace("https://web:8443", ORIGIN),
                 stdin=data,
             )
 
@@ -383,7 +392,7 @@ def execute(tmp):
                     "wget",
                     "-qO-",
                     "--no-check-certificate",
-                    "https://web:8443/healthz",
+                    ORIGIN + "/healthz",
                     check=False,
                 ).returncode
                 == 0
@@ -393,7 +402,7 @@ def execute(tmp):
             "import https from 'node:https'; https.get('https://web:8443/api/v1/admin/pilot',{rejectUnauthorized:false},r=>{if(r.statusCode!==401)process.exit(1);r.resume()});"
         )
         ticket = issue(sql, "ticket", "operator-lab")
-        c("run", "--no-deps", "--rm", "-T", "browser", stdin=ticket)
+        c("run", "--no-deps", "--rm", "-T", "browser", *(["site"] if SITE else []), stdin=ticket)
         assert (
             sql(
                 "select revision=2 and not enabled and status='off' and applied=2 from pilot_route"
