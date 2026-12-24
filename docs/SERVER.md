@@ -1,5 +1,7 @@
 # SERVER preparation, stage 1
 
+For the separately selectable private registration console, see [Operator runtime](RUNTIME.md). The default closed rehearsal below is unchanged.
+
 This is a closed release rehearsal for a disposable Linux Docker Engine. No live installation is authorized. The current gateway remains the only registration owner. Never attach a second gateway to its network, socket or volumes. No prior call history is imported.
 
 ## What this build proves
