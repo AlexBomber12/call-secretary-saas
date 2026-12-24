@@ -362,7 +362,7 @@ def execute(tmp):
                 .rstrip("=")
             )
             sql(f"""with actor as (insert into accounts(issuer,sub,email,admin,disabled)
-                  values('test','subject-{admin}','subject@example.invalid',{admin},{disabled}) returning id)
+                  values('test','subject-{admin}','subject-{admin}@example.invalid',{admin},{disabled}) returning id)
                   insert into sessions(token,uid) select '{digest}',id from actor;""")
             browser(
                 negative.split("const cmd=")[0]
