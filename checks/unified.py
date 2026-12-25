@@ -94,3 +94,13 @@ assert linked.get(BASE+"me").status_code == 401
 s, callback = callback_for(61)
 assert s.get(callback,allow_redirects=False).status_code == 403
 print("PASS explicit two-way login linking, no implicit email match, replay, rotation, scope and suspension")
+
+# Exercise the MIME sender and both subjects against the isolated SMTP peer.
+draft = dict(provider="proton", sender="login@example.invalid", slot="B", version=0)
+proof = post(op, "admin/mail/check", **draft).json()["proof"]
+assert post(op, "admin/mail", **draft, proof=proof).ok
+assert post(op, "admin/mail/test", version=1).json()["outcome"] == "accepted"
+fresh = requests.Session()
+assert verify(fresh, mail(fresh, 63, invite=invite(63))) == 200
+assert requests.get("http://peer:8000/test-mail").json()[-1]["contract"] == "proton-smtp"
+print("PASS branded SMTP test and sign-in messages")

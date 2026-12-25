@@ -1,4 +1,4 @@
-# Call Secretary · Product and architecture specification 2.0
+# hellofor.me · Product and architecture specification 2.0
 
 [Version 2.1](SPEC-v2.1.md) now governs product scope and supersedes conflicting proposals below.
 

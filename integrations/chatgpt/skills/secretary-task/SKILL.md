@@ -1,6 +1,6 @@
 ---
 name: secretary-task
-description: Prepare or run a delegated Call Secretary phone question, follow the result in this ChatGPT conversation, or handle a task.result notification. This package rehearses calls in an isolated lab.
+description: Prepare or run a delegated hellofor.me phone question, follow the result in this ChatGPT conversation, or handle a task.result notification. This package rehearses calls in an isolated lab.
 ---
 
 For a new request, use only a fictional international number supplied by the user, including the country code. Never infer a number from a transcript. Ask for the missing number or question if needed. Explain that this build simulates the call. A draft cannot authorize dialing, payment, a booking or a promise.

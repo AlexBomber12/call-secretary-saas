@@ -22,7 +22,7 @@ pub fn guard() -> Result<()> {
     let origin = std::env::var("ORIGIN")?;
     let url = url::Url::parse(&origin)?;
     ensure!(
-        (!site() || origin == "https://calls.alexbomber.com")
+        (!site() || origin == "https://hellofor.me")
             && url.scheme() == "https"
             && url.origin().ascii_serialization() == origin
             && url.domain().is_some(),

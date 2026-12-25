@@ -79,7 +79,7 @@ pub async fn submit(
         return Ok("checked");
     };
     let mail = Message::builder()
-        .from(format!("Call Secretary <{sender}>").parse()?)
+        .from(format!("hellofor.me <{sender}>").parse()?)
         .to(to.parse()?)
         .subject(subject)
         .body(body.to_owned())?;

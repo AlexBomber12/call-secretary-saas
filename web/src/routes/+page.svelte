@@ -1041,7 +1041,7 @@
 </script>
 
 <svelte:head
-  ><title>{direct && !me ? info.login + " · " : ""}Call Secretary</title
+  ><title>{direct && !me ? info.login + " · " : ""}hellofor.me</title
   ></svelte:head
 >
 {#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
@@ -1070,7 +1070,7 @@
   </div>
 {/snippet}
 <header class={{ operator: me?.admin && page === 14 }}>
-  <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
+  <strong class="brand"><span aria-hidden="true"></span>hellofor.me</strong>
   {#if !me && !preparing}<a data-sveltekit-reload href={direct ? "/" : "/login"}
       >{direct ? info.home : info.login}</a
     >{/if}
@@ -1102,7 +1102,7 @@
   </div>
   {#if preparing}
     <section>
-      {@render mast(closed[locale][0], "Call Secretary")}
+      {@render mast(closed[locale][0], "hellofor.me")}
       <p>{closed[locale][1]}</p>
     </section>
   {:else if !me}

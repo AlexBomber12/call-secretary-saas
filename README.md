@@ -1,10 +1,10 @@
-# Call Secretary
+# hellofor.me
 
 Multi-tenant AI call assistant. The first pilot has three invited users. See [SaaS specification v2.1](docs/SPEC-v2.1.md) for the target product and [v1.1](docs/SPEC.md) for the existing lab contract. The owner changed the repository to public after the initial design. Registration and all application data remain private. This branch runs a synthetic lab only. Live startup is interlocked.
 
 Start with [the setup and operator guide](docs/LAB.md) and [verification results](docs/EVIDENCE.md). The web client uses [OpenAPI v1](openapi.json). The original specification and review are preserved as the baseline.
 
-The [private website and administration profile](docs/RUNTIME.md#private-website-and-administration) uses calls.alexbomber.com inside an isolated network. It does not publish a host port or enable calls.
+The [private website and administration profile](docs/RUNTIME.md#private-website-and-administration) uses hellofor.me inside an isolated network. It does not publish a host port or enable calls.
 
 Milano Cinema II keeps the original local film. Its four-frame example is illustrative. Choose **Sign in** to open /login for Google or email where configured, and expand the invitation field only for enrollment. Open an inbox item to read its summary and explicitly linked tasks. The caller and transcript stay collapsed when switching items. On a phone, use the back button in the letter to return to the list. A follow-up starts with a blank destination. In the operator area the attention links open the relevant sections without applying changes.
 

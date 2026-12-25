@@ -10,7 +10,7 @@ The footer links to /{language}/{document}.html. Languages are it, en and ru. Do
 
 ## Before publishing the pilot notices
 
-- Confirm the individual controller's public identity, address for service and contact information. The drafts describe the pilot operator generically. Never infer personal details from local accounts or publish identity documents.
+- Confirm the individual controller's public identity, address for service and contact information. The drafts name the individual operator. Confirm the contact and address requirements before publication. Never infer personal details from local accounts or publish identity documents.
 - Validate the proposed lawful bases, interests, invitation source and initial notice to invited users, actual processors and sub-processors, international transfers and safeguards, support handling, deletion, backup expiry and audit retention. Confirm cleanup is running. Confirm the contact mailbox can receive replies and rights requests. Do not send sensitive content over support email.
 - Inspect cookies and network calls on the actual public domain, including Cloudflare, authentication and optional integrations. If introducing non-essential tracking, block it until valid consent and provide equivalent rejection and withdrawal controls.
 - Test all public paths as a signed-out visitor without scripts, on a narrow phone and with the production security policy. Confirm that no access policy blocks them. Keep admin routes protected.

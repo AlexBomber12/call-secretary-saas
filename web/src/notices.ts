@@ -15,13 +15,13 @@ export const notices: Record<
       ],
       [
         "Hai ricevuto una chiamata?",
-        "Le chiamate reali sono disattivate nel pilota. Se qualcuno si presenta come Call Secretary, non comunicare codici o dati finanziari. Puoi segnalarcelo o esercitare i tuoi diritti tramite questa email.",
+        "Le chiamate reali sono disattivate nel pilota. Se qualcuno si presenta come hellofor.me, non comunicare codici o dati finanziari. Puoi segnalarcelo o esercitare i tuoi diritti tramite questa email.",
       ],
     ],
     privacy: [
       [
         "Chi tratta i dati",
-        "Il pilota Call Secretary è gestito da una persona fisica in Italia. Per informazioni sul trattamento o richieste relative ai tuoi dati, usa l’indirizzo sopra, anche se non sei iscritto.",
+        "Il titolare del trattamento è Aleksei Ratnikov, Italia. Per informazioni sul trattamento o richieste relative ai tuoi dati, usa l’indirizzo sopra, anche se non sei iscritto.",
       ],
       [
         "Accesso e servizio",
@@ -51,7 +51,7 @@ export const notices: Record<
     terms: [
       [
         "Servizio su invito",
-        "Call Secretary è un assistente telefonico in prova, gestito da una persona fisica in Italia. Il pilota gratuito consente di gestire le impostazioni e preparare bozze. L’accesso si attiva con invito e verifica. Le chiamate reali sono disabilitate. Le dimostrazioni non costituiscono prenotazioni o impegni.",
+        "hellofor.me è un assistente telefonico in prova, gestito da Aleksei Ratnikov in Italia. Il pilota gratuito consente di gestire le impostazioni e preparare bozze. L’accesso si attiva con invito e verifica. Le chiamate reali sono disabilitate. Le dimostrazioni non costituiscono prenotazioni o impegni.",
       ],
       [
         "Uso corretto",
@@ -107,13 +107,13 @@ export const notices: Record<
       ],
       [
         "Вам позвонили?",
-        "В пилоте реальные звонки отключены. Если кто-то представился сотрудником Call Secretary, не сообщайте ему коды и финансовые сведения. Сообщить о таком звонке или запросить информацию о своих данных можно по адресу выше.",
+        "В пилоте реальные звонки отключены. Если кто-то представился сотрудником hellofor.me, не сообщайте ему коды и финансовые сведения. Сообщить о таком звонке или запросить информацию о своих данных можно по адресу выше.",
       ],
     ],
     privacy: [
       [
         "Кто обрабатывает данные",
-        "Пилот Call Secretary ведёт физическое лицо в Италии. Обратиться по поводу обработки данных можно по адресу выше, даже если у вас нет аккаунта.",
+        "Оператор персональных данных — Aleksei Ratnikov, Италия. Обратиться по поводу обработки данных можно по адресу выше, даже если у вас нет аккаунта.",
       ],
       [
         "Вход и работа с сервисом",
@@ -143,7 +143,7 @@ export const notices: Record<
     terms: [
       [
         "Доступ по приглашению",
-        "Call Secretary — телефонный помощник в режиме тестирования. Пилот ведёт физическое лицо в Италии. После приглашения и проверки входа вы можете бесплатно настраивать кабинет и готовить черновики. Реальные звонки отключены. Примеры на сайте не создают бронирований или обязательств.",
+        "hellofor.me — телефонный помощник в режиме тестирования. Пилот ведёт Aleksei Ratnikov, Италия. После приглашения и проверки входа вы можете бесплатно настраивать кабинет и готовить черновики. Реальные звонки отключены. Примеры на сайте не создают бронирований или обязательств.",
       ],
       [
         "Правила использования",
@@ -199,13 +199,13 @@ export const notices: Record<
       ],
       [
         "Received a call?",
-        "Real calls are disabled in this pilot. If someone claims to represent Call Secretary, do not disclose codes or financial information. You can report the call or exercise your privacy rights using the address above.",
+        "Real calls are disabled in this pilot. If someone claims to represent hellofor.me, do not disclose codes or financial information. You can report the call or exercise your privacy rights using the address above.",
       ],
     ],
     privacy: [
       [
         "Who handles your data",
-        "An individual in Italy operates the Call Secretary pilot. Use the email above for privacy questions and requests, even if you have no account.",
+        "Aleksei Ratnikov, Italy, is the data controller for hellofor.me. Use the email above for privacy questions and requests, even if you have no account.",
       ],
       [
         "Access and service",
@@ -235,7 +235,7 @@ export const notices: Record<
     terms: [
       [
         "Invitation-only service",
-        "Call Secretary is a trial telephone assistant operated by an individual in Italy. The free pilot lets you manage settings and prepare drafts after invitation and verification. Real calls are disabled. Demonstrations do not create reservations or commitments.",
+        "hellofor.me is a trial telephone assistant operated by Aleksei Ratnikov in Italy. The free pilot lets you manage settings and prepare drafts after invitation and verification. Real calls are disabled. Demonstrations do not create reservations or commitments.",
       ],
       [
         "Acceptable use",

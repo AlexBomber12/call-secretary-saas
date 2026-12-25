@@ -8,10 +8,10 @@
     t = $derived(publicCopy[lang]);
 </script>
 
-<svelte:head><title>{t[doc]} · Call Secretary</title></svelte:head>
+<svelte:head><title>{t[doc]} · hellofor.me</title></svelte:head>
 <main {lang}>
   <header>
-    <a class="brand" href="/"><span aria-hidden="true"></span>Call Secretary</a>
+    <a class="brand" href="/"><span aria-hidden="true"></span>hellofor.me</a>
     <nav>
       {#each languages as code}<a
           lang={code}

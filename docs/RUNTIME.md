@@ -23,18 +23,21 @@ The registrar independently verifies the SIP digest and records the requested ex
 
 ## Private website and administration
 
+The commercial origin is an isolated rehearsal target. No public routing, live authentication, mail delivery or carrier activation follows from running the lab. See the [domain rehearsal](DOMAIN.md) before any migration.
+
 The optional [site overlay](../deploy/server/runtime/site.yaml) reuses the release database, witness and dedicated operator. It builds the full SvelteKit client and routes same-origin API requests to the release API. The operator-only manifest below and the closed preparation build remain available separately.
 
 | URL on the private network | Access and effect |
 | --- | --- |
-| https://calls.alexbomber.com/ | Multilingual landing page and invitation entry. A signed-in member gets the inbox, assistant preferences, costs and task drafts. |
-| https://calls.alexbomber.com/admin | Use the same session as the inbox. Manage invitations, access, inventory, configuration, mail, charges and audit. Server-side role checks protect the data even if someone loads the page directly. |
-| https://calls.alexbomber.com/pilot | Follow the Asterisk link in administration. This shares the operator session. Registration and withdrawal are explicit actions on the pre-provisioned gateway. Saving an inventory or tariff record never registers a line. |
+| https://hellofor.me/login | Google or email where configured. Invitation entry is available here. |
+| https://hellofor.me/ | Multilingual landing page. A signed-in member gets the inbox, assistant preferences, costs and task drafts. |
+| https://hellofor.me/admin | Use the same session as the inbox. Manage invitations, access, inventory, configuration, mail, charges and audit. Server-side role checks protect the data even if someone loads the page directly. |
+| https://hellofor.me/pilot | Follow the Asterisk link in administration. This shares the operator session. Registration and withdrawal are explicit actions on the pre-provisioned gateway. Saving an inventory or tariff record never registers a line. |
 
-For a deployment review use both manifests in order, from the repository root. Set PILOT_KEYS as described below and use a certificate for calls.alexbomber.com. Add two independent files readable only by the API in its container. Use 32 random bytes encoded as 64 hex characters without a newline for site-proof and exactly 32 random **binary** bytes for vault-root. Keep both stable across restarts. The media control key is never shared with the site. Validate the configuration without starting services:
+For a deployment review use both manifests in order, from the repository root. Set PILOT_KEYS as described below and use a certificate for hellofor.me. Add two independent files readable only by the API in its container. Use 32 random bytes encoded as 64 hex characters without a newline for site-proof and exactly 32 random **binary** bytes for vault-root. Keep both stable across restarts. The media control key is never shared with the site. Validate the configuration without starting services:
 
 ```sh
-export PILOT_ORIGIN=https://calls.alexbomber.com
+export PILOT_ORIGIN=https://hellofor.me
 docker compose --env-file /dev/null -p cs-operator \
   -f deploy/server/runtime/compose.yaml \
   -f deploy/server/runtime/site.yaml config --quiet
@@ -44,11 +47,13 @@ The DNS alias exists only on the internal edge network. The web service accepts 
 
 The [site API](../openapi.json) and [operator extensions](../deploy/server/runtime/openapi.yaml) share one session. GET /auth/options reports configuration only. The website rejects operator tickets. Telegram, MCP, phone verification, task confirmation and call workers remain disabled.
 
-### Upgrade an existing published site
+### Historical login upgrade on the original origin
+
+These instructions apply only to the pinned release on its original host. Do not use this installer for the new domain.
 
 Keep the existing owner-only Access policy during migration. The [installer](../deploy/server/upgrade_login.py) checks the previous release, stopped line, TLS origin and Access challenges. Use the pinned file and checksum supplied with the release, then run `sudo python3 -IB /opt/cs-operator/upgrade_login.py install` in an interactive terminal. Do not pipe secrets, store them in history or share them in chat.
 
-* Prepare a Google web OAuth client with redirect URI `https://calls.alexbomber.com/api/v1/auth/callback`. For a testing audience add the intended Google accounts. Use a dedicated Proton SMTP token for the selected custom-domain sender.
+* Prepare a Google web OAuth client with the pinned release’s exact redirect URI `https://<original-host>/api/v1/auth/callback`. For a testing audience add the intended Google accounts. Use a dedicated Proton SMTP token for the selected custom-domain sender.
 * Enter the existing owner's email twice. Verify the exact address before proceeding. Control of this mailbox grants administrator access. Use the same address for Google. Enter the sender, SMTP token, Google client ID and client secret. The last three inputs are hidden. The API mounts google-client, google-A and smtp-A from the root-only keys directory. Separate [relay configuration](../deploy/server/runtime/login.yaml) permits only Google token and certificate endpoints over TLS and Proton submission with required STARTTLS. The API stays on internal networks.
 * The installer stops the API before recording enrollment in the existing checkpoint ledger. It applies migration 027 and owner enrollment in one database transaction. This preserves the local operator id, creates a private workspace without allocating a line, and invalidates pending tickets and old owner sessions. A failed switch restores the previous web and API images. For manual rollback while Access is still active run `sudo python3 -IB /opt/cs-operator/upgrade_login.py rollback`. This signs everyone out, clears pending authentication challenges and retains schema, identity, keys and ledger. Manual rollback checks the disabled line and Access challenges even if the application is down. The installer refuses key or address changes on rerun. If initial credentials are wrong, roll back before changing the imported provider configuration. Replacing a mounted file alone does not rotate an imported secret. Do not run the old publisher to update this installation.
 * Open the homepage, sign in with the emailed code, open Settings → Sign-in methods → Connect Google, and select the same address. Sign out and sign back in via Google. Verify the inbox and admin panel using both methods. In a separate unsigned browser the admin API must deny access. Once verified, the owner can remove only this site's Access application to avoid an extra challenge. Leave DNS and the tunnel in place. Restore the owner-only Access policy before a subsequent rollback. The published proxy still disallows pilot mutations.

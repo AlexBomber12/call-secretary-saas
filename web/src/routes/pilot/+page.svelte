@@ -84,13 +84,13 @@
   });
 </script>
 
-<svelte:head><title>Call Secretary · АТС</title></svelte:head>
+<svelte:head><title>hellofor.me · АТС</title></svelte:head>
 <main>
   <header>
     {#if import.meta.env.VITE_SERVER_SITE === "1"}<a
         data-sveltekit-reload
-        href="/admin">Call Secretary</a
-      >{:else}Call Secretary{/if} <span>01 / Пилот</span>
+        href="/admin">hellofor.me</a
+      >{:else}hellofor.me{/if} <span>01 / Пилот</span>
   </header>
   <h1>Телефонная линия</h1>
   {#if line}
@@ -134,7 +134,7 @@
       {/if}
     </section>
   {:else if import.meta.env.VITE_SERVER_SITE === "1"}
-    <a data-sveltekit-reload href="/admin">Войти в Call Secretary</a>
+    <a data-sveltekit-reload href="/admin">Войти в hellofor.me</a>
   {:else}
     <form
       onsubmit={(event) => {

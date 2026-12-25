@@ -12,7 +12,7 @@ The [internal pilot profile](PILOT-PROFILE.md) tracks the release candidate for 
 
 Baseline at 45d02e6. Existing means implemented in the lab. Proposed components have no live qualification. Reuse an existing installation when it meets the checks before adding another service.
 
-| Area | Already available | Decision and trigger | Keep in Call Secretary |
+| Area | Already available | Decision and trigger | Keep in hellofor.me |
 |---|---|---|---|
 | Site and administration | Localized SvelteKit, generated OpenAPI types, operator panel | Reuse both UIs. Link billing actions to Stripe at paid launch. No parallel finance console | Accessible text journeys, private inbox, service status, route operations |
 | Login and recovery | Invite, OIDC, email code, Proton SMTP adapter | Keep existing sign-in. Test a previously linked OIDC sign-in during SMTP outage. Evaluate transactional mail only if delivery or volume fails pilot needs | Identity binding, neutral errors, no linking by email alone, non-voice recovery, rate limits and delivery alerts |

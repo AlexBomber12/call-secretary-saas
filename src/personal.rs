@@ -157,7 +157,7 @@ pub async fn rpc(pool: &PgPool, verb: &str, h: &HeaderMap, request: V) -> Result
     }
     let result = match method {
         "initialize" => {
-            json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{},"events":{}},"serverInfo":{"name":"family-secretary","version":"0.3.0"}})
+            json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{},"events":{}},"serverInfo":{"name":"hellofor.me","version":"0.3.0"}})
         }
         "ping" => json!({}),
         "tools/list" => tools(history),

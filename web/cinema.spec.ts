@@ -52,7 +52,10 @@ for (const lang of ["it", "ru", "en"])
         await expect(reader).toHaveTitle(/.+ · hellofor\.me$/);
         await expect(reader.locator("html")).toHaveAttribute("lang", lang);
         await expect(reader.locator(".brand")).toHaveText("hellofor.me");
-        if(slug==="terms"||slug==="privacy")await expect(reader.locator("main")).toContainText("Aleksei Ratnikov");
+        if (slug === "terms" || slug === "privacy")
+          await expect(reader.locator("main")).toContainText(
+            "Aleksei Ratnikov",
+          );
         await expect(reader.locator("main h1")).toBeVisible();
         await expect(reader.locator("main")).toHaveAttribute("lang", lang);
         await expect(

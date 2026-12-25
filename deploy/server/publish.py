@@ -16,6 +16,7 @@ import time
 import urllib.parse
 import urllib.request
 
+# Keep the pinned release and its rollback tied to their original host.
 HOST = "calls.alexbomber.com"
 PATHS = ("/admin", "/pilot", "/api/v1/admin", "/api/v1/operator")
 PIN = "fc418b04ed7928ba82ebf864d29aaec9321e56c3"
@@ -86,11 +87,11 @@ def preflight():
     return state
 
 
-def application(email):
-    return {"name": "Call Secretary administration", "type": "self_hosted",
-            "domain": HOST + "/admin", "session_duration": "8h", "app_launcher_visible": False,
-            "destinations": [{"type": "public", "uri": HOST + p} for p in PATHS],
-            "policies": [{"name": "Call Secretary owner", "precedence": 1, "decision": "allow",
+def application(email, host=HOST):
+    return {"name": host + " administration", "type": "self_hosted",
+            "domain": host + "/admin", "session_duration": "8h", "app_launcher_visible": False,
+            "destinations": [{"type": "public", "uri": host + p} for p in PATHS],
+            "policies": [{"name": host + " owner", "precedence": 1, "decision": "allow",
                           "include": [{"email": {"email": email}}]}]}
 
 
@@ -104,11 +105,19 @@ def verify_access(app, policies, owner):
          policies[0]["include"] == [{"email": {"email": owner}}], "Owner policy not verified")
 
 
-def tunnel_config():
-    return {"ingress": [{"hostname": HOST, "service": "https://site-origin:443",
-                         "originRequest": {"httpHostHeader": HOST, "originServerName": HOST,
+def tunnel_config(host=HOST):
+    return {"ingress": [{"hostname": host, "service": "https://site-origin:443",
+                         "originRequest": {"httpHostHeader": host, "originServerName": host,
                                            "caPool": "/etc/site.crt"}},
                         {"service": "http_status:404"}]}
+
+
+def preview():
+    """Offline only. Does not read the previous tunnel, certificates or account."""
+    host = "hellofor.me"
+    return {"zone": host, "callback": "https://" + host + "/api/v1/auth/callback",
+            "access": application("owner@example.invalid",host),
+            "tunnel": tunnel_config(host)}
 
 
 def bridge():
@@ -429,6 +438,9 @@ def manual(archive):
 
 
 def main():
+    if sys.argv[1:] == ["preview"]:
+        print(json.dumps(preview(), indent=2))
+        return
     import fcntl
     import signal
     def disconnected(*_):
