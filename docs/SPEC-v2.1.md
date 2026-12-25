@@ -1,4 +1,4 @@
-# Call Secretary · Product contract 2.1
+# hellofor.me · Product contract 2.1
 
 Decision for the target product, based on [2.0](SPEC-v2.md) at 1dec972. This revision overrides conflicting scope in the v2 design pack. [Lab v1.1](SPEC.md) remains the baseline for implemented behavior. No release, live payment, outbound message, production access, provider registration or public plugin distribution is authorized here.
 
@@ -110,7 +110,7 @@ Use one approved route per capability first. No additional LLM for preparation, 
 1. Start with the three journeys and VQ01–VQ05 in the [ordered plan](v2/DELIVERY.md). Preserve inbound forwarding, recovery, accessible text workflows, recurring billing design and indefinite internal coverage. Build one end-to-end task with a shared authorization path, synthetic phone peer, durable result and grant-scoped retrieval. Use the existing [plugin skill](../integrations/chatgpt/skills/secretary-task/SKILL.md) as the first adapter. Test keyboard and screen-reader access, non-audio sign-in and recovery, and a route to get started without forwarding.
 2. Keep the existing [acceptance gates](v2/ACCEPTANCE.md), especially V14–V18. Test the same authorization boundary from both clients, conflicting idempotency keys, no authorized return route, a hold past the spend limit, revoked grants and injected disclosure requests. A low-level comparator pass cannot qualify the product.
 3. Defer custom packaging for a second host until interoperability testing identifies a difference. Defer self-service number purchasing, automatic temporary number pools, paid bundle storefront, external collections, sponsor UI, WhatsApp and business workflows. Keep [subscription and accounting contracts](v2/BILLING.md) and synthetic renewal tests. No removal of already working features.
-4. Distinguish the existing Events Lab experience from the [Call Secretary handoff check](MCP.md). After separate authorization, use two hosted threads with different synthetic tasks, let the original turns end, verify each actual result appears only in its thread, then test revoked scope and retrieval without wake-up. Reuse earlier client evidence. Do not repeat generic discovery as a substitute for this check.
+4. Distinguish the existing Events Lab experience from the [hellofor.me handoff check](MCP.md). After separate authorization, use two hosted threads with different synthetic tasks, let the original turns end, verify each actual result appears only in its thread, then test revoked scope and retrieval without wake-up. Reuse earlier client evidence. Do not repeat generic discovery as a substitute for this check.
 
 ## Review disposition
 

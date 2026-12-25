@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "family-call-secretary",
-  "version": "0.3.0",
-  "description": "Prepare private phone questions or run delegated simulations and follow their outcomes in the subscribed chat."
+  "name": "hellofor-me",
+  "version": "0.3.1",
+  "description": "hellofor.me — Prepare private phone questions or run delegated simulations and follow their outcomes in the subscribed chat."
 }

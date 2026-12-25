@@ -29,7 +29,7 @@ roles = {
 
 
 SITE = sys.argv[1:] == ["--site"]
-ORIGIN = "https://calls.alexbomber.com" if SITE else "https://web:8443"
+ORIGIN = "https://hellofor.me" if SITE else "https://web:8443"
 if SITE:
     roles["api"].update({"site-proof", "vault-root", "google-client", "google-A", "smtp-A"})
 

@@ -125,7 +125,9 @@ def install(routes, mailbox):
                 assert msg["From"].addresses[0].addr_spec == sender
                 assert msg["To"].addresses[0].addr_spec == dest and "Bcc" not in msg
                 body = msg.get_content()
-                if msg["Subject"] == "Call Secretary test":
+                assert msg["From"].addresses[0].display_name == "hellofor.me"
+                assert msg["Subject"] in ("hellofor.me test", "hellofor.me login")
+                if msg["Subject"] == "hellofor.me test":
                     assert dest == sender and not re.search(r"\d{6}", body)
                 else:
                     (code,) = re.findall(r"\b[0-9]{6}\b", body)

@@ -247,7 +247,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.18.0"),
+            info=dict(title="hellofor.me", version="1.18.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

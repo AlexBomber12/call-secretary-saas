@@ -55,6 +55,20 @@ class Checks(unittest.TestCase):
                     self.assertIn(p.OLD+p.UPDATE,history)
                     self.assertIn(p.DOCKER+["start","a"*64],history)
 
+    def test_new_domain_preview(self):
+        target = p.preview()
+        self.assertEqual(target["zone"],"hellofor.me")
+        self.assertEqual(target["callback"],"https://hellofor.me/api/v1/auth/callback")
+        route=target["tunnel"]["ingress"][0]
+        self.assertEqual(route["hostname"],target["zone"])
+        self.assertEqual(route["originRequest"]["originServerName"],target["zone"])
+        self.assertEqual(route["originRequest"]["httpHostHeader"],target["zone"])
+        app=target["access"]
+        self.assertEqual({d["uri"] for d in app["destinations"]},
+                         {"hellofor.me/"+path for path in ("admin","pilot","api/v1/admin","api/v1/operator")})
+        self.assertEqual(app["policies"][0]["include"],[{"email":{"email":"owner@example.invalid"}}])
+        self.assertNotIn(p.HOST,str(target))
+
     def test_owner_only(self):
         owner = "owner@example.invalid"
         a = p.application(owner)

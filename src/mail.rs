@@ -231,7 +231,7 @@ pub async fn test(p: &PgPool, mut t: Tx, v: &V) -> Result<Response> {
         p,
         d,
         &to,
-        "Call Secretary test",
+        "hellofor.me test",
         "Mail submission test. No action required.",
     )
     .await?;
@@ -271,9 +271,9 @@ pub async fn start(p: &PgPool, v: &V, session: &str) -> Result<Response> {
                 let d = prepare(&mut tx, None).await?;
                 tx.commit().await?;
                 let body = format!(
-                    "Call Secretary login code: {code}. Valid for 5 minutes. Never share this code."
+                    "hellofor.me login code: {code}. Valid for 5 minutes. Never share this code."
                 );
-                deliver(&p, d, &email, "Call Secretary login", &body).await
+                deliver(&p, d, &email, "hellofor.me login", &body).await
             };
             if !matches!(dispatch.await, Ok("accepted")) {
                 eprintln!("mail_unconfirmed");

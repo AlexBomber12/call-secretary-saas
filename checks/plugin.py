@@ -29,7 +29,7 @@ def build(origin, destination):
                      "Do not redial automatically", "task.result", "get_task"):
             assert rule in skill, rule
         assert (
-            json.loads(archive.read("plugin.json"))["name"] == "family-call-secretary"
+            json.loads(archive.read("plugin.json"))["name"] == "hellofor-me"
         )
         server = json.loads(archive.read("mcp.json"))["mcpServers"]["secretary"]
         assert server["url"] == origin + "/api/v1/mcp/rpc"
@@ -51,5 +51,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     directory = ROOT / ".run" / "chatgpt"
     directory.mkdir(parents=True, exist_ok=True)
-    build(args.origin, directory / "family-call-secretary.zip")
+    build(args.origin, directory / "hellofor-me.zip")
     print("PASS local plugin archive with public OAuth client, no publication")
