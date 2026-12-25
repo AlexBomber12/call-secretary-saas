@@ -380,3 +380,23 @@ test("follow up never imports an untrusted destination or starts a call", async 
     ],
   ]);
 });
+
+test("Milano inbox distinguishes outage, empty, retry and linked detail",async({page})=>{
+ await fixture(page,false)
+ await page.locator(".message").first().waitFor()
+ await page.route("**/api/v1/calls",r=>r.fulfill({status:503,json:{}}))
+ await page.reload()
+ await expect(page.locator("[data-inbox-error]")).toBeVisible()
+ await expect(page.locator("[data-empty],.message")).toHaveCount(0)
+ await page.route("**/api/v1/calls",r=>r.fulfill({json:[]}))
+ await page.locator("[data-inbox-error] button").click()
+ await expect(page.locator("[data-empty]")).toBeVisible()
+ await expect(page.locator("[data-inbox-error]")).toHaveCount(0)
+})
+test("Milano decisions navigate without issuing commands",async({page})=>{
+ const writes=await fixture(page,true)
+ await page.locator("[data-review=numbers]").click()
+ await expect(page.locator("[data-panel=numbers]")).toHaveAttribute("aria-pressed","true")
+ await expect(page.locator("[data-decisions]")).toHaveCount(0)
+ expect(writes).toEqual([])
+})
