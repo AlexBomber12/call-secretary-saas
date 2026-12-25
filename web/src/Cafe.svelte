@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import clip from "./cafe.webm";
+  import { cinema } from "./cinema";
   import poster from "./cafe.jpg";
   let { locale, badge }: { locale: "ru" | "it" | "en"; badge: string } =
     $props();
   const copy = {
-    ru: ["Алло,", "это Лея.", "Пауза", "Воспроизвести видео"],
-    it: ["Pronto,", "sono Lea.", "Pausa", "Riproduci video"],
-    en: ["Hello,", "it’s Lea.", "Pause", "Play video"],
+    ru: ["Пауза", "Воспроизвести видео"],
+    it: ["Pausa", "Riproduci video"],
+    en: ["Pause", "Play video"],
   };
   let t = $derived(copy[locale]);
   let video: HTMLVideoElement;
@@ -51,13 +52,17 @@
   ></video>
   <div class="caption">
     <small>● {badge}</small>
-    <h1>{t[0]}<br /><em>{t[1]}</em></h1>
+    <h1>
+      {cinema[locale].heading[0]}<br /><em>{cinema[locale].heading[1]}</em>
+    </h1>
+    <p>{cinema[locale].lead}</p>
+    <a href="#example">{cinema[locale].demo}　→</a>
   </div>
   {#if !failed}
     <button
       type="button"
       aria-controls="cafe"
-      aria-label={playing ? t[2] : t[3]}
+      aria-label={playing ? t[0] : t[1]}
       onclick={toggle}>{playing ? "Ⅱ" : "▶"}</button
     >
   {/if}
@@ -70,7 +75,9 @@
     overflow: hidden;
     background: #251c15;
     color: #fff9ed;
-    aspect-ratio: 1.55;
+    display: flex;
+    align-items: center;
+    min-height: clamp(548px, 46vw, 810px);
   }
   video,
   img,
@@ -80,27 +87,26 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 72% 45%;
+    object-position: 50% 45%;
     z-index: -2;
   }
   .scene:after {
     content: "";
     z-index: -1;
     background:
-      linear-gradient(90deg, #120e07aa, transparent 71%),
+      linear-gradient(90deg, #120e09d9, #140e0766 49%, transparent 76%),
       linear-gradient(0deg, #130e058c, transparent 46%);
   }
   .caption {
-    position: absolute;
-    left: 6%;
-    bottom: 9%;
+    margin: 5% 7%;
+    width: 58%;
   }
   h1 {
     font:
-      normal clamp(48px, 6.6vw, 92px)/0.95 Georgia,
+      normal clamp(64px, 7vw, 144px)/1.01 Georgia,
       serif;
     letter-spacing: -0.05em;
-    margin: 16px 0 0;
+    margin: 26px 0;
   }
   em {
     color: #ffdaa4;
@@ -110,10 +116,34 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
+  p {
+    font-size: clamp(18px, 1.35vw, 25px);
+    max-width: 25em;
+    line-height: 1.55;
+    margin-bottom: 32px;
+  }
+  a {
+    display: inline-block;
+    font-size: 16px;
+    line-height: 1.3;
+    font-weight: 600;
+    background: #b83418;
+    color: white;
+    border-radius: 32px;
+    text-decoration: none;
+    padding: 16px 25px;
+  }
+  a:hover {
+    background: #972810;
+  }
+  a:focus-visible {
+    outline: 3px solid white;
+    outline-offset: 4px;
+  }
   button {
     position: absolute;
-    top: 14px;
-    left: 6%;
+    bottom: 32px;
+    right: 5%;
     border: 1px solid #fff9eb99;
     border-radius: 50%;
     background: #181308bb;
@@ -129,10 +159,43 @@
   }
   @media (max-width: 720px) {
     h1 {
-      font-size: clamp(44px, 11vw, 70px);
+      font-size: clamp(37px, 11.8vw, 76px);
+      margin: 14px 0;
     }
     .scene {
-      aspect-ratio: 1.48;
+      display: block;
+      min-height: 0;
+      background: #201b13;
+    }
+    img,
+    video {
+      height: clamp(390px, 105vw, 610px);
+      object-position: 94% 50%;
+    }
+    .scene:after {
+      background: linear-gradient(
+        180deg,
+        transparent 23%,
+        #201b13cf 51%,
+        #201b13 76%
+      );
+    }
+    .caption {
+      width: auto;
+      margin: 0;
+      padding: clamp(215px, 58vw, 350px) 6% 33px;
+    }
+    small {
+      font-size: 11px;
+    }
+    p {
+      font-size: 16px;
+      margin: 0 0 23px;
+    }
+    button {
+      bottom: auto;
+      top: 15px;
+      right: 16px;
     }
   }
 </style>

@@ -381,22 +381,102 @@ test("follow up never imports an untrusted destination or starts a call", async 
   ]);
 });
 
-test("Milano inbox distinguishes outage, empty, retry and linked detail",async({page})=>{
- await fixture(page,false)
- await page.locator(".message").first().waitFor()
- await page.route("**/api/v1/calls",r=>r.fulfill({status:503,json:{}}))
- await page.reload()
- await expect(page.locator("[data-inbox-error]")).toBeVisible()
- await expect(page.locator("[data-empty],.message")).toHaveCount(0)
- await page.route("**/api/v1/calls",r=>r.fulfill({json:[]}))
- await page.locator("[data-inbox-error] button").click()
- await expect(page.locator("[data-empty]")).toBeVisible()
- await expect(page.locator("[data-inbox-error]")).toHaveCount(0)
-})
-test("Milano decisions navigate without issuing commands",async({page})=>{
- const writes=await fixture(page,true)
- await page.locator("[data-review=numbers]").click()
- await expect(page.locator("[data-panel=numbers]")).toHaveAttribute("aria-pressed","true")
- await expect(page.locator("[data-decisions]")).toHaveCount(0)
- expect(writes).toEqual([])
-})
+test("Milano inbox distinguishes outage, empty, retry and linked detail", async ({
+  page,
+}) => {
+  await fixture(page, false);
+  await page.locator(".message").first().waitFor();
+  await page.route("**/api/v1/calls", (r) =>
+    r.fulfill({ status: 503, json: {} }),
+  );
+  await page.reload();
+  await expect(page.locator("[data-inbox-error]")).toBeVisible();
+  await expect(page.locator("[data-empty],.message")).toHaveCount(0);
+  await page.route("**/api/v1/calls", (r) => r.fulfill({ json: [] }));
+  await page.locator("[data-inbox-error] button").click();
+  await expect(page.locator("[data-empty]")).toBeVisible();
+  await expect(page.locator("[data-inbox-error]")).toHaveCount(0);
+});
+test("Milano decisions navigate without issuing commands", async ({ page }) => {
+  const writes = await fixture(page, true);
+  await page.locator("[data-review=numbers]").click();
+  await expect(page.locator("[data-panel=numbers]")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("[data-decisions]")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("Switching letters closes private details and a new search clears selection", async ({
+  page,
+}) => {
+  await fixture(page, false);
+  await page.route("**/api/v1/calls/d", (r) =>
+    r.fulfill({
+      json: {
+        id: "d",
+        started: time,
+        outcome: "partial",
+        summary: "Delivery",
+        transcript: ["Second call"],
+      },
+    }),
+  );
+  const rows = page.locator(".message");
+  await rows.first().click();
+  await page.locator(".letter summary").click();
+  await expect(page.getByText("Martedì alle nove?")).toBeVisible();
+  await rows.last().click();
+  await expect(page.locator(".letter h2")).toHaveText("Delivery");
+  await expect(page.getByText("Second call")).toBeHidden();
+  await page.route("**/api/v1/calls", (r) =>
+    r.request().headers()["x-search"] === "absent"
+      ? r.fulfill({ json: [] })
+      : r.fallback(),
+  );
+  await page.locator(".inbox input").fill("absent");
+  await page.locator(".inbox input").press("Enter");
+  await expect(page.locator("[data-empty]")).toBeVisible();
+  await expect(page.locator(".letter")).toHaveCount(0);
+});
+
+test("History follows explicit links only", async ({ page }) => {
+  await fixture(page, false);
+  await page.route("**/api/v1/tasks", (r) =>
+    r.fulfill({
+      json: [
+        {
+          id: "1",
+          state: "completed",
+          created: time,
+          title: "Follow up",
+          source_call: "c",
+          result: "Friday at ten",
+        },
+        {
+          id: "2",
+          state: "completed",
+          created: time,
+          title: "Resulting call",
+          call_id: "c",
+        },
+        {
+          id: "3",
+          state: "completed",
+          created: time,
+          title: "Unrelated",
+          source_call: "d",
+          result: "Not for this letter",
+        },
+      ],
+    }),
+  );
+  await page.locator(".reload").click();
+  await page.locator(".message").first().click();
+  await expect(page.locator(".event")).toHaveCount(2);
+  await expect(page.locator(".letter")).toContainText("Friday at ten");
+  await expect(page.locator(".letter")).not.toContainText(
+    "Not for this letter",
+  );
+});
