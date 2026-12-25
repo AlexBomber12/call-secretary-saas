@@ -524,7 +524,8 @@ async def receive_code(request):
     assert msg["To"].endswith("@example.invalid")
     assert msg["MessageStream"] == "outbound" and msg["Subject"]
     assert msg["TrackOpens"] is False and msg["TrackLinks"] == "None"
-    if msg["Subject"]=="Call Secretary test":
+    assert msg["Subject"] in ("hellofor.me test", "hellofor.me login")
+    if msg["Subject"]=="hellofor.me test":
         assert msg["To"]==msg["From"] and msg["TextBody"]=="Mail submission test. No action required."
         return web.json_response({"ErrorCode":0,"MessageID":secrets.token_urlsafe()})
     code, = re.findall(r"\b[0-9]{6}\b", msg["TextBody"])

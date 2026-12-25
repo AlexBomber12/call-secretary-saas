@@ -29,7 +29,7 @@ def build(origin, destination):
                      "Do not redial automatically", "task.result", "get_task"):
             assert rule in skill, rule
         assert (
-            json.loads(archive.read("plugin.json"))["name"] == "family-call-secretary"
+            json.loads(archive.read("plugin.json"))["name"] == "hellofor-me"
         )
         server = json.loads(archive.read("mcp.json"))["mcpServers"]["secretary"]
         assert server["url"] == origin + "/api/v1/mcp/rpc"

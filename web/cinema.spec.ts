@@ -49,8 +49,10 @@ for (const lang of ["it", "ru", "en"])
         expect((await reader.goto(base + href))?.status()).toBe(200);
         await expect(reader.locator("script")).toHaveCount(0);
         await expect(reader.locator("title")).toHaveCount(1);
-        await expect(reader).toHaveTitle(/.+ · Call Secretary$/);
+        await expect(reader).toHaveTitle(/.+ · hellofor\.me$/);
         await expect(reader.locator("html")).toHaveAttribute("lang", lang);
+        await expect(reader.locator(".brand")).toHaveText("hellofor.me");
+        if(slug==="terms"||slug==="privacy")await expect(reader.locator("main")).toContainText("Aleksei Ratnikov");
         await expect(reader.locator("main h1")).toBeVisible();
         await expect(reader.locator("main")).toHaveAttribute("lang", lang);
         await expect(
