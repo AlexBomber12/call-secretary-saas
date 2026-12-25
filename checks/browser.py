@@ -100,6 +100,7 @@ def click(selector):
 
 
 step = 0
+click('header a[href="/login"]')
 wait('!!document.querySelector("input[type=password]")')
 for width in [360, 1280]:
     request(
@@ -150,6 +151,7 @@ if os.environ.get("FULL") == "yes":
         assert actual[: len(own)] == own
         assert len(rendered) == len(own) + {1: 2, 2: 1, 3: 0}[i]
         click("header button")
+        click('header a[href="/login"]')
         wait('!!document.querySelector("input[type=password]")')
     print("PASS 100 positive markers rendered in three private browser inboxes")
     chrome.terminate()
@@ -243,6 +245,7 @@ print(
 )
 step = 15
 click("header button")
+click('header a[href="/login"]')
 click("form button")
 click("p:nth-of-type(1) a")
 wait(
@@ -378,6 +381,7 @@ step=17
 address="browser@example.invalid"
 inv=post(op,"admin/invitations",email=address).json()["invite"]
 click("header button")
+click('header a[href="/login"]')
 def fill(selector,value):
     wait("document.querySelector("+json.dumps(selector)+")!==null")
     js(f"""var el=document.querySelector({json.dumps(selector)});el.value={json.dumps(value)};el.dispatchEvent(new Event('input',{{bubbles:true}}))""")

@@ -43,7 +43,20 @@ try {
 
    await page.goto(origin);
    await page.locator(".hero video").waitFor({state:"attached"});
+   assert.equal(await page.locator("#sign-in").count(),0);
+   await page.route("**/api/v1/auth/options", route=>route.fulfill({status:503,json:{}}),{times:1});
+   await page.locator('header a[href="/login"]').click();
+   await page.locator('main > [role=status] button').waitFor();
+   assert.equal(await page.locator("#sign-in form,#sign-in p").count(),0);
+   await page.locator('main > [role=status] button').click();
    await page.locator("#sign-in").waitFor();
+   await page.locator("[data-email=open]").waitFor();
+   assert.equal(await page.locator("video").count(),0);
+   for(const slug of ["support","terms","privacy","refunds","cookies"]){
+     const result=await page.request.get(origin+"/it/"+slug+".html");
+     assert.equal(result.status(),200);
+     assert((await result.text()).includes("mailto:callsecretary@alexbomber.com"));
+   }
    await page.goto(origin+"/admin");
    assert.equal(await page.locator("[data-admin=login]").count(),0);
    const failed=[];
