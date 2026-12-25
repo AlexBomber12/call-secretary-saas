@@ -278,10 +278,13 @@ def connect(cf, prefix, state):
     raise RuntimeError("Tunnel did not become healthy")
 
 
-def verify_public():
+def verify_public(private_only=False):
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    client.addheaders = [("User-Agent", "Call-Secretary-Deployment/1.0"), ("Accept", "text/html")]
     for path in ["/", "/admin", "/pilot", "/api/v1/admin/members", "/api/v1/admin/pilot", "/api/v1/operator/login"]:
-        for _ in range(20):
+        if private_only and path == "/":
+            continue
+        for _ in range(3 if private_only else 20):
             try:
                 with client.open("https://" + HOST + path, timeout=6) as result:
                     need(path == "/", "Private route not challenged by Access")
@@ -289,9 +292,12 @@ def verify_public():
                         break
             except urllib.error.HTTPError as e:
                 location = urllib.parse.urlsplit(e.headers.get("location", ""))
+                e.close()
                 if path != "/" and e.code in (302, 303, 307) and location.scheme == "https" and (
                         location.hostname or "").endswith(".cloudflareaccess.com"):
                     break
+                if private_only and e.code in (502,503,530):
+                    raise RuntimeError("Missing Cloudflare Access challenge: " + path)
             except OSError:
                 pass
             time.sleep(3)
@@ -304,6 +310,12 @@ def rollback():
         run(NEW + ["stop", "site-tunnel"])
         (DIR / "connecting").unlink()
     run(OLD + UPDATE, old=True)
+    previous = DIR / "standalone"
+    if previous.exists():
+        cid = previous.read_text()
+        need(re.fullmatch("[a-f0-9]{64}", cid), "Invalid standalone ID")
+        run(DOCKER + ["start", cid])
+        previous.unlink()
     print("Private operator restored. Cloudflare objects and volumes retained.")
 
 
@@ -360,8 +372,69 @@ def publish(archive):
     ticket()
 
 
+def standalone():
+    token = DIR / "connector"
+    need(token.is_file() and not token.is_symlink() and token.stat().st_uid == 0
+         and token.stat().st_size > 0, "Missing connector file")
+    need(not run(DOCKER + ["ps", "-q", "--filter", "label=com.docker.compose.project=cs-operator",
+                                      "--filter", "label=com.docker.compose.service=site-tunnel"], True),
+         "A managed connector is already running")
+    fmt = ('[{{json .Id}},{{json .Config.Image}},{{json .State.Running}},{{json .Mounts}},'
+           '{{json .HostConfig.RestartPolicy.Name}},{{json .NetworkSettings.Networks}},'
+           '{{json .Config.Cmd}}]')
+    data = run(DOCKER + ["inspect", "--type", "container", "-f", fmt, "cs-site-cloudflared"], True)
+    cid = check_connector(json.loads(data))
+    pid = int(run(DOCKER + ["inspect", "-f", "{{.State.Pid}}", cid], True))
+    need(pid > 0 and token.samefile(f"/proc/{pid}/root/run/secrets/connector"), "Connector file changed")
+    return cid
+
+
+def check_connector(data):
+    cid, image, running, mounts, policy, networks, command = data
+    need(re.fullmatch("[a-f0-9]{64}", cid) and image == IMAGE and running is True
+         and policy == "unless-stopped" and list(networks) == ["cs-site-tunnel-egress"]
+         and command == bridge()["services"]["site-tunnel"]["command"]
+         and len(mounts) == 1 and mounts[0]["Source"] == str(DIR / "connector")
+         and mounts[0]["Destination"] == "/run/secrets/connector" and not mounts[0]["RW"],
+         "Wrong standalone connector")
+    return cid
+
+
+def manual(archive):
+    need(not (DIR / "connecting").exists() and not (DIR / "standalone").exists(),
+         "Existing cutover. Use ticket or rollback.")
+    cid = standalone()
+    verify_public(private_only=True)
+    before = preflight()
+    prepare(archive)
+    verify_public(private_only=True)
+    need(preflight() == before and standalone() == cid, "Site or line changed")
+    try:
+        (DIR / "standalone").write_text(cid)
+        run(DOCKER + ["stop", cid])
+        run(NEW + UPDATE)
+        local_check()
+        need(preflight() == before, "Line state changed")
+        (DIR / "connecting").touch()
+        run(NEW + ["up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "site-tunnel"])
+        verify_public()
+        need(preflight() == before, "Line state changed")
+    except BaseException:
+        rollback()
+        raise
+    print("Site ready. Open https://" + HOST + "/admin and complete Cloudflare Access.")
+    input("When the administrator code form appears, press Enter here: ")
+    print("Private one-use code (3 minutes). Never share:")
+    ticket()
+
+
 def main():
     import fcntl
+    import signal
+    def disconnected(*_):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        raise SystemExit("SSH disconnected")
+    signal.signal(signal.SIGHUP, disconnected)
     os.umask(0o077)
     need(os.geteuid() == 0 and socket.gethostname().split(".")[0].lower() == "server"
          and sys.stdin.isatty() and sys.stdout.isatty() and sys.version_info >= (3, 12),
@@ -378,10 +451,12 @@ def main():
         elif sys.argv[1:] == ["ticket"]:
             local_check()
             ticket()
+        elif len(sys.argv) == 3 and sys.argv[1] == "manual":
+            manual(Path(sys.argv[2]))
         elif len(sys.argv) == 3 and sys.argv[1] == "publish":
             publish(Path(sys.argv[2]))
         else:
-            raise RuntimeError("Use publish ARCHIVE, ticket or rollback")
+            raise RuntimeError("Use manual ARCHIVE, publish ARCHIVE, ticket or rollback")
 
 
 if __name__ == "__main__":
