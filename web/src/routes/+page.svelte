@@ -6,6 +6,7 @@
 
   import { cinema } from "../cinema";
   import { edition } from "../edition";
+  import { support, publicCopy, pages } from "../public";
   import Cafe from "../Cafe.svelte";
   import { onMount, tick } from "svelte";
   import { personal } from "../personal";
@@ -21,6 +22,7 @@
     site &&
     typeof location !== "undefined" &&
     location.pathname.replace(/\/$/, "") === "/admin";
+  let optionsReady = $state(false);
   let mailConfigured = $state(false);
   let googleConfigured = $state(false);
   let methods = $state<S["Methods"]>();
@@ -824,7 +826,11 @@
     did = $state(""),
     ingress = $state(""),
     secret_ref = $state("");
-  let fullPolicy = $state(false);
+  const loginEntry =
+    typeof location !== "undefined" &&
+    location.pathname.replace(/\/$/, "") === "/login";
+  const direct = adminEntry || loginEntry;
+  let info = $derived(publicCopy[locale]);
   let full = $state(false);
   let checkedLine = $state("");
   let reasonByLine = $state<Record<string, string>>({});
@@ -915,10 +921,15 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
-    if (site) {
+    if (loginEntry && me) {
+      location.replace("/");
+      return;
+    }
+    if (site && (me || direct)) {
       const options = await api("auth/options");
       mailConfigured = options.email;
       googleConfigured = options.google;
+      optionsReady = true;
       methods = me?.workspace ? await api("auth/methods") : undefined;
       if (adminEntry && me?.admin && !health) page = 14;
       if (adminEntry && me?.workspace && !me.admin) location.replace("/");
@@ -1029,6 +1040,10 @@
   });
 </script>
 
+<svelte:head
+  ><title>{direct && !me ? info.login + " · " : ""}Call Secretary</title
+  ></svelte:head
+>
 {#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
   <p>
     {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
@@ -1056,7 +1071,9 @@
 {/snippet}
 <header class={{ operator: me?.admin && page === 14 }}>
   <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
-  {#if !me && !preparing && !adminEntry}<a href="#sign-in">{pilot[3]}</a>{/if}
+  {#if !me && !preparing}<a data-sveltekit-reload href={direct ? "/" : "/login"}
+      >{direct ? info.home : info.login}</a
+    >{/if}
   <select
     aria-label="Language"
     bind:value={locale}
@@ -1089,13 +1106,13 @@
       <p>{closed[locale][1]}</p>
     </section>
   {:else if !me}
-    <div class={{ hero: true, direct: adminEntry }}>
-      {#if !adminEntry}
-        <Cafe {locale} badge={site ? pilot[1] : t[47]} />
+    <div class={{ hero: true, direct }}>
+      {#if !direct}
+        <Cafe {locale} badge={site ? pilot[0] : t[47]} />
         <section id="example" tabindex="-1">
           <div class="reel-title">
             <small>{film.reel}</small><span data-sandbox
-              >{site ? pilot[0] : ai.sandbox}</span
+              >{site ? info.free : ai.sandbox}</span
             >
           </div>
           <h2>{film.title} <em>{film.italic}</em></h2>
@@ -1117,32 +1134,48 @@
             {/each}
           </div>
         </section>
-      {/if}
-      <article id="sign-in" tabindex="-1">
-        <h2>{site ? pilot[3] : t[2]}</h2>
-        {#if site && googleConfigured && mailConfigured && adminEntry}<p>
-            {film.email}
-          </p>{/if}
-        {#if site && !mailConfigured && !googleConfigured}
-          <p>{setupCopy[locale][0]}</p>
-        {:else}
-          <form
-            onsubmit={preventDefault(() =>
-              run(async () => {
-                if (mailStep) return;
-                if (site && !googleConfigured) {
-                  mailStep = 1;
-                  return;
-                }
-                location.assign(
-                  (await api("auth/start", "POST", { invite })).url,
-                );
-              }),
-            )}
-          >
-            {#if site}
-              <details class="invitation" open={!!invite}>
-                <summary>{film.invite}</summary>
+      {:else}
+        <article id="sign-in" tabindex="-1">
+          <small>{adminEntry ? setupCopy[locale][1] : pilot[1]}</small>
+          <h1>{info.login}</h1>
+          {#if site && !mailStep && (googleConfigured || mailConfigured)}<p>
+              {info.intro}
+            </p>{/if}
+          {#if site && googleConfigured && mailConfigured && adminEntry}<p>
+              {film.email}
+            </p>{/if}
+          {#if site && !optionsReady}
+            <!-- Loading and network failures are announced in the page status. -->
+          {:else if site && !mailConfigured && !googleConfigured}
+            <p>{setupCopy[locale][0]}</p>
+          {:else}
+            <form
+              onsubmit={preventDefault(() =>
+                run(async () => {
+                  if (mailStep) return;
+                  if (site && !googleConfigured) {
+                    mailStep = 1;
+                    return;
+                  }
+                  location.assign(
+                    (await api("auth/start", "POST", { invite })).url,
+                  );
+                }),
+              )}
+            >
+              {#if site}
+                <details class="invitation" open={!!invite}>
+                  <summary>{film.invite}</summary>
+                  <label
+                    >{t[3]}<input
+                      type="password"
+                      autocomplete="off"
+                      bind:value={invite}
+                    /></label
+                  >
+                  <p>{film.first}</p>
+                </details>
+              {:else}
                 <label
                   >{t[3]}<input
                     type="password"
@@ -1150,95 +1183,87 @@
                     bind:value={invite}
                   /></label
                 >
-                <p>{film.first}</p>
-              </details>
-            {:else}
-              <label
-                >{t[3]}<input
-                  type="password"
-                  autocomplete="off"
-                  bind:value={invite}
-                /></label
-              >
-            {/if}
-            {#if !site}<p>{t[5]}</p>{/if}
-            {#if (!site || googleConfigured) && !mailStep}<button
-                disabled={busy}>{site ? "Google" : t[4]} →</button
-              >{/if}
-          </form>
-          {#if !mailStep}
-            {#if !site || mailConfigured}<p>
-                <button
-                  class="light"
-                  data-email="open"
-                  onclick={() => (mailStep = 1)}>{mail[0]}</button
-                >
-              </p>{/if}
-          {:else}
-            <form
-              onsubmit={preventDefault(() => {
-                if (mailStep === 1) {
-                  sendCode();
-                  return;
-                }
-                run(async () => {
-                  await api("auth/email/verify", "POST", { code: otp });
-                  otp = invite = address = "";
-                  mailStep = 0;
-                  await refresh();
-                });
-              })}
-            >
-              {#if mailStep === 1}
-                <label
-                  >{mail[1]}<input
-                    data-email="address"
-                    type="email"
-                    required
-                    autocomplete="email"
-                    bind:value={address}
-                  /></label
-                >
-                <button data-email="start" disabled={busy}>{mail[2]}</button>
-              {:else}
-                <p>{mail[3]}</p>
-                <label
-                  >{mail[4]}<input
-                    data-email="code"
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    maxlength="6"
-                    pattern={"[0-9]{6}"}
-                    required
-                    bind:value={otp}
-                  /></label
-                >
-                <button data-email="verify" disabled={busy}>{mail[5]}</button>
-                <button
-                  type="button"
-                  class="light"
-                  disabled={busy || clock < retryAt}
-                  onclick={sendCode}
-                  >{mail[6]}
-                  {clock < retryAt
-                    ? Math.ceil((retryAt - clock) / 1000)
-                    : ""}</button
-                >
               {/if}
-              <p>
-                <button
-                  type="button"
-                  class="light"
-                  onclick={() => {
-                    mailStep--;
-                    otp = error = "";
-                  }}>{mail[7]}</button
-                >
-              </p>
+              {#if !site}<p>{t[5]}</p>{/if}
+              {#if (!site || googleConfigured) && !mailStep}<button
+                  disabled={busy}>{site ? info.google : t[4]} →</button
+                >{/if}
             </form>
+            {#if !mailStep}
+              {#if !site || mailConfigured}<p>
+                  <button
+                    class="light"
+                    data-email="open"
+                    onclick={() => (mailStep = 1)}
+                    >{site ? info.mail : mail[0]}</button
+                  >
+                </p>{/if}
+            {:else}
+              <form
+                onsubmit={preventDefault(() => {
+                  if (mailStep === 1) {
+                    sendCode();
+                    return;
+                  }
+                  run(async () => {
+                    await api("auth/email/verify", "POST", { code: otp });
+                    otp = invite = address = "";
+                    mailStep = 0;
+                    await refresh();
+                  });
+                })}
+              >
+                {#if mailStep === 1}
+                  <label
+                    >{mail[1]}<input
+                      data-email="address"
+                      type="email"
+                      required
+                      autocomplete="email"
+                      bind:value={address}
+                    /></label
+                  >
+                  <button data-email="start" disabled={busy}>{mail[2]}</button>
+                {:else}
+                  <p>{mail[3]}</p>
+                  <label
+                    >{mail[4]}<input
+                      data-email="code"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      maxlength="6"
+                      pattern={"[0-9]{6}"}
+                      required
+                      bind:value={otp}
+                    /></label
+                  >
+                  <button data-email="verify" disabled={busy}>{mail[5]}</button>
+                  <button
+                    type="button"
+                    class="light"
+                    disabled={busy || clock < retryAt}
+                    onclick={sendCode}
+                    >{mail[6]}
+                    {clock < retryAt
+                      ? Math.ceil((retryAt - clock) / 1000)
+                      : ""}</button
+                  >
+                {/if}
+                <p>
+                  <button
+                    type="button"
+                    class="light"
+                    onclick={() => {
+                      mailStep--;
+                      otp = error = "";
+                    }}>{mail[7]}</button
+                  >
+                </p>
+              </form>
+            {/if}
           {/if}
-        {/if}
-      </article>
+        </article>
+      {/if}
     </div>
   {:else if me.workspace && connection?.pending}
     <article>
@@ -2588,13 +2613,15 @@
   {/if}
   <footer>
     <div class="policy">
-      {#if me}<button
-          class="policy-link"
-          aria-expanded={fullPolicy}
-          onclick={() => (fullPolicy = !fullPolicy)}
-          >{film.privacy} {fullPolicy ? "−" : "+"}</button
-        >{:else}<strong>{film.privacy}</strong>{/if}
-      {#if fullPolicy || !me}<p>{t[49]} {ai.privacy} {me ? t[29] : ""}</p>{/if}
+      <strong>{info.free}</strong>
+      <a class="support" href="mailto:{support}">{support}</a>
+      <div class="resources">
+        {#each pages as slug}<a
+            data-sveltekit-reload
+            href="/{locale}/{slug}.html">{info[slug]}</a
+          >{/each}
+      </div>
+      {#if me && !site}<p>{t[49]} {ai.privacy} {t[29]}</p>{/if}
     </div>
     <button class="ticket" onclick={() => ticket.showModal()}
       >Milano · 19:33 ✳</button
@@ -3065,9 +3092,7 @@
     margin: 42px auto;
     scroll-margin-top: 28px;
   }
-  .hero.direct {
-    padding: 4vh 0;
-  }
+
   .hero button {
     width: 100%;
     margin-left: 0;
@@ -3153,10 +3178,44 @@
     width: min(90%, 1380px);
     margin-inline: auto;
   }
-  .policy-link {
-    background: none;
-    color: var(--muted);
-    padding: 4px 0;
+  .policy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .support {
+    display: block;
+    color: var(--red);
+    margin: 6px 0;
+  }
+  .resources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    margin-top: 16px;
+  }
+  .resources a {
+    font-size: 15px;
+    color: inherit;
+    text-underline-offset: 4px;
+  }
+  #sign-in h1 {
+    font-size: clamp(42px, 5vw, 62px);
+    margin: 8px 0 16px;
+  }
+  #sign-in {
+    border-top: 4px solid var(--red);
+    box-shadow: 0 12px 40px #4529000a;
+    margin: 16px auto;
+  }
+  #sign-in button {
+    margin-top: 10px;
+  }
+  .invitation {
+    margin-block: 18px;
+  }
+  .hero.direct {
+    background: linear-gradient(115deg, #f5eddb, transparent);
+    padding: clamp(18px, 5vw, 72px) 0;
   }
   @media (max-width: 1000px) {
     .frames {

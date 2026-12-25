@@ -6,7 +6,9 @@ Start with [the setup and operator guide](docs/LAB.md) and [verification results
 
 The [private website and administration profile](docs/RUNTIME.md#private-website-and-administration) uses calls.alexbomber.com inside an isolated network. It does not publish a host port or enable calls.
 
-Milano Cinema II keeps the original local film. Its four-frame example is illustrative. Choose **Sign in** for Google or email where configured, and expand the invitation field only for enrollment. Open an inbox item to read its summary and explicitly linked tasks. The caller and transcript stay collapsed when switching items. On a phone, use the back button in the letter to return to the list. A follow-up starts with a blank destination. In the operator area the attention links open the relevant sections without applying changes.
+Milano Cinema II keeps the original local film. Its four-frame example is illustrative. Choose **Sign in** to open /login for Google or email where configured, and expand the invitation field only for enrollment. Open an inbox item to read its summary and explicitly linked tasks. The caller and transcript stay collapsed when switching items. On a phone, use the back button in the letter to return to the list. A follow-up starts with a blank destination. In the operator area the attention links open the relevant sections without applying changes.
+
+See the [public pages and Stripe readiness checklist](docs/STRIPE-READINESS.md) before publishing notices or considering paid access.
 
 For the closed release rehearsal see [SERVER preparation](docs/SERVER.md). It uses empty databases, an unregistered gateway and a site with sign-in disabled.
 
