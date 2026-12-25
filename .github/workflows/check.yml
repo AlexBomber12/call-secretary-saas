@@ -105,6 +105,8 @@ jobs:
           python3 -B checks/test_server_site.py
           python3 -B checks/pilot_runtime.py
           python3 -B checks/pilot_runtime.py --site
+      - name: Verify explicit identity linking
+        run: python3 offline/compose.py identity
       - name: Run internal Compose checks
         run: python3 offline/compose.py test
       - name: Exercise shared outbound and optional forwarding

@@ -139,7 +139,7 @@ def interactive():
             )
 
 
-assert sys.argv[1:] in [["test"], ["site"], ["shared"]]
+assert sys.argv[1:] in [["test"], ["site"], ["shared"], ["identity"]]
 spec = json.loads(run("config", "--format", "json", read=True))
 assert all(n["internal"] for n in spec["networks"].values())
 for name, s in spec["services"].items():
@@ -184,6 +184,8 @@ print("PASS internal network without default route, egress canary unreachable")
     if sys.argv[1] == "site":
         with local_site():
             interactive()
+    elif sys.argv[1] == "identity":
+        run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/unified.py")
     elif sys.argv[1] == "shared":
         run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/shared.py")
         run("exec", "-T", "postgres", "psql", "-X", "-U", "postgres", "-d", "family_test",
