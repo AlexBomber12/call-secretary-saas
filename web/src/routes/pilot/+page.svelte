@@ -160,7 +160,7 @@
 <style>
   :global(body) {
     margin: 0;
-    background: #f7f3e9;
+    background: #faf5e9;
     color: #262720;
     font: 17px/1.5 system-ui;
   }
@@ -172,8 +172,33 @@
     display: flex;
     justify-content: space-between;
     font-weight: 700;
+    color: #fff3df;
+    background: #30251f;
+    padding: 1rem;
+    gap: 10px;
+    flex-wrap: wrap;
     border-bottom: 1px solid;
     padding-bottom: 1rem;
+  }
+  header span {
+    color: #ffb284;
+  }
+  header a {
+    color: inherit;
+    text-decoration: none;
+  }
+  header:before {
+    content: "";
+    width: 8px;
+    background: #ffb284;
+    box-shadow:
+      10px 0 #ffb284,
+      -10px 0 #ffb284;
+    transform: skew(-19deg);
+    margin: 0 14px;
+  }
+  header span {
+    margin-left: auto;
   }
   span,
   [role="alert"] {
@@ -191,7 +216,9 @@
   form,
   section {
     border-top: 5px solid #aa3920;
-    padding: 2rem 0;
+    padding: clamp(16px, 4vw, 40px);
+    background: #fffdf6;
+    overflow-wrap: anywhere;
   }
   input {
     display: block;

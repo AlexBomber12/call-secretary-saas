@@ -4,7 +4,7 @@
     fn();
   };
 
-  import Dial from "../Dial.svelte";
+  import { cinema } from "../cinema";
   import { edition } from "../edition";
   import Cafe from "../Cafe.svelte";
   import { onMount, tick } from "svelte";
@@ -101,6 +101,7 @@
     ],
   };
   let locale: keyof typeof copy = $state("ru");
+  let film = $derived(cinema[locale]);
   let pilot = $derived(pilotCopy[locale]);
   let words = $derived(setupCopy[locale]);
   let t = $derived(copy[locale]);
@@ -435,15 +436,30 @@
     });
   }
   const panels = [
-    "mail",
-    "charges",
     "access",
     "numbers",
     "integrations",
     "asterisk",
+    "mail",
+    "charges",
     "audit",
   ] as const;
   let panel = $state<(typeof panels)[number]>("access");
+  function selectPanel(section: (typeof panels)[number]) {
+    panel = section;
+    clearCheck();
+    pendingSip = undefined;
+    billPreview = undefined;
+    if (!site && section === "asterisk") {
+      routes = [];
+      run(loadSip);
+    }
+    issued = "";
+    resetChecks();
+  }
+  let quarantine = $derived(
+    lines.filter((row) => row.state === "quarantine").length,
+  );
   let labels = $derived(operator[locale]);
   const rates = [
     "input",
@@ -679,7 +695,8 @@
   let question = $state("");
   let destination = $state(site ? "" : "700");
   let draftKey = "";
-  let sourceCall = $state("");
+  let sourceCall = $state(""),
+    sourceDate = $state("");
   const followCopy = {
     ru: [
       "Задать вопрос по звонку",
@@ -704,6 +721,7 @@
   function beginFollowUp() {
     if (!detail || question.trim() || busy) return;
     sourceCall = detail.id;
+    sourceDate = detail.started;
     destination = question = draftKey = "";
     navigate(15);
   }
@@ -806,6 +824,7 @@
     did = $state(""),
     ingress = $state(""),
     secret_ref = $state("");
+  let fullPolicy = $state(false);
   let full = $state(false);
   let checkedLine = $state("");
   let reasonByLine = $state<Record<string, string>>({});
@@ -879,6 +898,18 @@
       busy = false;
     }
   }
+  async function readLetter(id: string) {
+    if (busy) return;
+    await run(async () => {
+      const selected = await api("calls/" + id);
+      if (page !== 12 || !me?.workspace) return;
+      detail = selected;
+      await tick();
+      document.querySelector<HTMLElement>(".letter h2")?.focus();
+    });
+  }
+  let inboxFailed = $state(false),
+    callsReady = $state(false);
   async function refresh() {
     resetChecks();
     me = await api("me").catch((e) => {
@@ -910,7 +941,18 @@
         if (e !== 404) throw e;
       });
       a = await api("assistant");
-      items = await api("calls");
+      try {
+        detail = undefined;
+        items = await api("calls");
+        inboxFailed = false;
+        callsReady = true;
+      } catch (e) {
+        items = [];
+        detail = undefined;
+        callsReady = false;
+        inboxFailed = true;
+        if (e === 401) throw e;
+      }
     }
     if (me?.admin && (!site || adminEntry)) {
       if (!me.workspace) page = 14;
@@ -963,7 +1005,11 @@
     });
   }
   function date(s: string) {
-    return new Date(s).toLocaleString(locale, { timeZone: "Europe/Rome" });
+    return new Date(s).toLocaleString(locale, {
+      timeZone: "Europe/Rome",
+      dateStyle: "medium",
+      timeStyle: page === 14 ? "medium" : "short",
+    });
   }
   function download() {
     const url = URL.createObjectURL(
@@ -1001,14 +1047,16 @@
       <small>{kicker}</small>
       <h1>{title}</h1>
     </div>
-    <Dial />
+    {#if page === 12 && me?.workspace && !me.pending}
+      <button class="add-task" onclick={() => navigate(15)}
+        >＋ {film.newTask}</button
+      >
+    {/if}
   </div>
 {/snippet}
 <header class={{ operator: me?.admin && page === 14 }}>
   <strong class="brand"><span aria-hidden="true"></span>Call Secretary</strong>
-  {#if !me && !preparing && !adminEntry}<a href="#sign-in"
-      >{site ? pilot[3] : t[4]}</a
-    >{/if}
+  {#if !me && !preparing && !adminEntry}<a href="#sign-in">{pilot[3]}</a>{/if}
   <select
     aria-label="Language"
     bind:value={locale}
@@ -1028,8 +1076,10 @@
         })}>{t[15]}</button
     >{/if}
 </header>
-<main class={{ operator: me?.admin && page === 14 }}>
-  <div role="status">
+<main
+  class={{ operator: me?.admin && page === 14, landing: !me && !preparing }}
+>
+  <div role="status" hidden={!busy && !error}>
     {busy ? t[46] : error}
     {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
   </div>
@@ -1039,25 +1089,39 @@
       <p>{closed[locale][1]}</p>
     </section>
   {:else if !me}
-    <div class="hero">
-      <section>
+    <div class={{ hero: true, direct: adminEntry }}>
+      {#if !adminEntry}
         <Cafe {locale} badge={site ? pilot[1] : t[47]} />
-        <p class="lead">{t[1]}</p>
-        <p data-sandbox>{site ? pilot[0] : ai.sandbox}</p>
-        <div class="stories">
-          {#each [[ai.inbound, ai.inExample, ai.inStory], [ai.outbound, ai.outExample, ai.outStory]] as story, i}
-            <div data-scenario>
-              <small>0{i + 1}　{story[0]}</small>
-              <h2>{story[1]}</h2>
-              <p>{story[2]}</p>
-            </div>
-          {/each}
-        </div>
-      </section>
+        <section id="example" tabindex="-1">
+          <div class="reel-title">
+            <small>{film.reel}</small><span data-sandbox
+              >{site ? pilot[0] : ai.sandbox}</span
+            >
+          </div>
+          <h2>{film.title} <em>{film.italic}</em></h2>
+          <ol class="frames">
+            {#each film.frames as step, i}
+              <li data-frame>
+                <small>0{i + 1}　/　{step[0]}</small>
+                <p lang={i === 1 ? "it" : locale}>{step[1]}</p>
+                <span>{step[2]}</span>
+              </li>
+            {/each}
+          </ol>
+          <div class="stories">
+            {#each [[ai.inbound, ai.inStory], [ai.outbound, ai.outStory]] as story, i}
+              <div data-scenario>
+                <small>0{i + 1}　{story[0]}</small>
+                <p>{story[1]}</p>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
       <article id="sign-in" tabindex="-1">
-        <h2>{t[2]}</h2>
-        {#if site && googleConfigured && mailConfigured}<p>
-            {setupCopy[locale][8]}
+        <h2>{site ? pilot[3] : t[2]}</h2>
+        {#if site && googleConfigured && mailConfigured && adminEntry}<p>
+            {film.email}
           </p>{/if}
         {#if site && !mailConfigured && !googleConfigured}
           <p>{setupCopy[locale][0]}</p>
@@ -1076,13 +1140,27 @@
               }),
             )}
           >
-            <label
-              >{t[3]}<input
-                type="password"
-                autocomplete="off"
-                bind:value={invite}
-              /></label
-            >
+            {#if site}
+              <details class="invitation" open={!!invite}>
+                <summary>{film.invite}</summary>
+                <label
+                  >{t[3]}<input
+                    type="password"
+                    autocomplete="off"
+                    bind:value={invite}
+                  /></label
+                >
+                <p>{film.first}</p>
+              </details>
+            {:else}
+              <label
+                >{t[3]}<input
+                  type="password"
+                  autocomplete="off"
+                  bind:value={invite}
+                /></label
+              >
+            {/if}
             {#if !site}<p>{t[5]}</p>{/if}
             {#if (!site || googleConfigured) && !mailStep}<button
                 disabled={busy}>{site ? "Google" : t[4]} →</button
@@ -1190,10 +1268,12 @@
     <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
   {:else}
     <nav class="primary" aria-label={page === 14 ? ed.admin : ed.private}>
-      {#each [12, 13, 15, 14] as n}
+      {#each [12, 15, 13, 14] as n}
         {#if n === 14 ? me.admin : me.workspace}
-          <button aria-pressed={page === n} onclick={() => navigate(n)}
-            >{n === 15 ? ed.tasks : t[n]}</button
+          <button
+            data-page={n}
+            aria-pressed={page === n}
+            onclick={() => navigate(n)}>{n === 15 ? ed.tasks : t[n]}</button
           >
         {/if}
       {/each}
@@ -1244,87 +1324,125 @@
         {/if}
       </article>{/if}
     {#if page === 12 && me.workspace}
-      {#if !detail}
-        {@render mast(t[12], a?.name || ed.private)}
-        <form class="row" onsubmit={preventDefault(() => run(refresh))}>
-          <input
-            aria-label={t[16]}
-            placeholder={t[16]}
-            bind:value={query}
-          /><button>{t[51]}</button><button
-            type="button"
-            class="light"
-            onclick={download}>{t[45]}</button
+      {@render mast(t[12], ed.private)}
+      <div class={{ inbox: true, selected: !!detail }}>
+        <aside>
+          <form
+            class="row"
+            onsubmit={preventDefault(() => {
+              if (!busy) run(refresh);
+            })}
           >
-        </form>
-      {/if}
-      {#if detail}
-        <article class="letter">
-          <button class="light" onclick={() => (detail = undefined)}
-            >← {t[12]}</button
-          >
-          <h1 tabindex="-1">{ed.letter}</h1>
-          <small>{date(detail.started)} · {outcome(detail.outcome)}</small>
-          {#if detail.caller}
-            <details>
-              <summary>{recoveryCopy[locale][3]}</summary>
-              <p>{detail.caller}</p>
-            </details>
-          {/if}
-          {#if detail.outcome === "partial"}<p role="status">
-              {follow[3]}
-            </p>{/if}
-          <p>{detail.summary || ed.empty}</p>
-          {#if detail.outcome !== "active"}<button
-              data-testid="follow-up"
-              onclick={beginFollowUp}
-              disabled={busy || !!question.trim()}>{follow[0]}</button
-            >{/if}
-          <details>
-            <summary>{t[55]}</summary>{#each detail.transcript || [] as text}<p>
-                {text}
+            <input
+              aria-label={t[16]}
+              placeholder={t[16]}
+              bind:value={query}
+            /><button disabled={busy}>{t[51]}</button><button
+              type="button"
+              class="light"
+              onclick={download}>{t[45]}</button
+            >
+          </form>
+          {#if inboxFailed}<div data-inbox-error role="alert">
+              {film.miss}<button disabled={busy} onclick={() => run(refresh)}
+                >{t[44]}</button
+              >
+            </div>
+          {:else if callsReady}{#each items as item}
+              <button
+                class="message"
+                aria-pressed={detail?.id === item.id}
+                disabled={busy}
+                onclick={() => readLetter(item.id)}
+                ><small>{date(item.started)} · {outcome(item.outcome)}</small
+                ><strong>{item.summary || "…"}</strong><span aria-hidden="true"
+                  >↗</span
+                ></button
+              >
+            {:else}<p data-empty>
+                {query ? film.noResults : film.empty}
               </p>{/each}
-          </details>
-          <button
-            class="danger"
-            onclick={() =>
-              change("calls/" + detail?.id, undefined, "DELETE", true)}
-            >{t[19]}</button
-          >
-        </article>
-      {:else}
-        {#each items as item}
-          <button
-            class="message"
-            onclick={() =>
-              run(async () => {
-                detail = await api("calls/" + item.id);
-                await tick();
-                document.querySelector<HTMLElement>(".letter h1")?.focus();
-              })}
-            ><small>{date(item.started)} · {outcome(item.outcome)}</small
-            ><strong>{item.summary || "…"}</strong><span aria-hidden="true"
-              >↗</span
-            ></button
-          >
-        {:else}<p>{t[17]}</p>{/each}
-        {#if items.length && items.length % 30 === 0}<button
-            onclick={() =>
-              run(
-                async () =>
-                  (items = [
-                    ...items,
-                    ...(await api("calls", "GET", undefined, items.at(-1)?.id)),
-                  ]),
-              )}>{t[18]}</button
-          >{/if}
-      {/if}
+            {#if items.length && items.length % 30 === 0}<button
+                data-more
+                disabled={busy}
+                onclick={() =>
+                  run(
+                    async () =>
+                      (items = [
+                        ...items,
+                        ...(await api(
+                          "calls",
+                          "GET",
+                          undefined,
+                          items.at(-1)?.id,
+                        )),
+                      ]),
+                  )}>{t[18]}</button
+              >{/if}
+          {/if}
+        </aside>
+        {#if detail}{#key detail.id}<article class="letter">
+              <button class="light" onclick={() => (detail = undefined)}
+                >← {t[12]}</button
+              >
+              <h2 tabindex="-1">{detail.summary || ed.empty}</h2>
+              <small>{date(detail.started)} · {outcome(detail.outcome)}</small>
+              {#if detail.caller}
+                <details>
+                  <summary>{recoveryCopy[locale][3]}</summary>
+                  <p>{detail.caller}</p>
+                </details>
+              {/if}
+              {#if detail.outcome === "partial"}<p role="status">
+                  {follow[3]}
+                </p>{/if}
+              {#each tasks.filter((row) => row.source_call === detail?.id || row.call_id === detail?.id) as task}
+                <section class="event">
+                  <small
+                    >{film.history} · {date(task.created)} · {ai[
+                      task.state
+                    ]}</small
+                  >
+                  <h3>{task.title}</h3>
+                  {#if task.result}<p>{task.result}</p>{/if}
+                </section>
+              {/each}
+              {#if detail.outcome !== "active"}<button
+                  data-testid="follow-up"
+                  onclick={beginFollowUp}
+                  disabled={busy || !!question.trim()}>{follow[0]}</button
+                >{/if}
+              <details>
+                <summary>{t[55]}</summary
+                >{#each detail.transcript || [] as text}<p>
+                    {text}
+                  </p>{/each}
+              </details>
+              <button
+                disabled={busy}
+                class="danger"
+                onclick={() =>
+                  change("calls/" + detail?.id, undefined, "DELETE", true)}
+                >{t[19]}</button
+              >
+            </article>
+          {/key}{:else if items.length}<article class="cover">
+            <small>{ed.letter}</small>
+            <h2>{film.pick}</h2>
+            <button
+              class="light"
+              disabled={busy}
+              onclick={() => readLetter(items[0].id)}
+              >← {date(items[0].started)}</button
+            >
+          </article>{/if}
+      </div>
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
       <p>{site ? pilot[4] : ed.note}</p>
       {#if sourceCall}
         <p>
-          {follow[1]} · {sourceCall.slice(0, 10)}
+          {follow[1]} · {date(sourceDate)}
           <button
             class="light"
             disabled={busy}
@@ -1332,7 +1450,7 @@
           >
         </p>
       {/if}
-      <form class="row" onsubmit={preventDefault(saveQuestion)}>
+      <form class="row compose" onsubmit={preventDefault(saveQuestion)}>
         <label
           >{ai.destination}
           <input
@@ -1354,7 +1472,7 @@
           maxlength="500"
           required
           aria-label={ai.prompt}
-          placeholder={ai.prompt}
+          placeholder={film.task}
         />
         <button disabled={busy || !question.trim()}>{ai.save}</button>
       </form>
@@ -1378,7 +1496,7 @@
                   · {task.subscribed ? ai.connected : ai.watch}{/if}
               </p>
               <p>
-                {ai[task.state]} · {task.id.slice(0, 10)} · {date(task.created)}
+                {ai[task.state]} · {date(task.created)}
               </p>
               {#if task.source_call}
                 <button
@@ -1392,7 +1510,9 @@
                     })}>{follow[1]}</button
                 >
               {/if}
-              {#if task.result}<blockquote>{task.result}</blockquote>{/if}
+              {#if task.result}<blockquote>
+                  <small>{film.result}</small>{task.result}
+                </blockquote>{/if}
             </div>
             {#if task.state === "draft"}
               {#if !site}
@@ -1772,60 +1892,6 @@
         </article>{/if}
     {:else if page === 14 && me.admin && health && usage}
       {@render mast(t[14], ed.admin)}
-      <div class="grid">
-        <article>
-          <h2>{t[36]}</h2>
-          {#if blockedSessions.length}
-            <h3>{recoveryCopy[locale][0]}</h3>
-            {#each blockedSessions as slot (slot.id)}
-              <p>{date(slot.started)} · <code>{slot.id}</code></p>
-              {#if slot.session_tag}
-                <p style="overflow-wrap:anywhere">
-                  SHA-256 · <code>{slot.session_tag}</code>
-                </p>
-              {/if}
-              <button
-                disabled={busy}
-                onclick={() => {
-                  if (confirm(recoveryCopy[locale][2]))
-                    void run(async () => {
-                      await api("admin/blocked-sessions", "POST", {
-                        id: slot.id,
-                        proof: slot.proof,
-                        closure: "confirmed",
-                      });
-                      await refresh();
-                    });
-                }}>{recoveryCopy[locale][1]}</button
-              >
-            {/each}
-          {/if}
-          <div class="metrics">
-            {#each Object.entries(health) as [k, v]}<p>
-                {labels.metrics[k as keyof typeof labels.metrics] ?? k}<strong
-                  >{v}</strong
-                >
-              </p>{/each}
-          </div>
-        </article>
-        <article>
-          <h2>{t[37]}</h2>
-          <strong class="money"
-            >{(usage.spent / 1e6).toLocaleString(locale, {
-              style: "currency",
-              currency: "EUR",
-              maximumFractionDigits: 6,
-            })}</strong
-          >
-          <p>
-            {labels.metrics.held} · {(usage.held / 1e6).toLocaleString(locale, {
-              style: "currency",
-              currency: "EUR",
-              maximumFractionDigits: 6,
-            })}
-          </p>
-        </article>
-      </div>
       <div class="desk">
         <nav aria-label={t[14]}>
           {#each panels as section}
@@ -1834,16 +1900,7 @@
               class={{ light: panel !== section }}
               aria-pressed={panel === section}
               onclick={() => {
-                panel = section;
-                clearCheck();
-                pendingSip = undefined;
-                billPreview = undefined;
-                if (!site && section === "asterisk") {
-                  routes = [];
-                  run(loadSip);
-                }
-                issued = "";
-                resetChecks();
+                selectPanel(section);
               }}
               >{section === "asterisk"
                 ? "Asterisk"
@@ -1857,6 +1914,90 @@
         </nav>
         <div class="tools">
           {#if panel === "access"}
+            <section data-decisions>
+              <h2>{film.decisions}</h2>
+              {#if blockedSessions.length || health.blocked}<a href="#blocked"
+                  >{labels.metrics.blocked} · {health.blocked ||
+                    blockedSessions.length} ↓</a
+                >{/if}
+              {#if health.uncertain}<button
+                  onclick={() => selectPanel("charges")}
+                  >{labels.metrics.uncertain} · {health.uncertain} →</button
+                >{/if}
+              {#if quarantine}<button
+                  data-review="numbers"
+                  onclick={() => selectPanel("numbers")}
+                  >{film.quarantine} · {quarantine} →</button
+                >{/if}
+              {#if health.failures}<button
+                  data-review="audit"
+                  onclick={() => selectPanel("audit")}
+                  >{film.failure} · {health.failures} →</button
+                >{/if}
+              {#if invites.length}<a href="#invitations"
+                  >{film.pending} · {invites.length} ↓</a
+                >{/if}
+              {#if !quarantine && !health.failures && !invites.length && !blockedSessions.length && !health.blocked && !health.uncertain}<p
+                >
+                  {film.quiet}
+                </p>{/if}
+            </section>
+            <div class="grid">
+              <article>
+                <h2 id="blocked">{t[36]}</h2>
+                {#if blockedSessions.length}
+                  <h3>{recoveryCopy[locale][0]}</h3>
+                  {#each blockedSessions as slot (slot.id)}
+                    <p>{date(slot.started)} · <code>{slot.id}</code></p>
+                    {#if slot.session_tag}
+                      <p style="overflow-wrap:anywhere">
+                        SHA-256 · <code>{slot.session_tag}</code>
+                      </p>
+                    {/if}
+                    <button
+                      disabled={busy}
+                      onclick={() => {
+                        if (confirm(recoveryCopy[locale][2]))
+                          void run(async () => {
+                            await api("admin/blocked-sessions", "POST", {
+                              id: slot.id,
+                              proof: slot.proof,
+                              closure: "confirmed",
+                            });
+                            await refresh();
+                          });
+                      }}>{recoveryCopy[locale][1]}</button
+                    >
+                  {/each}
+                {/if}
+                <div class="metrics">
+                  {#each Object.entries(health) as [k, v]}<p>
+                      {labels.metrics[k as keyof typeof labels.metrics] ??
+                        k}<strong>{v}</strong>
+                    </p>{/each}
+                </div>
+              </article>
+              <article>
+                <h2>{t[37]}</h2>
+                <strong class="money"
+                  >{(usage.spent / 1e6).toLocaleString(locale, {
+                    style: "currency",
+                    currency: "EUR",
+                    maximumFractionDigits: 6,
+                  })}</strong
+                >
+                <p>
+                  {labels.metrics.held} · {(usage.held / 1e6).toLocaleString(
+                    locale,
+                    {
+                      style: "currency",
+                      currency: "EUR",
+                      maximumFractionDigits: 6,
+                    },
+                  )}
+                </p>
+              </article>
+            </div>
             <article data-admin="members">
               <h2>{labels.members}</h2>
               {#each members as m}
@@ -1921,7 +2062,7 @@
                   })}>{t[34]}</button
               >
               {#if issued}<p>{issued}</p>{/if}
-              <h3>{labels.pending}</h3>
+              <h3 id="invitations">{labels.pending}</h3>
               {#each invites as invitation}
                 <div class="setting">
                   <div>
@@ -2446,7 +2587,15 @@
     {/if}
   {/if}
   <footer>
-    <p>{t[49]} {ai.privacy} {me ? t[29] : ""}</p>
+    <div class="policy">
+      {#if me}<button
+          class="policy-link"
+          aria-expanded={fullPolicy}
+          onclick={() => (fullPolicy = !fullPolicy)}
+          >{film.privacy} {fullPolicy ? "−" : "+"}</button
+        >{:else}<strong>{film.privacy}</strong>{/if}
+      {#if fullPolicy || !me}<p>{t[49]} {ai.privacy} {me ? t[29] : ""}</p>{/if}
+    </div>
     <button class="ticket" onclick={() => ticket.showModal()}
       >Milano · 19:33 ✳</button
     >
@@ -2551,9 +2700,7 @@
     margin: 24px auto;
     overflow-wrap: anywhere;
   }
-  main:has(.hero) {
-    width: min(92%, 1320px);
-  }
+
   h1,
   h2,
   h3,
@@ -2805,7 +2952,7 @@
     margin: 26px auto;
     border-top: 4px solid var(--red);
   }
-  .letter h1 {
+  .letter h2 {
     margin: 26px 0 14px;
   }
   .letter > p {
@@ -2887,65 +3034,155 @@
     background: none;
     border-left: 3px solid var(--red);
   }
-  .grid,
-  .hero {
+  .grid {
     display: grid;
     gap: 24px;
     grid-template-columns: 1.7fr minmax(290px, 1fr);
   }
-  .hero {
-    align-items: center;
-    margin: 6vh 0;
-    grid-template-columns: 1.7fr minmax(325px, 1fr);
-    gap: 3vw;
+  header a {
+    order: 1;
+    text-decoration: none;
+    padding: 11px 22px;
+    background: #302822;
+    color: white;
+    border-radius: 32px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  header a:hover {
+    background: var(--red);
+  }
+  main.landing {
+    width: 100%;
+    margin-top: 0;
+  }
+
+  .landing > [role="status"]:not(:empty) {
+    padding: 12px 5%;
+  }
+  #sign-in {
+    width: min(90%, 490px);
+    margin: 42px auto;
+    scroll-margin-top: 28px;
+  }
+  .hero.direct {
+    padding: 4vh 0;
   }
   .hero button {
     width: 100%;
     margin-left: 0;
   }
-  .hero section p {
-    margin: 14px 0 0;
-    max-width: 65ch;
-    font-size: 17px;
+  #example {
+    width: min(88%, 1450px);
+    margin: clamp(34px, 4vw, 76px) auto;
   }
-  header a {
-    display: none;
+  .reel-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
   }
-  .hero section .lead {
-    font: 1.35rem/1.35 var(--serif);
-    max-width: 52ch;
+  [data-sandbox] {
+    color: var(--muted);
+    font-size: 15px;
+  }
+  #example h2 {
+    font-size: clamp(38px, 4vw, 74px);
+    margin: 16px 0 34px;
+    text-wrap: balance;
+  }
+  .frames {
+    margin: 0;
+    list-style: none;
+    padding: 26px 14px;
+    background: #30251f;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    position: relative;
+  }
+  .frames::before,
+  .frames::after {
+    content: "";
+    position: absolute;
+    inset: 8px 14px auto;
+    height: 9px;
+    background: repeating-linear-gradient(
+      90deg,
+      #faf5e9 0 12px,
+      transparent 12px 22px
+    );
+  }
+  .frames::after {
+    top: auto;
+    bottom: 8px;
+  }
+  .frames li {
+    padding: clamp(18px, 1.8vw, 32px);
+    background: #faf5e9;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .frames li:last-child {
+    background: #ffdfb5;
+  }
+  .frames p {
+    font: normal clamp(22px, 1.8vw, 32px)/1.21 var(--serif);
+    color: inherit;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+  .frames span {
+    color: var(--muted);
+    font-size: 15px;
   }
   .stories {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
-    gap: 20px;
-    margin: 22px 0;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 30px;
+    margin: 32px 0;
   }
-  .stories > div {
-    border-top: 1px solid var(--rule);
-    padding-top: 12px;
+  .stories p {
+    max-width: 48ch;
+    margin-top: 8px;
   }
-  .stories small {
-    font-weight: 650;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--red);
+  .landing footer {
+    width: min(90%, 1380px);
+    margin-inline: auto;
   }
-  .stories h2 {
-    margin: 8px 0;
-    font: normal 1.4rem/1.15 var(--serif);
-  }
-  .hero section .stories p,
-  .hero section [data-sandbox] {
-    font-size: 0.95rem;
-    line-height: 1.45;
-    margin: 0;
+  .policy-link {
+    background: none;
     color: var(--muted);
+    padding: 4px 0;
   }
-  .hero section [data-sandbox] {
-    margin: 14px 0;
-    padding-left: 12px;
-    border-left: 2px solid var(--red);
+  @media (max-width: 1000px) {
+    .frames {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 600px) {
+    #example {
+      width: 90%;
+    }
+    .frames,
+    .stories {
+      grid-template-columns: 1fr;
+    }
+    .frames li {
+      gap: 12px;
+    }
+    .stories {
+      gap: 12px;
+    }
+    .reel-title {
+      gap: 4px;
+    }
+    header a {
+      padding: 10px 12px;
+    }
   }
   .grid article {
     margin: 0;
@@ -3008,7 +3245,6 @@
   }
   .tools,
   .prices > *,
-  .hero > *,
   .grid > *,
   fieldset {
     min-width: 0;
@@ -3121,20 +3357,13 @@
       width: 92%;
       margin-top: 16px;
     }
-    .hero,
     .grid,
     .desk {
       display: block;
       margin: 16px 0;
     }
     header a {
-      display: block;
-      font-size: 13px;
-      color: var(--red);
-      font-weight: 600;
-    }
-    .hero article {
-      margin-top: 20px;
+      font-size: 14px;
     }
     .grid article {
       padding: 16px;
@@ -3224,6 +3453,121 @@
     }
     .ticket {
       margin-top: 10px;
+    }
+  }
+
+  .inbox {
+    display: grid;
+    grid-template-columns: minmax(0, 37fr) minmax(0, 59fr);
+    gap: clamp(20px, 4vw, 70px);
+    align-items: start;
+  }
+  .inbox aside {
+    min-width: 0;
+  }
+  .inbox form {
+    gap: 4px;
+  }
+  .inbox input {
+    min-width: 150px;
+  }
+  .inbox form button {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+  .inbox article {
+    margin: 0;
+    width: 100%;
+    padding: clamp(20px, 4vw, 60px);
+    box-shadow: 0 10px 38px #5036130a;
+  }
+  .inbox h2 {
+    font: normal clamp(27px, 2.7vw, 42px)/1.15 var(--serif);
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+  }
+  .inbox .cover {
+    border-top: 3px solid var(--rule);
+  }
+  .inbox .message {
+    padding: 18px 34px 18px 12px;
+  }
+  .inbox .message span {
+    right: 10px;
+  }
+  .inbox .message strong {
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font: normal 21px/1.26 var(--serif);
+  }
+  .inbox .message[aria-pressed="true"] {
+    background: #ffead6;
+    box-shadow: inset 4px 0 var(--red);
+  }
+  .event {
+    border-left: 2px solid var(--red);
+    padding-left: 16px;
+    margin: 24px 0;
+  }
+  .compose {
+    padding: 20px;
+    background: var(--paper);
+    align-items: end;
+    border-top: 3px solid var(--red);
+  }
+  .compose label {
+    flex: 1 1 190px;
+  }
+  .compose > input {
+    flex: 2 1 290px;
+    min-width: min(100%, 290px);
+  }
+  .tasklist blockquote small {
+    display: block;
+    margin-bottom: 8px;
+  }
+  [data-decisions] {
+    padding: 16px 0 24px;
+  }
+  [data-decisions] button,
+  [data-decisions] a {
+    background: transparent;
+    color: var(--red);
+    padding: 10px 16px 10px 0;
+    margin: 0;
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
+  .operator .mast h1 {
+    font-size: clamp(32px, 4vw, 60px);
+  }
+  .operator .grid {
+    grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
+    gap: 2px;
+  }
+  .operator .metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr));
+  }
+  .operator .tools article {
+    padding: 20px;
+  }
+  @media (max-width: 850px) {
+    .inbox {
+      display: block;
+    }
+    .inbox.selected aside,
+    .inbox .cover {
+      display: none;
+    }
+    .mast {
+      flex-wrap: wrap;
+    }
+    .add-task {
+      padding: 10px 14px;
+      font-size: 14px;
     }
   }
 </style>

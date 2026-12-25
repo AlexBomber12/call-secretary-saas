@@ -19,15 +19,15 @@ try {
    for(const [path,status] of [["admin/members",403],["admin/pilot",401],["mcp",404]]){
      assert.equal((await page.request.get(origin+"/api/v1/"+path)).status(),status);
    }
-   await page.locator("nav.primary button").nth(1).click();
+   await page.locator("[data-page='13']").click();
    await page.locator(".preferences .assistant").waitFor();
-   await page.locator("nav.primary button").nth(2).click();
+   await page.locator("[data-page='15']").click();
    await page.locator('form.row input[type=tel]').fill("+12025550123");
    await page.locator("form.row input[aria-label]").fill("Check opening hours");
    await page.locator("form.row button").click();
    await page.locator("[data-task=draft]").waitFor();
    await page.reload();
-   await page.locator("nav.primary button").nth(2).click();
+   await page.locator("[data-page='15']").click();
    await page.locator("[data-task=draft]").waitFor();
    const tasks=await (await page.request.get(origin+"/api/v1/tasks")).json();
    assert.equal(tasks.length,1);
@@ -61,9 +61,9 @@ try {
    await page.locator("[data-email=verify]").click();
    await page.locator("[data-admin=members]").waitFor();
    await page.goto(origin);
-   await page.locator("nav.primary button").nth(1).click();
+   await page.locator("[data-page='13']").click();
    await page.locator("[data-methods]").getByText("owner@example.invalid").waitFor();
-   await page.locator("nav.primary button").nth(3).click();
+   await page.locator("[data-page='14']").click();
    await page.locator("[data-admin=members]").waitFor();
    const form=page.locator("article").filter({has:page.locator("input[type=email]")});
    await form.locator("input[type=email]").fill("member@example.invalid");
