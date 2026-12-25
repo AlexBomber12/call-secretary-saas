@@ -104,6 +104,7 @@ jobs:
           python3 -B checks/test_runtime.py
           python3 -B checks/test_server_site.py
           python3 -B checks/test_login_release.py
+          python3 -B checks/test_domain_release.py
           python3 -B checks/pilot_runtime.py
           python3 -B checks/pilot_runtime.py --site
       - name: Verify explicit identity linking
