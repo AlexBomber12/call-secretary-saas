@@ -31,7 +31,7 @@ roles = {
 SITE = sys.argv[1:] == ["--site"]
 ORIGIN = "https://calls.alexbomber.com" if SITE else "https://web:8443"
 if SITE:
-    roles["api"].update({"site-proof", "vault-root"})
+    roles["api"].update({"site-proof", "vault-root", "google-client", "google-A", "smtp-A"})
 
 
 def validate(spec, keys):
@@ -147,6 +147,7 @@ def execute(tmp):
     )
     if SITE:
         inputs["vault-root"] = secrets.token_hex(16)
+        inputs["google-client"] = "isolated.apps.googleusercontent.com"
     for k, v in inputs.items():
         (keys / k).write_text(v)
         (keys / k).chmod(0o444)
@@ -321,6 +322,41 @@ def execute(tmp):
             flush=True,
         )
 
+        def proof():
+            if not SITE:
+                return issue(sql, "ticket", "operator-lab")
+            raw = secrets.token_urlsafe(32)
+            digest = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+            browser = digest(hashlib.sha256(raw.encode()).digest())
+            tag = digest(hmac.digest(inputs["site-proof"].encode(), f"mail-v1:{browser}:314159".encode(), "sha256"))
+            sql(f"""delete from mail_codes;
+                insert into mail_codes(email,browser,verifier,uid,access_version)
+                select email,'{browser}','{tag}',id,access_version from accounts where sub='operator-lab';""")
+            return raw
+
+        if SITE:
+            import base64
+            import hashlib
+            owner = "owner@example.invalid"
+            digest = base64.urlsafe_b64encode(hashlib.sha256(owner.encode()).digest()).decode().rstrip("=")
+            migration = (ROOT / "deploy/server/runtime/owner.sql").read_text()
+            setup = f"""\\set subject operator-lab
+\\set address {owner}
+\\set digest {digest}
+\\set sender sender@example.invalid
+begin;
+{migration}
+commit;
+"""
+            c("stop", "api")
+            c("run", "--rm", "-T", "--no-deps", "api", "/bin/api", "owner-checkpoint")
+            sql(setup)
+            sql(setup)
+            c("start", "api")
+            assert sql("select count(*) from accounts where admin and ws is not null") == "1"
+            assert sql("select count(*) from pilot_ticket") == "0"
+            ticket = proof()
+
         def browser(script, data=""):
             return c(
                 "run",
@@ -359,6 +395,12 @@ def execute(tmp):
           assert.equal((await post('logout',{},true,cookie))[0],200);
           assert.equal((await post('admin/pilot',cmd,true,cookie))[0],401);
         """
+        if SITE:
+            negative = negative.replace("post('operator/login',{ticket},false)",
+                "post('auth/email/verify',{code:'314159'},false,'__Host-mail='+ticket)")
+            negative = negative.replace("post('operator/login',{ticket})",
+                "post('auth/email/verify',{code:'314159'},true,'__Host-mail='+ticket)")
+            negative += "assert.equal((await post('operator/login',{ticket}))[0],404);"
         # Exercise disabled and non-admin sessions through HTTPS, without forging headers in production.
         import base64
         import hashlib
@@ -401,7 +443,7 @@ def execute(tmp):
         browser(
             "import https from 'node:https'; https.get('https://web:8443/api/v1/admin/pilot',{rejectUnauthorized:false},r=>{if(r.statusCode!==401)process.exit(1);r.resume()});"
         )
-        ticket = issue(sql, "ticket", "operator-lab")
+        ticket = proof()
         c("run", "--no-deps", "--rm", "-T", "browser", *(["site"] if SITE else []), stdin=ticket)
         assert (
             sql(
@@ -436,13 +478,16 @@ def execute(tmp):
           assert.equal(code,200);
         """
         )
+        if SITE:
+            helper = helper.replace("post('operator/login',{ticket})",
+                "post('auth/email/verify',{code:'314159'},true,'__Host-mail='+ticket)")
         browser(
             helper
             + """
           const launch=()=>post('admin/pilot',{action:'start',revision:2},true,cookie);
           assert.deepEqual((await Promise.all([launch(),launch()])).map(r=>r[0]).sort(),[200,409]);
         """,
-            issue(sql, "ticket", "operator-lab"),
+            proof(),
         )
         until(
             lambda: (
@@ -460,7 +505,7 @@ def execute(tmp):
             + """
           assert.equal((await post('admin/pilot',{action:'rollback',revision:3},true,cookie))[0],200);
         """,
-            issue(sql, "ticket", "operator-lab"),
+            proof(),
         )
         until(lambda: sql("select applied=4 and status='off' from pilot_route") == "t")
         assert inside("peer", "cat", "/tmp/registrar-confirmed") == before
@@ -469,7 +514,7 @@ def execute(tmp):
             + """
           assert.equal((await post('admin/pilot',{action:'start',revision:4},true,cookie))[0],200);
         """,
-            issue(sql, "ticket", "operator-lab"),
+            proof(),
         )
         until(
             lambda: (
@@ -494,7 +539,7 @@ def execute(tmp):
             + """
           assert.equal((await post('admin/pilot',{action:'rollback',revision:5},true,cookie))[0],200);
         """,
-            issue(sql, "ticket", "operator-lab"),
+            proof(),
         )
         until(lambda: sql("select applied=6 and status='off' from pilot_route") == "t")
         assert inside("peer", "cat", "/tmp/registrar-confirmed") == lost

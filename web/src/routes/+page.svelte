@@ -22,46 +22,66 @@
     typeof location !== "undefined" &&
     location.pathname.replace(/\/$/, "") === "/admin";
   let mailConfigured = $state(false);
+  let googleConfigured = $state(false);
+  let methods = $state<S["Methods"]>();
+  let linking = $state(false);
   const setupCopy = {
     ru: [
-      "Вход по почте пока не настроен.",
-      "Вход для администратора",
-      "Для отправки писем нужен доступ к Proton SMTP. В изолированной сети отправка отключена.",
-      "Настройки сохраняются без запуска звонков. Регистрация линии доступна в разделе Asterisk.",
+      "Вход пока не настроен.",
+      "Управление",
+      "Отправка кодов через Proton SMTP.",
+      "Регистрация линии выполняется отдельно.",
+      "Способы входа",
+      "Подключить Google",
+      "Подключить вход по почте",
+      "Подключено",
+      "Используйте тот же адрес. Сначала войдите по почте, если вы ещё не подключили Google.",
+      "Код из письма",
     ],
     it: [
-      "Accesso via email non ancora configurato.",
-      "Accesso amministratore",
-      "Per inviare email serve Proton SMTP. La rete isolata blocca l’invio.",
-      "Le impostazioni non attivano le chiamate. Registra la linea in Asterisk.",
+      "Accesso non configurato.",
+      "Amministrazione",
+      "Invio codici tramite Proton SMTP.",
+      "La registrazione della linea è separata.",
+      "Metodi di accesso",
+      "Collega Google",
+      "Collega email",
+      "Collegato",
+      "Usa lo stesso indirizzo. Se non hai collegato Google, accedi prima via email.",
+      "Codice email",
     ],
     en: [
-      "Email sign-in is not configured yet.",
-      "Administrator sign-in",
-      "Mail requires Proton SMTP. Delivery is blocked on the isolated network.",
-      "Saving settings does not enable calls. Register the line under Asterisk.",
+      "Sign-in is not configured.",
+      "Administration",
+      "Codes are sent via Proton SMTP.",
+      "Line registration is separate.",
+      "Sign-in methods",
+      "Connect Google",
+      "Connect email",
+      "Connected",
+      "Use the same address. Sign in by email first if you have not linked Google.",
+      "Email code",
     ],
   };
-  let operatorCode = $state("");
   const pilotCopy = {
     ru: [
       "Закрытый пилот · звонки отключены",
       "По приглашению",
-      "Одноразовый код администратора",
+      "Google",
       "Войти",
       "Только черновики. Звонки отключены.",
     ],
     it: [
       "Pilota privato · chiamate disattivate",
       "Solo su invito",
-      "Codice amministratore monouso",
+      "Google",
       "Accedi",
       "Solo bozze. Chiamate disattivate.",
     ],
     en: [
       "Private pilot · calls disabled",
       "Invitation only",
-      "One-time administrator code",
+      "Google",
       "Sign in",
       "Drafts only. Calls are disabled.",
     ],
@@ -82,6 +102,7 @@
   };
   let locale: keyof typeof copy = $state("ru");
   let pilot = $derived(pilotCopy[locale]);
+  let words = $derived(setupCopy[locale]);
   let t = $derived(copy[locale]);
   let mailStep = $state(0),
     address = $state(""),
@@ -93,7 +114,7 @@
       "Войти по email",
       "Адрес почты",
       "Получить код",
-      "Если адрес подходит, код придёт на почту. Введите его здесь в течение 5 минут. Для Google-аккаунта используйте Google.",
+      "Если адрес подходит, код придёт на почту. Введите его здесь в течение 5 минут.",
       "Код из письма",
       "Войти",
       "Отправить снова",
@@ -104,7 +125,7 @@
       "Accedi con email",
       "Indirizzo email",
       "Richiedi codice",
-      "Se l’indirizzo è abilitato, riceverai un codice. Inseriscilo qui entro 5 minuti. Per un account Google usa Google.",
+      "Se l’indirizzo è abilitato, riceverai un codice. Inseriscilo qui entro 5 minuti.",
       "Codice ricevuto",
       "Accedi",
       "Invia di nuovo",
@@ -115,7 +136,7 @@
       "Sign in with email",
       "Email address",
       "Send code",
-      "If eligible, you will receive a code. Enter it here within 5 minutes. For a Google account use Google.",
+      "If eligible, you will receive a code. Enter it here within 5 minutes.",
       "Email code",
       "Sign in",
       "Resend",
@@ -757,6 +778,10 @@
     return Object.hasOwn(statuses, value) ? statuses[value] : value;
   }
   function navigate(next: number) {
+    if (site && next === 14 && !adminEntry) {
+      location.assign("/admin");
+      return;
+    }
     accessKey = "";
     consent = false;
     historyAccess = false;
@@ -816,6 +841,11 @@
     } catch (e) {
       if (e === 401) {
         me = undefined;
+        methods = undefined;
+        if (site) {
+          location.replace("/");
+          return;
+        }
         editDelegation();
         grant = connection = line = a = undefined;
         audit = [];
@@ -854,8 +884,14 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
-    if (site && !adminEntry && !me)
-      mailConfigured = (await api("auth/options")).email;
+    if (site) {
+      const options = await api("auth/options");
+      mailConfigured = options.email;
+      googleConfigured = options.google;
+      methods = me?.workspace ? await api("auth/methods") : undefined;
+      if (adminEntry && me?.admin && !health) page = 14;
+      if (adminEntry && me?.workspace && !me.admin) location.replace("/");
+    }
     if (me?.workspace) {
       totals = await api("costs");
       if (!site) {
@@ -876,7 +912,7 @@
       a = await api("assistant");
       items = await api("calls");
     }
-    if (me?.admin) {
+    if (me?.admin && (!site || adminEntry)) {
       if (!me.workspace) page = 14;
       members = await api("admin/members");
       invites = await api("admin/invitations");
@@ -1002,31 +1038,6 @@
       {@render mast(closed[locale][0], "Call Secretary")}
       <p>{closed[locale][1]}</p>
     </section>
-  {:else if adminEntry && !me}
-    <article data-admin="login">
-      {@render mast(ed.admin, pilot[0])}
-      <form
-        onsubmit={preventDefault(() =>
-          run(async () => {
-            const ticket = operatorCode.trim();
-            operatorCode = "";
-            await api("operator/login", "POST", { ticket });
-            await refresh();
-          }),
-        )}
-      >
-        <label
-          >{pilot[2]}<input
-            type="password"
-            autocomplete="off"
-            required
-            bind:value={operatorCode}
-          /></label
-        >
-        <button disabled={busy}>{pilot[3]}</button>
-      </form>
-      <a href="/">{t[2]}</a>
-    </article>
   {:else if !me}
     <div class="hero">
       <section>
@@ -1045,14 +1056,17 @@
       </section>
       <article id="sign-in" tabindex="-1">
         <h2>{t[2]}</h2>
-        {#if site && !mailConfigured}
+        {#if site && googleConfigured && mailConfigured}<p>
+            {setupCopy[locale][8]}
+          </p>{/if}
+        {#if site && !mailConfigured && !googleConfigured}
           <p>{setupCopy[locale][0]}</p>
         {:else}
           <form
             onsubmit={preventDefault(() =>
               run(async () => {
                 if (mailStep) return;
-                if (site) {
+                if (site && !googleConfigured) {
                   mailStep = 1;
                   return;
                 }
@@ -1070,17 +1084,18 @@
               /></label
             >
             {#if !site}<p>{t[5]}</p>{/if}
-            {#if !site && !mailStep}<button disabled={busy}>{t[4]} →</button
+            {#if (!site || googleConfigured) && !mailStep}<button
+                disabled={busy}>{site ? "Google" : t[4]} →</button
               >{/if}
           </form>
           {#if !mailStep}
-            <p>
-              <button
-                class="light"
-                data-email="open"
-                onclick={() => (mailStep = 1)}>{mail[0]}</button
-              >
-            </p>
+            {#if !site || mailConfigured}<p>
+                <button
+                  class="light"
+                  data-email="open"
+                  onclick={() => (mailStep = 1)}>{mail[0]}</button
+                >
+              </p>{/if}
           {:else}
             <form
               onsubmit={preventDefault(() => {
@@ -1145,7 +1160,6 @@
             </form>
           {/if}
         {/if}
-        {#if site}<a href="/admin">{setupCopy[locale][1]}</a>{/if}
       </article>
     </div>
   {:else if me.workspace && connection?.pending}
@@ -1417,6 +1431,70 @@
     {:else if page === 13 && a && me.workspace}
       {@render mast(t[13], ed.private)}
       <div class="preferences">
+        {#if site && methods}
+          <article data-methods>
+            <h2>{words[4]}</h2>
+            <p>{methods.address}</p>
+            {#if methods.google}<p>Google · {words[7]}</p>
+            {:else if googleConfigured}
+              <button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    location.assign(
+                      (await api("auth/start", "POST", { link: true })).url,
+                    );
+                  })}>{words[5]}</button
+              >
+            {/if}
+            {#if methods.email}<p>Email · {words[7]}</p>
+            {:else if mailConfigured && !linking}
+              <button
+                disabled={busy}
+                onclick={() =>
+                  run(async () => {
+                    await api("auth/email/start", "POST", {
+                      email: methods?.address,
+                      link: true,
+                    });
+                    otp = "";
+                    linking = true;
+                  })}>{words[6]}</button
+              >
+            {:else if linking}
+              <form
+                onsubmit={preventDefault(() =>
+                  run(async () => {
+                    await api("auth/email/verify", "POST", { code: otp });
+                    otp = "";
+                    linking = false;
+                    await refresh();
+                  }),
+                )}
+              >
+                <label
+                  >{words[9]}<input
+                    required
+                    autocomplete="one-time-code"
+                    inputmode="numeric"
+                    pattern="[0-9]{6}"
+                    maxlength="6"
+                    bind:value={otp}
+                  /></label
+                >
+                <button disabled={busy}>{words[6]}</button>
+                <button
+                  type="button"
+                  class="light"
+                  onclick={() => {
+                    linking = false;
+                    otp = "";
+                  }}>{mail[7]}</button
+                >
+              </form>
+            {/if}
+          </article>
+        {/if}
         {#if totals}<article>
             <h2>{bill[0]} · {bill[13]}</h2>
             {#if totals.internal}<p>{sponsored}</p>{/if}

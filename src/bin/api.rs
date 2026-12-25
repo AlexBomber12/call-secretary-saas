@@ -29,6 +29,8 @@ mod outbound;
 mod personal;
 #[path = "../privacy.rs"]
 mod privacy;
+#[path = "../signin.rs"]
+mod signin;
 #[path = "../sip.rs"]
 mod sip;
 #[path = "../smtp.rs"]
@@ -49,6 +51,14 @@ async fn main() -> Result<()> {
         p
     };
     checkpoint::init(&p).await?;
+    if runtime::site() && std::env::args().nth(1).as_deref() == Some("owner-checkpoint") {
+        let owner: Uuid = sqlx::query_scalar(
+            "select id from accounts where issuer='local:operator' and admin and not disabled",
+        )
+        .fetch_one(&p)
+        .await?;
+        return checkpoint::record("owner-enroll", owner).await;
+    }
     let queue = p.clone();
     tokio::spawn(async move {
         loop {
@@ -156,19 +166,20 @@ async fn route(
             .find_map(|x| x.trim().strip_prefix("__Host-cs="))
             .unwrap_or_default(),
     );
-    if !sandbox() && (!runtime::site() || matches!(path, "operator/login" | "admin/pilot")) {
+    if !sandbox() && (!runtime::site() || path == "admin/pilot") {
         return operator::route(p, path, verb, &h, b, browser).await;
     }
     if runtime::site() {
-        let options = (verb, path) == ("GET", "auth/options");
-        if options || path.starts_with("auth/email/") {
-            let email = sqlx::query_scalar::<_, bool>(
-                "select exists(select from provider_profiles where target='smtp' and settings->>'provider'='proton')"
-            ).fetch_one(&p).await?;
-            if options {
-                return Ok(reply(json!({"email":email})));
+        let google = matches!(path, "auth/start" | "auth/callback");
+        if (verb, path) == ("GET", "auth/options") || google || path.starts_with("auth/email/") {
+            let options = signin::available(&p).await?;
+            if path == "auth/options" {
+                return Ok(reply(options));
             }
-            ensure!(email, "503");
+            ensure!(
+                options[if google { "google" } else { "email" }] == true,
+                "503"
+            );
         }
         // No webhook, OAuth client, carrier pairing or dial actions on the private site.
         ensure!(
@@ -177,6 +188,9 @@ async fn route(
                 "logout"
                     | "me"
                     | "enrollment/claim"
+                    | "auth/start"
+                    | "auth/callback"
+                    | "auth/methods"
                     | "auth/email/start"
                     | "auth/email/verify"
                     | "costs"
@@ -257,30 +271,41 @@ async fn route(
     }
     if verb == "POST" {
         if path == "auth/email/start" {
-            return mail::start(&p, &v).await;
+            return mail::start(&p, &v, &browser).await;
         }
         if path == "auth/email/verify" {
             let challenge = header("cookie")
                 .split(';')
                 .find_map(|x| x.trim().strip_prefix("__Host-mail="))
                 .unwrap_or_default();
-            return mail::verify(&p, &v, challenge).await;
+            return mail::verify(&p, &v, challenge, &browser).await;
         }
     }
     if path == "auth/start" && verb == "POST" {
         let (key, state, pkce, nonce) = (token(), token(), token(), token());
-        sqlx::query("insert into flows(browser,state,nonce,pkce,invite) values($1,$2,$3,$4,$5)")
-            .bind(hash(&key))
-            .bind(hash(&state))
-            .bind(&nonce)
-            .bind(&pkce)
-            .bind(v["invite"].as_str().filter(|s| !s.is_empty()).map(hash))
-            .execute(&p)
-            .await?;
-        return Ok(cookie(
-            reply(json!({"url":login(&state,&nonce,&pkce)?})),
-            &key,
-        ));
+        let linking = v["link"] == true;
+        let mut t = p.begin().await?;
+        if linking {
+            signin::candidate(&mut t, &browser, issuer()).await?;
+        }
+        sqlx::query(
+            "insert into flows(browser,state,nonce,pkce,invite,linking) values($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(if linking { browser } else { hash(&key) })
+        .bind(hash(&state))
+        .bind(&nonce)
+        .bind(&pkce)
+        .bind(v["invite"].as_str().filter(|s| !s.is_empty()).map(hash))
+        .bind(linking)
+        .execute(&mut *t)
+        .await?;
+        t.commit().await?;
+        let response = reply(json!({"url":login(&state,&nonce,&pkce)?}));
+        return Ok(if linking {
+            response
+        } else {
+            cookie(response, &key)
+        });
     }
     if path == "auth/callback" && verb == "GET" {
         let q = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
@@ -289,7 +314,7 @@ async fn route(
         let f = sqlx::query(
             "delete from flows where browser=$1 and state=$2 and expires>now() returning *",
         )
-        .bind(browser)
+        .bind(&browser)
         .bind(hash(q.get("state").map_or("", String::as_str)))
         .fetch_optional(&p)
         .await?
@@ -305,7 +330,10 @@ async fn route(
         let inv: Option<String> = f.get("invite");
         // Serialize session creation with member suspension, after the provider exchange.
         let mut callback = p.begin().await?;
-        let u = sqlx::query("select * from accounts where issuer=$1 and sub=$2 for share")
+        if f.get::<bool, _>("linking") {
+            signin::bind(&mut callback, &browser, issuer(), &sub, &email).await?;
+        }
+        let u = sqlx::query("select a.* from accounts a join login_identities l on l.uid=a.id where l.issuer=$1 and l.sub=$2 for share of a")
             .bind(issuer())
             .bind(&sub)
             .fetch_optional(&mut *callback)
@@ -359,6 +387,9 @@ async fn route(
         bail!("403")
     };
     let uid = uid.ok_or(anyhow::anyhow!("403"))?;
+    if (verb, path) == ("GET", "auth/methods") {
+        return Ok(reply(signin::methods(&mut tx, uid).await?));
+    }
     let parts = path.split('/').collect::<Vec<_>>();
     let mut out = json!({"ok":true});
     if path.starts_with("admin/") {

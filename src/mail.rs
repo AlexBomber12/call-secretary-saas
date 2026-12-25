@@ -1,8 +1,8 @@
+use super::signin::MAIL as ISS;
 use super::*;
 use anyhow::{anyhow, ensure};
 use hmac::Mac;
 use rand::Rng;
-const ISS: &str = "urn:family:email";
 
 fn default_sender() -> Result<String> {
     if sandbox() {
@@ -36,6 +36,11 @@ fn valid_sender(address: &str) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || c == b'-')
         })
         && (!sandbox() || domain == "example.invalid")
+}
+
+pub async fn configured(p: &PgPool) -> Result<bool> {
+    Ok(sqlx::query_scalar("select exists(select from provider_profiles where target='smtp' and settings->>'provider'='proton')")
+        .fetch_one(p).await?)
 }
 
 async fn current(t: &mut Tx) -> Result<V> {
@@ -232,7 +237,7 @@ pub async fn test(p: &PgPool, mut t: Tx, v: &V) -> Result<Response> {
     .await?;
     Ok(reply(json!({"outcome":outcome})))
 }
-pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
+pub async fn start(p: &PgPool, v: &V, session: &str) -> Result<Response> {
     let email = field(v, "email")?.trim().to_ascii_lowercase();
     let key = token();
     let browser = hash(&key);
@@ -240,18 +245,23 @@ pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
     let verifier = digest(&format!("mail-v1:{browser}:{code}"));
     let mut t = p.begin().await?;
+    let link = v["link"] == true;
+    if link {
+        let (_, address) = signin::candidate(&mut t, session, ISS).await?;
+        ensure!(address == email, "403");
+    }
     let valid_address = valid_sender(&email);
-    let inserted=valid_address && sqlx::query("insert into mail_codes(email,browser,verifier,invite,uid,access_version)
- select $1,$2,$3,case when a.id is null then $4 end,a.id,a.access_version
+    let inserted=valid_address && sqlx::query("insert into mail_codes(email,browser,verifier,invite,uid,access_version,link_session)
+ select $1,$2,$3,case when a.id is null then $4 end,a.id,a.access_version,$6
  from (select 1) x left join accounts a on lower(a.email)=$1
- where (a.id is not null and a.issuer=$5 and not a.disabled and not a.admin and a.ws is not null)
+ where (a.id is not null and not a.disabled and a.ws is not null and ($6::text is not null or exists(select from login_identities where uid=a.id and issuer=$5)))
  or (a.id is null and exists(select from invites where token=$4 and email=$1 and expires>now() and not used))
  on conflict(email) do update set browser=$2,verifier=$3,invite=excluded.invite,uid=excluded.uid,
- access_version=excluded.access_version,attempts=5,issued=now(),expires=excluded.expires,
+ link_session=excluded.link_session,access_version=excluded.access_version,attempts=5,issued=now(),expires=excluded.expires,
  sends=case when mail_codes.window_start<=now()-interval '1 hour' then 1 else mail_codes.sends+1 end,
  window_start=case when mail_codes.window_start<=now()-interval '1 hour' then now() else mail_codes.window_start end
  where mail_codes.issued<=now()-interval '1 minute' and (mail_codes.sends<5 or mail_codes.window_start<=now()-interval '1 hour')")
- .bind(&email).bind(&browser).bind(verifier).bind(invite).bind(ISS).execute(&mut *t).await?.rows_affected()==1;
+ .bind(&email).bind(&browser).bind(verifier).bind(invite).bind(ISS).bind(link.then_some(session)).execute(&mut *t).await?.rows_affected()==1;
     t.commit().await?;
     if inserted {
         let p = p.clone();
@@ -279,7 +289,7 @@ pub async fn start(p: &PgPool, v: &V) -> Result<Response> {
     Ok(r)
 }
 
-pub async fn verify(p: &PgPool, v: &V, raw: &str) -> Result<Response> {
+pub async fn verify(p: &PgPool, v: &V, raw: &str, session: &str) -> Result<Response> {
     let browser = hash(raw);
     let code = field(v, "code")?;
     let mut t = p.begin().await?;
@@ -302,14 +312,23 @@ pub async fn verify(p: &PgPool, v: &V, raw: &str) -> Result<Response> {
     let email = row.get::<&str, _>("email");
     let uid = row.get::<Option<Uuid>, _>("uid");
     let invite = row.get::<Option<String>, _>("invite");
+    if let Some(bound) = row.get::<Option<String>, _>("link_session") {
+        ensure!(bound == session, "403");
+        ensure!(
+            Some(signin::bind(&mut t, session, ISS, &hash(email), email).await?) == uid,
+            "403"
+        );
+    }
     let allowed = if let Some(id) = uid {
-        sqlx::query("select 1 from accounts where id=$1 and issuer=$2 and not disabled and not admin and access_version=$3 and email=$4 for share")
+        sqlx::query("select 1 from accounts a where a.id=$1 and exists(select from login_identities where uid=a.id and issuer=$2) and not disabled and access_version=$3 and email=$4 for share")
  .bind(id).bind(ISS).bind(row.get::<i32,_>("access_version")).bind(email).fetch_optional(&mut *t).await?.is_some()
     } else {
         sqlx::query("select 1 from invites where token=$1 and email=$2 and not used and expires>clock_timestamp() and not exists(select from accounts where lower(email)=$2)").bind(&invite).bind(email).fetch_optional(&mut *t).await?.is_some()
     };
     if !allowed {
-        t.commit().await?;
+        if row.get::<Option<String>, _>("link_session").is_none() {
+            t.commit().await?;
+        }
         bail!("403")
     }
     let k = token();

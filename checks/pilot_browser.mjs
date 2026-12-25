@@ -44,14 +44,26 @@ try {
    await page.goto(origin);
    await page.locator(".hero video").waitFor({state:"attached"});
    await page.locator("#sign-in").waitFor();
-   await page.locator('#sign-in a[href="/admin"]').click();
-   await page.waitForURL(origin+"/admin");
+   await page.goto(origin+"/admin");
+   assert.equal(await page.locator("[data-admin=login]").count(),0);
    const failed=[];
    page.on("response", r=>{
      if(r.url().includes("/api/v1/admin/") && !r.ok()) failed.push(new URL(r.url()).pathname);
    });
-   await page.locator("[data-admin=login] input").fill(ticket);
-   await page.locator("[data-admin=login] button").click();
+   await page.locator("[data-email=open]").click();
+   await page.locator("[data-email=address]").fill("owner@example.invalid");
+   await page.locator("[data-email=start]").click();
+   await page.locator("[data-email=code]").waitFor();
+   // Only the external mail proof is synthetic. The server verifies the
+   // browser, expiry, attempt count, account and role itself.
+   await page.context().addCookies([{url:origin,name:"__Host-mail",value:ticket,secure:true,httpOnly:true}]);
+   await page.locator("[data-email=code]").fill("314159");
+   await page.locator("[data-email=verify]").click();
+   await page.locator("[data-admin=members]").waitFor();
+   await page.goto(origin);
+   await page.locator("nav.primary button").nth(1).click();
+   await page.locator("[data-methods]").getByText("owner@example.invalid").waitFor();
+   await page.locator("nav.primary button").nth(3).click();
    await page.locator("[data-admin=members]").waitFor();
    const form=page.locator("article").filter({has:page.locator("input[type=email]")});
    await form.locator("input[type=email]").fill("member@example.invalid");
@@ -80,7 +92,8 @@ try {
  await page.getByText("Подтвердить",{exact:true}).click();
  await page.getByText("АТС выключена",{exact:true}).waitFor();
  await page.getByText("Выйти",{exact:true}).click();
- await page.locator("input").waitFor();
+ if(process.argv[2]==="site") await page.locator('a[href="/admin"]').last().waitFor();
+ else await page.locator("input").waitFor();
  }
 } catch(error) {
  const line=String(error.stack).match(/pilot_browser\.mjs:(\d+):/);

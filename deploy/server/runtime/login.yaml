@@ -1,0 +1,19 @@
+services:
+  api:
+    networks: [edge, identity]
+  identity-relay:
+    image: nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    user: nginx
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 443
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes: ["./identity.cfg:/etc/nginx/nginx.conf:ro"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"]
+    networks: [identity, identity_out]
+networks:
+  identity: {internal: true}
+  identity_out: {internal: false}

@@ -84,6 +84,11 @@ assert verify(member2,code)==200
 assert verify(member2,code)==403
 assert member2.get(BASE+"auth/methods").json()["email"]
 assert member2.get(BASE+"admin/members").status_code==403
+time.sleep(61)  # real mailbox resend cooldown
+again = requests.Session()
+assert verify(again, mail(again,62)) == 200
+assert again.get(BASE+"assistant").json() == member2.get(BASE+"assistant").json()
+assert again.get(BASE+"admin/members").status_code==403
 assert post(op,"admin/members/"+next(x["id"] for x in op.get(BASE+"admin/members").json() if x["email"]=="u61@example.invalid")+"/access",disabled=True,version=0).ok
 assert linked.get(BASE+"me").status_code == 401
 s, callback = callback_for(61)

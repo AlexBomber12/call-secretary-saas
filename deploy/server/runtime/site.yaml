@@ -3,12 +3,15 @@ services:
     environment:
       MODE: site
       ORIGIN: https://calls.alexbomber.com
-    secrets: [site-proof, vault-root]
+    secrets: [site-proof, vault-root, google-A, google-client, smtp-A]
   web:
     build: {target: siteweb}
     networks:
       edge:
         aliases: [calls.alexbomber.com]
 secrets:
+  google-A: {file: "${PILOT_KEYS:?private directory required}/google-A"}
+  google-client: {file: "${PILOT_KEYS:?private directory required}/google-client"}
+  smtp-A: {file: "${PILOT_KEYS:?private directory required}/smtp-A"}
   site-proof: {file: "${PILOT_KEYS:?private directory required}/site-proof"}
   vault-root: {file: "${PILOT_KEYS:?private directory required}/vault-root"}

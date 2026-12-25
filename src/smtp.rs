@@ -55,8 +55,17 @@ pub async fn submit(
             anyhow::bail!("disabled")
         }
     } else {
+        use secretary::runtime;
         let host = "smtp.protonmail.ch";
-        (host, 587, TlsParameters::new(host.into())?)
+        (
+            if runtime::site() {
+                "identity-relay"
+            } else {
+                host
+            },
+            if runtime::site() { 1587 } else { 587 },
+            TlsParameters::new(host.into())?,
+        )
     };
     let client = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)?
         .port(port)
