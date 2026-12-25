@@ -32,10 +32,11 @@ Invite email internal:b? outbound_only:b?
 Issued invite id:u
 Inventory did ingress secret_ref shared:b?
 Transition state reason ver:i cancelled:b?
-Start invite?
+Start invite? link:b?
+Methods email:b google:b address
 OAuthPending pending:b client ticket
 Decision ticket allow:b history:b?
-EmailStart email invite?
+EmailStart email invite? link:b?
 EmailVerify code
 URL url
 Challenge code
@@ -119,6 +120,7 @@ post oauth/consent URL Decision
 post auth/email/start Status EmailStart
 post auth/email/verify Status EmailVerify
 get auth/callback
+get auth/methods Methods
 post logout
 get me Me
 post enrollment/claim Claim
@@ -245,7 +247,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="Family Secretary", version="1.17.0"),
+            info=dict(title="Family Secretary", version="1.18.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

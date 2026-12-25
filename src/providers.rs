@@ -19,11 +19,23 @@ pub fn issuer() -> &'static str {
         "https://accounts.google.com"
     }
 }
+pub fn google_configured() -> bool {
+    let id = client();
+    !id.is_empty()
+        && (sandbox()
+            || (id.ends_with(".apps.googleusercontent.com")
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))))
+}
 fn client() -> String {
     if sandbox() {
         "family-test".into()
     } else {
-        env("GOOGLE_ID")
+        std::fs::read_to_string("/run/secrets/google-client")
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
     }
 }
 fn callback() -> String {
@@ -78,7 +90,21 @@ pub async fn exchange(p: &PgPool, code: &str, nonce: &str, pkce: &str) -> Result
             vault::read(p, "google").await?,
         )
     };
-    let h = http()?;
+    let h = if runtime::site() {
+        let relay = tokio::net::lookup_host(("identity-relay", 443))
+            .await?
+            .next()
+            .ok_or(anyhow::anyhow!("relay unavailable"))?;
+        Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(8))
+            .resolve("oauth2.googleapis.com", relay)
+            .resolve("www.googleapis.com", relay)
+            .build()?
+    } else {
+        http()?
+    };
     let res = h
         .post(url)
         .form(&[

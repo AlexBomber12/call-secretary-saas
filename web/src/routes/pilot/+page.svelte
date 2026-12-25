@@ -87,8 +87,9 @@
 <svelte:head><title>Call Secretary · АТС</title></svelte:head>
 <main>
   <header>
-    {#if import.meta.env.VITE_SERVER_SITE === "1"}<a href="/admin"
-        >Call Secretary</a
+    {#if import.meta.env.VITE_SERVER_SITE === "1"}<a
+        data-sveltekit-reload
+        href="/admin">Call Secretary</a
       >{:else}Call Secretary{/if} <span>01 / Пилот</span>
   </header>
   <h1>Телефонная линия</h1>
@@ -132,6 +133,8 @@
         >
       {/if}
     </section>
+  {:else if import.meta.env.VITE_SERVER_SITE === "1"}
+    <a data-sveltekit-reload href="/admin">Войти в Call Secretary</a>
   {:else}
     <form
       onsubmit={(event) => {

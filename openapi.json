@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Family Secretary",
-    "version": "1.17.0"
+    "version": "1.18.0"
   },
   "servers": [
     {
@@ -254,6 +254,33 @@
           },
           "303": {
             "description": "Browser redirect"
+          }
+        }
+      }
+    },
+    "/auth/methods": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Methods"
+                }
+              }
+            }
           }
         }
       }
@@ -3582,9 +3609,31 @@
         "properties": {
           "invite": {
             "type": "string"
+          },
+          "link": {
+            "type": "boolean"
           }
         },
         "required": []
+      },
+      "Methods": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "google": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "google",
+          "address"
+        ]
       },
       "OAuthPending": {
         "type": "object",
@@ -3631,6 +3680,9 @@
           },
           "invite": {
             "type": "string"
+          },
+          "link": {
+            "type": "boolean"
           }
         },
         "required": [
