@@ -1,6 +1,6 @@
 # Outbound questions and chat feedback
 
-Scope extension to the offline family beta. One question, individual approval or a bounded personal delegation, one call to a synthetic answering endpoint. No PSTN, carrier registration, scheduled redial, paid model, public webhook or hosted-chat activation. No money, booking, voicemail detection, contact lookup or actions on the called party's behalf.
+Scope extension to the offline family beta. One question, individual approval or a bounded personal delegation, one call to a synthetic answering endpoint. No PSTN, carrier registration, scheduled redial, paid model, public webhook or hosted-chat activation. No money, unrestricted booking, voicemail detection, contact lookup or actions on the called party's behalf.
 
 ## Member and chat
 
@@ -65,3 +65,19 @@ After [lab preparation](LAB.md), use `python checks/matrix.py --extensions` to l
 * R05 denies witness insertion after the file append. Startup must refuse a mismatched prefix. Stop writers and isolate both stores. Preserve copies and compare the last independently verified length and digest with the local prefix. Reconcile all later restrictions and deletions against independent records under operator review in an isolated restore. Keep logins and delivery disabled until verified. Never truncate the ledger or fabricate a witness to resume service.
 
 For an offline upgrade stop admission, drain calls and stop both services before applying 017 then 018. Legacy slots conservatively assume media began. Restart matching binaries and gateway together. Before rollback stop writers, verify a matching independent receipt and an empty pending_restrictions table, disable all delegation and disconnect grants. Use an isolated pre-upgrade backup with the matching binaries and replay restrictions following the restore procedure. Never restore an older grant or run mixed versions. No live pilot step is authorized by these checks.
+
+## One-use reservations
+
+In the simulator, enter the fictional international number and a specific instruction such as “Book one free table for two on Friday at 19:00 only”. Tick the booking option. Saving creates a draft. The owner can run it once using the simulation button. The public pilot still saves drafts only.
+
+For chat, enable the same option on the exact pair under My AI. Set `booking: true` at creation and start. Keep the existing private reference, subscription, generation, version, policy and spend checks. A match needs no additional website action. Starting consumes that permission atomically, even if dispatch later becomes uncertain. A fresh UUID cannot reuse it. Stale settings cannot silently restore it. Each new booking needs new authority. Old grants and tasks stay inquiry-only. Editing a booking through MCP is disabled.
+
+The voice assistant must stay within the brief and seek verbal confirmation. Changed terms, unknown constraints, payment, deposits, penalties, changes and cancellations cannot be accepted. Speech and model interpretation remain probabilistic. A verbal report is no external booking receipt. Require a separate live quality review before enabling carrier traffic.
+
+`completed` describes the reply. `resolution` distinguishes a verbal `confirmed` report, a `proposed` alternative and `unverified`. Confirmation requires an exact played request and last reply, complete transport and a positive model assessment of acceptance and matching terms without financial obligation. Missing or reordered evidence fails closed. Even a goodbye after confirmation may require manual verification. Do not retry on ambiguity.
+
+Needs attention shows partial, unknown and unresolved booking replies in loaded pages. Load older pages with `X-Cursor`. Continue copies editable text only. Recheck uncertain outcomes before authorizing any action. `source_task` links a new owner draft to an unresolved task within its workspace. No automatic call, inherited number, chat subscription or permission.
+
+Apply `028_booking.sql` after 027 before switching the API and voice binaries together. Existing installations require a coordinated upgrade. The earlier web-only replacement is insufficient. Stop dispatch, drain pending work and preserve the database before upgrades. On rollback keep starts disabled and restore a matching pre-upgrade snapshot in isolation. Reconcile all ambiguous attempts and consumed grants before reopening. Never run old dispatch code on new grants.
+
+Run `python3 offline/compose.py test` for Q07–Q08 and the media isolation controls, `cargo test reservation_tests` for evidence rejection, the web Playwright suite for delegation and continuation, and `python3 checks/pilot_runtime.py --site` for the delayed-login case. Only synthetic peers exercise the booking path.
