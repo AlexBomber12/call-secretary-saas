@@ -53,6 +53,43 @@ class Release(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     d.existing_connector(current,publish)
 
+    def test_retired_origin(self):
+        old,new=Mock(),Mock()
+        old.need.side_effect=publish.need
+        old.HOST="previous.invalid"
+        with patch.object(d.socket,"getaddrinfo",return_value=[object()]):
+            with self.assertRaises(RuntimeError): d.retired_origin(old)
+        with patch.object(d.socket,"getaddrinfo",side_effect=d.socket.gaierror(d.socket.EAI_AGAIN,"retry")):
+            with self.assertRaises(d.socket.gaierror): d.retired_origin(old)
+        with patch.object(d.socket,"getaddrinfo",side_effect=d.socket.gaierror(d.socket.EAI_NONAME,"missing")):
+            d.retired_origin(old)
+        with tempfile.TemporaryDirectory() as td,patch.object(d,"STATE",Path(td)),patch.object(d,"retired_origin"):
+            old.NEW=["old"]
+            new.NEW=["new"]
+            old.UPDATE=new.UPDATE=["update"]
+            old.preflight.return_value="off"
+            new.verify_public.side_effect=RuntimeError("Access missing")
+            with self.assertRaises(RuntimeError): d.switch(old,new,"off","owner","sender",retired=True)
+            old.run.assert_not_called()
+            new.verify_public.side_effect=None
+            with patch.object(d.login,"migrate"),patch.object(d.login,"verify",side_effect=RuntimeError("TLS")):
+                with self.assertRaisesRegex(RuntimeError,"TLS"):
+                    d.switch(old,new,"off","owner","sender",retired=True)
+            old.local_check.assert_called_once()
+            old.verify_public.assert_not_called()
+            self.assertNotIn(old.NEW+d.CONNECT,[i.args[0] for i in old.run.call_args_list])
+            self.assertFalse((d.STATE/"switching").exists())
+
+    def test_invalid_marker_no_reconnect(self):
+        with tempfile.TemporaryDirectory() as td,patch.object(d,"STATE",Path(td)):
+            old,new=Mock(),Mock()
+            old.NEW=new.NEW=["compose"]
+            old.UPDATE=["update"]
+            (d.STATE/"switching").write_bytes(b"partial")
+            with self.assertRaises(RuntimeError): d.restore(old,new)
+            old.verify_public.assert_not_called()
+            self.assertTrue((d.STATE/"switching").exists())
+
     def test_disconnect_before_state_check(self):
         old,new=Mock(),Mock()
         new.NEW=["new"]

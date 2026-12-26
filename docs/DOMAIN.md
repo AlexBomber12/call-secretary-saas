@@ -40,3 +40,18 @@ Only the pinned ticket installation is supported. Run the new `deploy/server/dom
 Use `reuse` instead of `install` after the same check. Keep the original application destinations and add the same four protected paths under hellofor.me with the same single-owner policy before routing. Leave the root, login and callback public. Confirm the anonymous challenges. Remove only the two confirmed apex parking addresses. Add an additional published route to the existing tunnel with the HTTPS, Host, SNI and CA settings above. Do not change the existing route or install another connector.
 
 The existing token is mounted directly from site-v1/connector. Keep site-v1 even after success. No token prompt or DNS changes occur in reuse mode. Only one origin certificate and website are active at a time. Expect an origin error on the inactive hostname. The old route is for rollback, not redirection. Rollback uses the same command as above. Use the verified transactional sender for Proton submission and test inbox delivery and Google linking manually. No carrier operations are part of this procedure.
+
+## Recovery when the previous public hostname is already retired
+
+Only after separately confirming the old DNS and ingress have been removed, use
+`retired` instead of `check` and `reuse` in an interactive owner terminal. This
+mode requires the previous name to return EAI_NONAME, verifies the previous
+local TLS origin, service images and disabled line, then checks the new Access
+challenge before prompts and again before switching. It refuses to overwrite a
+pending switch. Run in tmux to survive a lost client. Reattach to the original
+session before considering another run. Never log the interactive inputs.
+
+Rollback in this mode restores the old local site and API with the connector
+stopped. The previous hostname is not publicly restored. The additive database
+changes remain. After fixing the cause, the same retired mode accepts the
+stopped connector. Keep site-v1 and its protected connector file.
