@@ -87,7 +87,7 @@ export const notices: Record<
       ],
       [
         "Lingua",
-        "Quando scegli la lingua salviamo la preferenza locale nella memoria locale del browser fino a quando la cambi o cancelli i dati del sito.",
+        "Quando scegli la lingua salviamo la preferenza locale nella memoria locale del browser fino a quando la cambi o cancelli i dati del sito. Alla chiusura dell’avviso salviamo notice-v1 finché non cancelli i dati.",
       ],
       [
         "Servizi esterni e scelte",
@@ -179,7 +179,7 @@ export const notices: Record<
       ],
       [
         "Язык",
-        "Когда вы выбираете язык, браузер сохраняет настройку locale в локальном хранилище, пока вы не измените её или не удалите данные сайта.",
+        "Когда вы выбираете язык, браузер сохраняет настройку locale в локальном хранилище, пока вы не измените её или не удалите данные сайта. Закрытие уведомления сохраняется там же как notice-v1 до удаления данных.",
       ],
       [
         "Внешние сервисы и ваш выбор",
@@ -271,7 +271,7 @@ export const notices: Record<
       ],
       [
         "Language",
-        "When you choose a language, your browser saves the locale preference in local storage until you change it or clear site data.",
+        "When you choose a language, your browser saves the locale preference in local storage until you change it or clear site data. Dismissing the notice saves notice-v1 there until you clear site data.",
       ],
       [
         "External services and choices",

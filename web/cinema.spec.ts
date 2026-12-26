@@ -87,3 +87,15 @@ for (const lang of ["it", "ru", "en"])
       await reader.close();
     },
   );
+
+test("Storage notice is dismissible and stays dismissed", async ({ page }) => {
+  await page.route("**/api/v1/me", (r) => r.fulfill({ status: 401, json: {} }));
+  await page.goto(base);
+  const notice = page.locator("[data-storage]");
+  await expect(notice.locator("a")).toHaveAttribute("href", "/ru/cookies.html");
+  await notice.locator("button").click();
+  await page.reload();
+  await expect(page.locator("[data-story]")).toHaveCount(3);
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator("footer a[href='/ru/cookies.html']")).toBeVisible();
+});

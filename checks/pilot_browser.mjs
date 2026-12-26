@@ -64,6 +64,26 @@ try {
    assert.equal(await page.locator("video").count(),1);
    await page.keyboard.press("Escape");
    await page.locator("#sign-in").waitFor({state:"detached"});
+   let release;
+   const pending=new Promise(done=>{release=done});
+   await page.route("**/api/v1/auth/email/start",async route=>{
+     await pending;
+     await route.fulfill({status:200,json:{}});
+   },{times:1});
+   await page.locator('header a[href="/login"]').click();
+   await page.locator("[data-email=open]").click();
+   await page.locator("[data-email=address]").fill("delayed@example.invalid");
+   const started=page.waitForRequest(r=>r.url().endsWith("/auth/email/start"));
+   await page.locator("[data-email=start]").click();
+   await started;
+   await page.keyboard.press("Escape");
+   await page.locator("#sign-in").waitFor({state:"detached"});
+   await page.locator('header a[href="/login"]').click();
+   const handled=page.waitForResponse(r=>r.url().endsWith("/auth/email/start"));
+   release();
+   await (await handled).finished();
+   await page.locator("[data-email=open]:enabled").waitFor();
+   assert.equal(await page.locator("[data-email=code]").count(),0);
    await page.goto(origin+"/login");
    await page.locator("[data-email=open]").waitFor();
    assert.equal(await page.locator("video").count(),0);

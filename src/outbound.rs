@@ -18,7 +18,9 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
         .filter(|x| *x > 0)
         .ok_or(anyhow::anyhow!("422"))?;
     let destination = v["destination"].as_str().unwrap_or_default();
-    if !valid(destination) || v.as_object().map(|m| m.len()) != Some(2) {
+    if !valid(destination)
+        || v.as_object().map(|m| m.len()) != Some(2 + usize::from(v.get("booking").is_some()))
+    {
         bail!("422")
     }
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")
@@ -43,7 +45,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
          from assignments a join lines l on l.id=a.line and l.ver=a.ver
          join accounts u on u.ws=a.ws join assistants s on s.ws=a.ws
          where t.ws=$1 and t.id=$2 and t.version=$3 and t.state='draft'
-         and t.destination=$4 and (t.destination='700' or not exists(select from lines where did=t.destination))
+         and t.booking=$7 and t.destination=$4 and (t.destination='700' or not exists(select from lines where did=t.destination))
          and (t.origin_generation is null or exists(select from ai_subscriptions s where s.ws=t.ws
               and s.task=t.id and s.generation=t.origin_generation and s.expires>clock_timestamp() for share))
          and a.ws=t.ws and a.ended is null and ((not a.pooled and l.state='active') or (a.pooled and a.id=$6 and l.state='outbound')) and not u.disabled
@@ -55,7 +57,7 @@ pub async fn approve(tx: &mut Tx, w: Uuid, id: Uuid, v: &V, delegated: Option<i6
     )
     .bind(w)
     .bind(id)
-    .bind(version).bind(destination).bind(delegated).bind(pool_id)
+    .bind(version).bind(destination).bind(delegated).bind(pool_id).bind(personal::booking(v)?)
     .fetch_optional(&mut **tx)
     .await?;
     request.ok_or(anyhow::anyhow!("409"))

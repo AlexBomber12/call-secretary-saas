@@ -27,6 +27,7 @@ struct Call {
     at: Instant,
     settings: V,
     approved: Option<String>,
+    booking: bool,
     assignment: Uuid,
 }
 type Pending = Arc<Mutex<HashMap<Uuid, Call>>>;
@@ -190,17 +191,19 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         at,
         settings: V::Null,
         approved: None,
+        booking: false,
         assignment,
     };
     c.approved = if v["outbound"] == true {
         ensure!(sandbox() && row.get::<&str, _>("state") == "active");
-        let (question,number):(String,String)=sqlx::query_as("select title,destination from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
+        let (question,number,booking):(String,String,bool)=sqlx::query_as("select title,destination,booking from approved_outbound where attempt=$1 and assignment=$2 and line_version=$3")
             .bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).fetch_one(&mut *t).await?;
         if reserve_only {
             ensure!(v["destination"] == number);
         } else {
             ensure!(v["target_hash"] == hash(&number));
         }
+        c.booking = booking;
         Some(question)
     } else {
         None
@@ -477,6 +480,9 @@ async fn conversation(
         None => session(&c.settings, c.approved.as_deref()),
     };
     let mut start = start;
+    if c.booking {
+        authorize_booking(&mut start)?;
+    }
     if std::env::var_os("CS_PRECALL_PROBE").is_some() {
         ensure!(probe == Some(voice_profile::Profile::Live12));
         ensure!(std::env::var("CS_PRECALL_PROBE").as_deref() == Ok("1"));
@@ -553,6 +559,7 @@ async fn conversation(
         ),
     };
     let mut speaking: Option<String> = None;
+    let mut booking_order = std::collections::VecDeque::new();
     let mut pending = std::collections::HashSet::<String>::new();
     let mut idle = Instant::now();
     let mut ready = false;
@@ -677,7 +684,7 @@ async fn conversation(
            saying_goodbye=false;
            prompt=&[];
            speaking=Some(item.to_owned());
-           pending.insert(item.to_owned());
+           if pending.insert(item.to_owned()) && c.booking { booking_order.push_back(item.to_owned()); }
            ensure!(pending.len()<=64);
            idle=Instant::now();
            if closing {continue;}
@@ -691,7 +698,7 @@ async fn conversation(
           let item=v["item_id"].as_str().ok_or(anyhow::anyhow!("missing item"))?;
           ensure!(!item.is_empty() && item.len()<=256);
           if speaking.as_deref()==Some(item){speaking=None;}
-          pending.insert(item.to_owned());
+          if pending.insert(item.to_owned()) && c.booking { booking_order.push_back(item.to_owned()); }
           ensure!(pending.len()<=64);
         },
         "input_audio_buffer.speech_stopped"=>{
@@ -729,6 +736,8 @@ async fn conversation(
         ensure!(!profile.live());
         if probe.is_some(){responses.transcript()?;}
         let item=v["item_id"].as_str().unwrap_or_default();
+        // Never allow late recognition of an earlier assent to override a correction.
+        if c.booking {ensure!(booking_order.pop_front().as_deref()==Some(item));}
         pending.remove(item);
         if speaking.as_deref()==Some(item){speaking=None;}
         if speaking.is_none(){idle=Instant::now();}

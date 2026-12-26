@@ -1278,7 +1278,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "X-Cursor"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1310,6 +1312,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF": string;
+                    "X-Cursor"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -3254,6 +3257,7 @@ export interface components {
         Permission: {
             number: string;
             question: string;
+            booking?: boolean;
         };
         Delegation: {
             /** Format: uuid */
@@ -3286,6 +3290,11 @@ export interface components {
         Task: {
             /** Format: uuid */
             id: string;
+            booking: boolean;
+            /** @enum {string|null} */
+            resolution: "confirmed" | "proposed" | "unverified" | null;
+            /** Format: uuid */
+            source_task?: string;
             /** Format: uuid */
             source_call?: string;
             created: string;
@@ -3308,6 +3317,9 @@ export interface components {
             destination?: string;
             /** Format: uuid */
             source_call?: string;
+            /** Format: uuid */
+            source_task?: string;
+            booking?: boolean;
         };
         SavedTask: {
             /** Format: uuid */
@@ -3317,11 +3329,13 @@ export interface components {
             version: number;
             /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
             destination: string;
+            booking?: boolean;
         };
         ApproveTask: {
             version: number;
             /** @description Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only. */
             destination: string;
+            booking?: boolean;
         };
         Cancel: {
             version: number;

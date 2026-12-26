@@ -129,6 +129,9 @@ reset=a.get(BASE+"mcp/delegation").json()
 assert not reset["enabled"] and reset["used_calls"]==1 and reset["used_micro_eur"]==341
 print("PASS Q05 replacing a grant resets permission and retains same-day usage")
 
+from chat_results import booking_check
+booking_check(a,b,tool,rpc,post,wait,peer,BASE)
+
 if os.getenv("VM_ONLY") == "ramfs":
     import subprocess
 
