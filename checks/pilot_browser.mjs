@@ -59,7 +59,7 @@ try {
    for(const slug of ["support","terms","privacy","refunds","cookies"]){
      const result=await page.request.get(origin+"/it/"+slug+".html");
      assert.equal(result.status(),200);
-     assert((await result.text()).includes("mailto:callsecretary@alexbomber.com"));
+     assert((await result.text()).includes("mailto:support@hellofor.me"));
    }
    await page.goto(origin+"/admin");
    assert.equal(await page.locator("[data-admin=login]").count(),0);

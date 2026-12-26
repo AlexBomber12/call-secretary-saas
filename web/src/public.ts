@@ -1,4 +1,4 @@
-export const support = "callsecretary@alexbomber.com";
+export const support = "support@hellofor.me";
 export const pages = [
   "support",
   "privacy",

@@ -60,7 +60,7 @@ for (const lang of ["it", "ru", "en"])
         await expect(reader.locator("main")).toHaveAttribute("lang", lang);
         await expect(
           reader
-            .locator('a[href="mailto:callsecretary@alexbomber.com"]')
+            .locator('a[href="mailto:support@hellofor.me"]')
             .first(),
         ).toBeVisible();
         expect(
