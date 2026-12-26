@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "discovery": "node qa/discovery.mjs",
+    "lighthouse": "node qa/lighthouse.mjs",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "prettier --check src --plugin prettier-plugin-svelte",
     "build": "vite build",

@@ -90,6 +90,14 @@ jobs:
           npm run lint
           npm run build
           npx --no-install playwright test
+      - name: Audit public discovery on anonymous fixtures
+        working-directory: web
+        run: |
+          npm ci --prefix qa --ignore-scripts --no-audit
+          VITE_SERVER_SITE=1 npm run build
+          npm run discovery
+          npm run lighthouse
+          python3 -B ../checks/test_discovery.py
       - name: Test closed pilot page
         working-directory: web
         run: |
