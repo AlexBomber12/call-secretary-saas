@@ -53,7 +53,12 @@ try {
     if (home) {
       const text = await p.locator("main").innerText();
       assert.match(text, /ChatGPT/);
-      assert.match(text, /отключены|disattivate|disabled/i);
+      assert.doesNotMatch(text, /отключены|disattivate|disabled/i);
+      assert.equal(await p.locator("[data-invite]").count(), 1);
+      assert.match(
+        await p.locator("footer").innerText(),
+        /приглашению|invito|invitation/i,
+      );
       assert.equal(
         JSON.parse(
           await p.locator('script[type="application/ld+json"]').textContent(),
@@ -92,6 +97,64 @@ try {
       console.error(url, problems);
       process.exitCode = 1;
     }
+  }
+  for (const [lang, width] of [
+    ["ru", 320],
+    ["en", 1366],
+    ["it", 390],
+  ]) {
+    const c = await browser.newPage({
+      viewport: { width, height: 760 },
+      reducedMotion: "reduce",
+    });
+    c.setDefaultTimeout(4000);
+    const sent = [];
+    await c.route("**/interest", async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: sent.length === 1 ? 503 : 202, body: "" });
+    });
+    await c.goto(base + (lang === "ru" ? "/" : "/" + lang + "/"));
+    const button = c.locator("[data-invite]");
+    await button.click();
+    const modal = c.locator("dialog[open]");
+    await modal.waitFor();
+    assert.match(await modal.innerText(), /отключены|disattivate|disabled/i);
+    assert(await modal.evaluate((e) => e.scrollWidth <= e.clientWidth));
+    await c.addScriptTag({ path: "qa/node_modules/axe-core/axe.min.js" });
+    assert.deepEqual(
+      await c.evaluate(async () =>
+        (
+          await window.axe.run(document.querySelector("dialog"), {
+            runOnly: {
+              type: "tag",
+              values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+            },
+          })
+        ).violations.map((v) => v.id),
+      ),
+      [],
+    );
+    await c.screenshot({ path: "test-results/invite-" + lang + ".png" });
+    await modal.locator("input[type=email]").fill("tester@example.invalid");
+    await modal.locator("button[type=submit]").click();
+    assert.equal(sent.length, 0);
+    await modal.locator("select").selectOption("both");
+    await modal.locator("input[type=checkbox]").check();
+    await modal.locator("button[type=submit]").click();
+    await modal.locator("[role=alert]").waitFor();
+    await modal.locator("button[type=submit]").click();
+    await modal.locator("[data-received]").waitFor();
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1], {
+      email: "tester@example.invalid",
+      locale: lang,
+      need: "both",
+      consent: true,
+    });
+    await c.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    assert(await button.evaluate((e) => document.activeElement === e));
+    await c.close();
   }
   await a.goto(base + "/");
   await a.locator("header select").selectOption("it");

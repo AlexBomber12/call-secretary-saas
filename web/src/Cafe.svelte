@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Invite from "./Invite.svelte";
   import clip from "./cafe.webm";
   import { cinema } from "./cinema";
   import poster from "./cafe.jpg";
-  let { locale, badge }: { locale: "ru" | "it" | "en"; badge: string } =
-    $props();
+  let {
+    locale,
+    badge,
+    close,
+  }: { locale: "ru" | "it" | "en"; close: string; badge: string } = $props();
   const copy = {
     ru: ["Пауза", "Воспроизвести видео"],
     it: ["Pausa", "Riproduci video"],
@@ -52,12 +56,17 @@
     onerror={() => (failed = true)}
   ></video>
   <div class="caption">
-    <small data-sandbox>{badge}</small>
+    {#if badge}<small data-sandbox>{badge}</small>{/if}
     <h1>
       {cinema[locale].heading[0]}<br />{cinema[locale].heading[1]}<span>.</span>
     </h1>
     <p>{cinema[locale].lead}</p>
-    <a href="#example">{cinema[locale].demo}　↓</a>
+    {#if badge}<a href="#example">{cinema[locale].demo}　↓</a>{:else}
+      <div class="choices">
+        <Invite {locale} {close} /><a href="#example">{cinema[locale].demo} ↓</a
+        >
+      </div>
+    {/if}
   </div>
   {#if !failed}
     <button
@@ -196,6 +205,35 @@
     }
     button {
       bottom: 10svh;
+    }
+  }
+  .choices {
+    display: flex;
+    align-items: center;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+    margin-top: 24px;
+    padding-right: 60px;
+  }
+  .choices a {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 15px;
+    padding: 0 4px;
+    background: none;
+    border: none;
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
+  @media (max-width: 760px) {
+    .choices {
+      margin-top: 16px;
+      gap: 6px 12px;
+    }
+    .choices a {
+      font-size: 14px;
     }
   }
 </style>

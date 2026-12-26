@@ -24,6 +24,10 @@ export const notices: Record<
         "Il titolare del trattamento è Aleksei Ratnikov, Italia. Per informazioni sul trattamento o richieste relative ai tuoi dati, usa l’indirizzo sopra, anche se non sei iscritto.",
       ],
       [
+        "Richiesta di invito",
+        "Con il tuo consenso conserviamo email, eventuale preferenza sulle chiamate, lingua, data e versione del consenso fino a 90 giorni per valutare la domanda e contattarti per un invito. Nessuna newsletter. Puoi revocare il consenso e chiedere la cancellazione scrivendo a support@hellofor.me.",
+      ],
+      [
         "Accesso e servizio",
         "Per gestire l’invito, autenticarti e fornire il servizio richiesto trattiamo email, identificativo di accesso, preferenze, numeri e bozze che inserisci. L’email può provenire da chi ti invita o da Google se scegli questo accesso. Senza un identificativo non puoi accedere all’area privata. La base è l’esecuzione del servizio richiesto o delle misure precontrattuali.",
       ],
@@ -116,6 +120,10 @@ export const notices: Record<
         "Оператор персональных данных — Aleksei Ratnikov, Италия. Обратиться по поводу обработки данных можно по адресу выше, даже если у вас нет аккаунта.",
       ],
       [
+        "Заявка на приглашение",
+        "С вашего согласия храним почту, выбранный тип звонков, язык, дату и версию согласия до 90 дней для оценки спроса и письма о доступе. Рассылок нет. Чтобы отозвать согласие и удалить заявку, напишите на support@hellofor.me.",
+      ],
+      [
         "Вход и работа с сервисом",
         "Для приглашения, проверки входа и работы кабинета нужны адрес почты, идентификатор входа, ваши настройки, введённые номера и черновики. Адрес может передать пригласивший вас человек или Google, если вы выбрали этот способ входа. Без идентификатора войти в кабинет нельзя. Основание обработки — предоставление запрошенной услуги или действия по вашему запросу до заключения договора.",
       ],
@@ -206,6 +214,10 @@ export const notices: Record<
       [
         "Who handles your data",
         "Aleksei Ratnikov, Italy, is the data controller for hellofor.me. Use the email above for privacy questions and requests, even if you have no account.",
+      ],
+      [
+        "Invitation requests",
+        "With your consent we keep your email, optional call preference, language, date and consent version for up to 90 days to gauge demand and contact you about access. No newsletter. You can withdraw consent and request deletion at support@hellofor.me.",
       ],
       [
         "Access and service",

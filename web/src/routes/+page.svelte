@@ -1182,7 +1182,7 @@
   <Discovery
     lang={locale}
     title={titles[locale]}
-    description={film.lead + " " + pilot[0] + "."}
+    description={film.lead + " " + info.free + "."}
   />
 {/if}
 <svelte:head
@@ -1451,7 +1451,7 @@
     {#if direct}<div class="direct">{@render signIn()}</div>
     {:else}
       <div class="hero">
-        <Cafe {locale} badge={site ? pilot[0] : ai.sandbox} />
+        <Cafe {locale} badge={published ? "" : ai.sandbox} close={ed.close} />
         <Stories {locale} close={ed.close} />
       </div>
       {#if loginOpen}<Sheet

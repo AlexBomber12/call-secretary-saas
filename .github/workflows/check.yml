@@ -98,6 +98,8 @@ jobs:
           npm run discovery
           npm run lighthouse
           python3 -B ../checks/test_discovery.py
+          node ../checks/interest.mjs
+          python3 -B ../checks/test_interest_release.py
       - name: Test closed pilot page
         working-directory: web
         run: |
