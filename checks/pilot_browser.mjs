@@ -44,7 +44,7 @@ try {
 
    await page.goto(origin);
    await page.locator(".hero video").waitFor({state:"attached"});
-   assert.equal(await page.title(),"hellofor.me");
+   assert.equal(await page.title(),"hellofor.me — ИИ-ассистент для входящих и исходящих звонков");
    assert.equal((await page.locator(".brand").innerText()).trim(),"hellofor.me");
    for(const name of ["lucide","onest"]){
      const license=await page.request.get(origin+"/"+name+"-LICENSE.txt");

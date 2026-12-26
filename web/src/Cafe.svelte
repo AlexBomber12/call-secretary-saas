@@ -36,9 +36,10 @@
 </script>
 
 <div class="scene">
-  <img src={poster} alt="" />
+  <img fetchpriority="high" src={poster} alt="" />
   <video
     id="cafe"
+    {poster}
     bind:this={video}
     hidden={failed}
     muted

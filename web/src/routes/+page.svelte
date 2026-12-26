@@ -4,6 +4,15 @@
     fn();
   };
 
+  import Discovery from "../Discovery.svelte";
+  import {
+    titles,
+    home,
+    labels as languageLabels,
+    published,
+  } from "../discovery";
+  import type { Language } from "../public";
+  let { initial }: { initial?: Language } = $props();
   import { cinema } from "../cinema";
   import { edition } from "../edition";
   import { support, publicCopy, pages } from "../public";
@@ -106,7 +115,7 @@
       "The family service is being prepared. Sign-in is closed.",
     ],
   };
-  let locale: keyof typeof copy = $state("ru");
+  let locale: keyof typeof copy = $derived(initial ?? "ru");
   let film = $derived(cinema[locale]);
   let pilot = $derived(pilotCopy[locale]);
   let words = $derived(setupCopy[locale]);
@@ -154,7 +163,6 @@
   let mail = $derived(mailbox[locale]);
   import { mandate } from "../mandate";
   const termsCopy = $derived(mandate[locale]);
-  let storageNotice = $state(false);
   function remember(key: string, value: string) {
     try {
       localStorage.setItem(key, value);
@@ -926,6 +934,7 @@
     typeof location !== "undefined" &&
     location.pathname.replace(/\/$/, "") === "/login";
   const direct = adminEntry || loginEntry;
+  let storageNotice = $state(published && !direct);
   let loginOpen = $state(false);
   function dismissLogin() {
     loginCycle++;
@@ -1034,6 +1043,11 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
+    if (me && published && !direct && preferred) {
+      locale = preferred;
+      document.documentElement.lang = locale;
+      preferred = undefined;
+    }
     if (me && loginOpen) dismissLogin();
     if (loginEntry && me) {
       location.replace("/");
@@ -1146,6 +1160,7 @@
     el.click();
     URL.revokeObjectURL(url);
   }
+  let preferred: Language | undefined;
   onMount(() => {
     let saved;
     try {
@@ -1154,15 +1169,26 @@
     } catch {
       storageNotice = true;
     }
-    if (saved === "en" || saved === "it" || saved === "ru") locale = saved;
+    if (saved === "en" || saved === "it" || saved === "ru") {
+      if (!published || direct) locale = saved;
+      else preferred = saved;
+    }
     document.documentElement.lang = locale;
     if (!preparing) run(refresh);
   });
 </script>
 
+{#if published && !me && !direct}
+  <Discovery
+    lang={locale}
+    title={titles[locale]}
+    description={film.lead + " " + pilot[0] + "."}
+  />
+{/if}
 <svelte:head
-  ><title>{direct && !me ? info.login + " · " : ""}hellofor.me</title
-  ></svelte:head
+  >{#if !published || me || direct}<title
+      >{direct && !me ? info.login + " · " : ""}hellofor.me</title
+    ><meta name="robots" content="noindex" />{/if}</svelte:head
 >
 {#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
   <p>
@@ -1361,7 +1387,10 @@
     bind:value={locale}
     onchange={(e) => {
       remember("locale", e.currentTarget.value);
+      preferred = undefined;
       document.documentElement.lang = e.currentTarget.value;
+      if (published && !me && !direct && !loginOpen)
+        location.assign(home(e.currentTarget.value as Language));
     }}
     ><option value="ru">RU</option><option value="it">IT</option><option
       value="en">EN</option
@@ -2884,6 +2913,13 @@
       <strong>{info.free}</strong>
       <a class="support" href="mailto:{support}">{support}</a>
       <div class="resources">
+        {#if published && !me && !direct}{#each languages as code}<a
+              data-sveltekit-reload
+              lang={code}
+              hreflang={code}
+              href={home(code as Language)}
+              >{languageLabels[code as Language]}</a
+            >{/each}{/if}
         {#each pages as slug}<a
             data-sveltekit-reload
             href="/{locale}/{slug}.html">{info[slug]}</a

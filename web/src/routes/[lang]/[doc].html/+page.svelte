@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Discovery from "../../../Discovery.svelte";
+  import { published, home } from "../../../discovery";
   import "../../../type.css";
   import Flower from "../../../Flower.svelte";
   import { languages, pages, publicCopy, support } from "../../../public";
@@ -10,10 +12,19 @@
     t = $derived(publicCopy[lang]);
 </script>
 
-<svelte:head><title>{t[doc]} · hellofor.me</title></svelte:head>
+{#if published}<Discovery
+    {lang}
+    {doc}
+    title={t[doc] + " · hellofor.me"}
+    description={notices[lang][doc][0][1]}
+  />{/if}<svelte:head
+  >{#if !published}<title>{t[doc]} · hellofor.me</title>{/if}</svelte:head
+>
 <main {lang}>
   <header>
-    <a class="brand" href="/"><Flower />hellofor.me</a>
+    <a class="brand" href={published ? home(lang) : "/"}
+      ><Flower />hellofor.me</a
+    >
     <nav>
       {#each languages as code}<a
           lang={code}
