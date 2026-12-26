@@ -442,10 +442,16 @@ test("Switching letters closes private details and a new search clears selection
       ? r.fulfill({ json: [] })
       : r.fallback(),
   );
+  await expect(page.locator(".inbox input")).toHaveCount(0);
+  await page.locator("[data-search]").click();
+  await expect(page.locator(".inbox input")).toBeFocused();
   await page.locator(".inbox input").fill("absent");
   await page.locator(".inbox input").press("Enter");
   await expect(page.locator("[data-empty]")).toBeVisible();
   await expect(page.locator(".letter")).toHaveCount(0);
+  await page.locator(".inbox input").clear();
+  await page.locator("[data-search]").click();
+  await expect(rows).toHaveCount(2);
 });
 
 test("History follows explicit links only", async ({ page }) => {

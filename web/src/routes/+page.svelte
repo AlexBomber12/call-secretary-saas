@@ -803,6 +803,18 @@
     return Object.hasOwn(statuses, value) ? statuses[value] : value;
   }
   let account = $state<HTMLElement>();
+  let searching = $state(false);
+  async function toggleSearch() {
+    searching = !searching;
+    if (searching) {
+      detail = undefined;
+      await tick();
+      document.querySelector<HTMLInputElement>(".inbox input")?.focus();
+    } else {
+      query = "";
+      await run(refresh);
+    }
+  }
   const drafts = $derived(tasks.filter((task) => task.state === "draft"));
   function navigate(next: number) {
     account?.hidePopover?.();
@@ -899,6 +911,8 @@
         charges = [];
         integrations = [];
         accessKey = issued = link = code = "";
+        query = "";
+        searching = false;
         tasks = [];
         sourceCall = question = draftKey = "";
         destination = site ? "" : "700";
@@ -1088,7 +1102,7 @@
     </div>
     {#if page === 12 && me?.workspace && !me.pending}
       <button class="add-task" onclick={() => navigate(15)}
-        >＋ {film.newTask}</button
+        >+ {film.newTask}</button
       >
     {/if}
   </div>
@@ -1103,9 +1117,6 @@
   <article id="sign-in" tabindex="-1">
     <small>{adminEntry ? setupCopy[locale][1] : pilot[1]}</small>
     <h1>{info.login}</h1>
-    {#if site && !mailStep && (googleConfigured || mailConfigured)}<p>
-        {info.intro}
-      </p>{/if}
     {#if site && googleConfigured && mailConfigured && adminEntry}<p>
         {film.email}
       </p>{/if}
@@ -1362,13 +1373,42 @@
           >
         {/if}
       {/each}
+      {#if page === 12 && me.workspace}
+        <button
+          data-search
+          title={t[16]}
+          aria-label={t[16]}
+          aria-expanded={searching}
+          disabled={busy}
+          onclick={toggleSearch}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+            ><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg
+          >
+        </button>
+      {/if}
       <button
         title={t[44]}
         aria-label={t[44]}
         class="reload"
         disabled={busy}
         onclick={() => run(refresh)}
-        ><span aria-hidden="true">↻</span>
+        ><svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"><path d="M20 11a8 8 0 1 0-1 5 M20 4v7h-7" /></svg
+        >
         <span class="reload-label">{t[44]}</span></button
       >
     </nav>
@@ -1422,22 +1462,22 @@
       {/if}
       <div class={{ inbox: true, selected: !!detail }}>
         <aside>
-          <form
-            class="row"
-            onsubmit={preventDefault(() => {
-              if (!busy) run(refresh);
-            })}
-          >
-            <input
-              aria-label={t[16]}
-              placeholder={t[16]}
-              bind:value={query}
-            /><button disabled={busy}>{t[51]}</button><button
-              type="button"
-              class="light"
-              onclick={download}>{t[45]}</button
+          {#if searching}<form
+              class="row"
+              onsubmit={preventDefault(() => {
+                if (!busy) run(refresh);
+              })}
             >
-          </form>
+              <input
+                aria-label={t[16]}
+                placeholder={t[16]}
+                bind:value={query}
+              /><button disabled={busy}>{t[51]}</button><button
+                type="button"
+                class="light"
+                onclick={download}>{t[45]}</button
+              >
+            </form>{/if}
           {#if inboxFailed}<div data-inbox-error role="alert">
               {film.miss}<button disabled={busy} onclick={() => run(refresh)}
                 >{t[44]}</button
@@ -1450,8 +1490,16 @@
                 disabled={busy}
                 onclick={() => readLetter(item.id)}
                 ><small>{date(item.started)} · {outcome(item.outcome)}</small
-                ><strong>{item.summary || "…"}</strong><span aria-hidden="true"
-                  >↗</span
+                ><strong>{item.summary || "…"}</strong><span aria-hidden="true">
+                  <svg
+                    aria-hidden="true"
+                    width="17"
+                    height="17"
+                    viewBox="0 0 18 18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"><path d="M3 15 15 3M5 3h10v10" /></svg
+                  ></span
                 ></button
               >
             {:else}<p data-empty>
@@ -2050,7 +2098,7 @@
             </article>
             <article>
               <details data-invite>
-                <summary>＋ {t[34]}</summary>
+                <summary>+ {t[34]}</summary>
                 <label
                   >Email<input
                     type="email"
@@ -2950,9 +2998,7 @@
     margin-left: auto;
     color: var(--muted);
   }
-  .primary span:first-child {
-    font-size: 19px;
-  }
+
   .primary [aria-pressed="true"],
   .filters [aria-pressed="true"] {
     color: white;
@@ -3700,5 +3746,31 @@
   }
   [data-invite] + h3 {
     margin-top: 24px;
+  }
+  .primary [data-search] {
+    margin-left: auto;
+    padding: 8px;
+    min-width: 40px;
+  }
+  .primary [data-search][aria-expanded="true"] {
+    background: #e3f5dd;
+  }
+  .primary .reload {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+  .primary [data-search] + .reload {
+    margin-left: 0;
+  }
+  article.compact {
+    border-radius: 0;
+  }
+  @media (max-width: 350px) {
+    .primary button {
+      font-size: 13px;
+      padding-inline: 5px;
+    }
   }
 </style>

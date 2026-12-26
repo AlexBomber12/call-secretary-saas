@@ -200,6 +200,7 @@ with ThreadPoolExecutor(1) as pool:
     task.result()
     print("PASS web restart during RTP")
 time.sleep(0.8)
+click("[data-search]")
 js(
     """var q=document.querySelector('form input');q.value='marker-42';q.dispatchEvent(new Event('input',{bubbles:true}))"""
 )
