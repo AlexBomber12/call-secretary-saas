@@ -699,10 +699,11 @@ async fn route(
             }
             ("GET", ["tasks"]) => {
                 out = val!(
-                    "select coalesce(jsonb_agg(case when r.source_call is null then to_jsonb(r)-'source_call' else to_jsonb(r) end order by r.created desc,r.id desc),'[]')
-                     from (select f.*,t.source_call from task_feedback f join outbound_tasks t using(id)
-                     where t.ws=$1 order by f.created desc,f.id desc limit 30)r",
-                    w
+                    "select coalesce(jsonb_agg(to_jsonb(r)-'source_call'-'source_task' || jsonb_strip_nulls(jsonb_build_object('source_call',r.source_call,'source_task',r.source_task)) order by r.created desc,r.id desc),'[]')
+                     from (select f.*,t.source_call,t.source_task from task_feedback f join outbound_tasks t using(id)
+                     where t.ws=$1 and ($2::uuid is null or (f.created,f.id)<(select created,id from outbound_tasks where ws=$1 and id=$2))
+                     order by f.created desc,f.id desc limit 30)r",
+                    w,match header("x-cursor"){""=>None,s=>Some(uuid(s)?)}
                 );
             }
             ("POST", ["tasks"]) => {

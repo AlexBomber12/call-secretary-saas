@@ -54,16 +54,20 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
             let number = field(pair, "number")?;
             let question = field(pair, "question")?;
             ensure!(
-                pair.as_object().is_some_and(|o| o.len() == 2)
-                    && !pairs[..i].contains(pair)
+                pair.as_object()
+                    .is_some_and(|o| o.len() == 2 + usize::from(o.contains_key("booking")))
+                    && personal::booking(pair).is_ok()
+                    && !pairs[..i]
+                        .iter()
+                        .any(|p| p["number"] == number && p["question"] == question)
                     && region(number).is_some_and(|c| countries.iter().any(|allowed| allowed == c))
                     && question.trim() == question
                     && !question.chars().any(char::is_control),
                 "422"
             );
         }
-        ensure!(sqlx::query("update ai_grants set policy_revision=gen_random_uuid(),countries=$3,daily_calls=case when $6::uuid is null then $4 else daily_calls end,daily_micro_eur=case when $6::uuid is null then $5 else daily_micro_eur end
-            where ws=$1 and (($6::uuid is null and policy_revision=$2)
+        ensure!(sqlx::query("update ai_grants set edit_revision=gen_random_uuid(),policy_revision=gen_random_uuid(),countries=$3,daily_calls=case when $6::uuid is null then $4 else daily_calls end,daily_micro_eur=case when $6::uuid is null then $5 else daily_micro_eur end
+            where ws=$1 and (($6::uuid is null and edit_revision=$2)
                  or (generation=$6 and cardinality($3::text[])=0))
                  and expires>clock_timestamp()
             and not exists(select from oauth_secrets where ws=$1 and kind='code')")
@@ -74,9 +78,9 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
             .execute(&mut **tx)
             .await?;
         sqlx::query(
-            "insert into permitted_questions(ws,generation,number,question)
-            select ws,generation,p.number,p.question from ai_grants cross join
-            jsonb_to_recordset($2::jsonb) as p(number text, question text) where ws=$1",
+            "insert into permitted_questions(ws,generation,number,question,booking)
+            select ws,generation,p.number,p.question,coalesce(p.booking,false) from ai_grants cross join
+            jsonb_to_recordset($2::jsonb) as p(number text, question text, booking boolean) where ws=$1",
         )
         .bind(w)
         .bind(&v["permissions"])
@@ -84,8 +88,8 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
         .await?;
     }
     sqlx::query_scalar(
-        "select jsonb_build_object('revision',policy_revision,'generation',generation,
-        'permissions',coalesce((select jsonb_agg(jsonb_build_object('number',p.number,'question',p.question) order by p.number,p.question)
+        "select jsonb_build_object('revision',edit_revision,'generation',generation,
+        'permissions',coalesce((select jsonb_agg(jsonb_build_object('number',p.number,'question',p.question) || case when p.booking then jsonb_build_object('booking',true) else '{}'::jsonb end order by p.number,p.question)
          from permitted_questions p where p.ws=$1 and p.generation=ai_grants.generation),'[]'::jsonb),'enabled',cardinality(countries)>0,
         'countries',countries,'daily_calls',daily_calls,'daily_micro_eur',daily_micro_eur,
         'used_calls',used_calls,'used_micro_eur',used_micro_eur)
@@ -99,7 +103,12 @@ pub async fn settings(tx: &mut Tx, w: Uuid, update: Option<&V>) -> Result<V> {
 }
 
 pub async fn start(tx: &mut Tx, w: Uuid, g: Uuid, a: &V) -> Result<V> {
-    ensure!(sandbox() && a.as_object().is_some_and(|o| o.len() == 5) && a["version"] == 1);
+    ensure!(
+        sandbox()
+            && a.as_object()
+                .is_some_and(|o| o.len() == 5 + usize::from(o.contains_key("booking")))
+            && a["version"] == 1
+    );
     let id = uuid(field(a, "id")?)?;
     let reference = uuid(field(a, "reference")?)?;
     let title = field(a, "title")?;
@@ -119,17 +128,24 @@ pub async fn start(tx: &mut Tx, w: Uuid, g: Uuid, a: &V) -> Result<V> {
         cross join delegation_usage u where t.ws=$1 and t.id=$2 and t.dedupe=$3 and t.title=$4 and t.destination=$5
         and g.generation=$6 and t.policy_revision=g.policy_revision and $7=any(g.countries)
         and exists(select from permitted_questions p where p.ws=t.ws and p.generation=g.generation
-             and p.number=t.destination and p.question=t.title)
+             and p.number=t.destination and p.question=t.title and p.booking=t.booking and t.booking=$9)
         and t.created>clock_timestamp()-interval '10 minutes' and t.version=1 and t.state='draft'
         and g.expires>clock_timestamp() and (g.access_until is null or g.access_until>clock_timestamp())
         and u.used_calls<g.daily_calls and u.used_micro_eur+$8<=g.daily_micro_eur for update of t")
-        .bind(w).bind(id).bind(reference).bind(title).bind(number).bind(g).bind(country).bind(hold)
+        .bind(w).bind(id).bind(reference).bind(title).bind(number).bind(g).bind(country).bind(hold).bind(personal::booking(a)?)
         .fetch_one(&mut **tx).await?;
+    if personal::booking(a)? {
+        // Consume once in the same transaction, including ambiguous dispatches.
+        ensure!(sqlx::query("delete from permitted_questions where ws=$1 and generation=$2 and number=$3 and question=$4 and booking")
+          .bind(w).bind(g).bind(number).bind(title).execute(&mut **tx).await?.rows_affected()==1);
+        sqlx::query("update ai_grants set edit_revision=gen_random_uuid(), countries=case when exists(select from permitted_questions where ws=$1) then countries else '{}'::text[] end where ws=$1 and generation=$2")
+          .bind(w).bind(g).execute(&mut **tx).await?;
+    }
     outbound::approve(
         tx,
         w,
         id,
-        &json!({"version":1,"destination":number}),
+        &json!({"version":1,"destination":number,"booking":personal::booking(a)?}),
         Some(hold),
     )
     .await

@@ -30,21 +30,37 @@ async fn step(p: &PgPool) -> Result<bool> {
     let mut t = p.begin().await?;
     scope(&mut t, w).await?;
     if j.get::<&str, _>("kind") == "summary" {
-        let r=sqlx::query("select settings->>'summary' as lang,to_char(started at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as started_utc,outcome,(select title from outbound_tasks where attempt=calls.id and ws=calls.ws) as question,(select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('assistant_before',assistant_before,'other_party',body)) order by seq) from utterances where id=$1 and ws=calls.ws) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
+        let r=sqlx::query("select settings->>'summary' as lang,to_char(started at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as started_utc,outcome,(select title from outbound_tasks where attempt=calls.id and ws=calls.ws) as question,exists(select from outbound_tasks where attempt=calls.id and ws=calls.ws and booking) as booking,(select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('assistant_before',assistant_before,'other_party',body)) order by seq) from utterances where id=$1 and ws=calls.ws) as body from calls where id=$1").bind(id).fetch_one(&mut *t).await?;
         t.commit().await?;
         let body = r
             .get::<Option<serde_json::Value>, _>("body")
             .unwrap_or_default();
+        let booking: bool = r.get("booking");
         let summary = if body.is_null() {
             Ok((String::new(), serde_json::Value::Null))
         } else {
-            let context = serde_json::json!({"started_utc":format!("{}Z",r.get::<&str,_>("started_utc").replace(' ',"T")),
+            let mut context = serde_json::json!({"started_utc":format!("{}Z",r.get::<&str,_>("started_utc").replace(' ',"T")),
                "report_language":r.get::<&str,_>("lang"),"outcome":r.get::<&str,_>("outcome"),"question":r.get::<Option<String>,_>("question"),"speech":body});
+            if booking {
+                context["booking"] = serde_json::json!(true);
+            }
             summarize(p, &context.to_string(), r.get("lang")).await
         };
         // Do not retry an ambiguous paid request or settle its hold.
-        let failed = summary.is_err();
+        let mut failed = summary.is_err();
         let (mut text, receipt) = summary.unwrap_or((String::new(), serde_json::Value::Null));
+        let mut resolution = None;
+        if booking {
+            if let Some((summary, kind)) =
+                booking_report(&text, &body, r.get::<&str, _>("outcome") == "complete")
+            {
+                text = summary;
+                resolution = Some(kind);
+            } else {
+                text.clear();
+                failed = true;
+            }
+        }
         let lang: &str = r.get("lang");
         // Offline marker echoes and the deterministic phrase oracle are not generated reports.
         let generated = !sandbox() || std::env::var("PRODUCT_PILOT").as_deref() == Ok("1");
@@ -54,6 +70,46 @@ async fn step(p: &PgPool) -> Result<bool> {
         if mismatch {
             text = unavailable_report(lang).to_owned();
         }
+        if !unavailable && let Some(kind) = resolution.as_deref() {
+            let verdict = match lang {
+                "ru" => [
+                    "Собеседник подтвердил бронь",
+                    "Только предложение",
+                    "Бронь не подтверждена",
+                ],
+                "it" => [
+                    "Prenotazione confermata a voce",
+                    "Solo proposta",
+                    "Prenotazione non verificata",
+                ],
+                "es" => [
+                    "Reserva confirmada de palabra",
+                    "Solo propuesta",
+                    "Reserva sin verificar",
+                ],
+                "de" => [
+                    "Buchung mündlich bestätigt",
+                    "Nur ein Angebot",
+                    "Buchung ungeklärt",
+                ],
+                "fr" => [
+                    "Réservation confirmée oralement",
+                    "Simple proposition",
+                    "Réservation non vérifiée",
+                ],
+                _ => [
+                    "Booking confirmed verbally",
+                    "Offer only",
+                    "Booking unverified",
+                ],
+            };
+            let index = match kind {
+                "confirmed" => 0,
+                "proposed" => 1,
+                _ => 2,
+            };
+            text = format!("{}. {text}", verdict[index]);
+        }
         let mut t = p.begin().await?;
         scope(&mut t, w).await?;
         let locked=sqlx::query("select 1 from jobs where id=$1 and fence=$2 and state='running' and due>now() for update").bind(id).bind(f).fetch_optional(&mut *t).await?;
@@ -61,9 +117,9 @@ async fn step(p: &PgPool) -> Result<bool> {
             return Ok(true);
         }
         costs::meter(&mut t, id, "responses", &receipt).await?;
-        sqlx::query("update calls set summary=$2,summary_unavailable=$3,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
+        sqlx::query("update calls set summary=$2,resolution=$4,summary_unavailable=$3,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
             .bind(id)
-            .bind(text).bind(unavailable)
+            .bind(text).bind(unavailable).bind(resolution)
             .execute(&mut *t)
             .await?;
         let send=sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;

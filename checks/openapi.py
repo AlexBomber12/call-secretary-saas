@@ -44,14 +44,14 @@ Confirm forwarded:b
 Consent full:b
 Link token
 Grant active:b subscribed:b expires:n history:b
-Permission number question
+Permission number question booking:b?
 Delegation generation:u permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i used_calls:i used_micro_eur:i
 DelegationEdit generation:u? permissions:a revision:u enabled:b countries:a daily_calls:i daily_micro_eur:i
 Authorize consent:b history:b?
-Task id:u source_call:u? created version:i title state call_id:n result:n destination chat_required:b subscribed:b
-TaskDraft title idempotency_key:u destination? source_call:u?
-SavedTask id:u title state version:i destination
-ApproveTask version:i destination
+Task id:u booking:b resolution:n source_task:u? source_call:u? created version:i title state call_id:n result:n destination chat_required:b subscribed:b
+TaskDraft title idempotency_key:u destination? source_call:u? source_task:u? booking:b?
+SavedTask id:u title state version:i destination booking:b?
+ApproveTask version:i destination booking:b?
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
@@ -101,6 +101,7 @@ for kind in ("Delegation","DelegationEdit"):
     props["daily_micro_eur"].update(minimum=1, maximum=200000)
     schemas[kind]["additionalProperties"]=False
 schemas["ApproveTask"]["additionalProperties"] = False
+schemas["Task"]["properties"]["resolution"]["enum"]=["confirmed","proposed","unverified",None]
 schemas["Task"]["properties"]["state"]["enum"] = ["draft","cancelled","calling","completed","partial","unknown","removed"]
 
 
@@ -199,6 +200,7 @@ get admin/audit Audit[]""".splitlines():
         param("Idempotency-Key")
     if path in ["calls", "export"]:
         param("X-Search", required=False)
+    if path in ["calls", "export", "tasks"]:
         param("X-Cursor", required=False)
     res = {"default": dict(description="Error", content=content("Error"))}
     if path == "auth/callback":
@@ -247,7 +249,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="hellofor.me", version="1.18.0"),
+            info=dict(title="hellofor.me", version="1.19.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(

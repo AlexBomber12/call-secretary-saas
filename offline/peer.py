@@ -118,6 +118,18 @@ async def summary(r):
     assert b["model"]=="gpt-6-luna"
     context=json.loads(b["input"])
     assert context["started_utc"].endswith("Z") and "caller" not in context
+    if context.get("booking"):
+        assert b["text"]["format"]["name"]=="booking_report"
+        turn=context["speech"][-1]
+        booked=turn["other_party"]=="Confirmed for two on Friday at 19:00, no fees."
+        if booked:
+            assert turn["assistant_before"]=="Please book for two on Friday at 19:00 without fees."
+        else:
+            assert turn["other_party"]=="Only 20:30 is available."
+        b["input"]=json.dumps(dict(summary="В пятницу в 19:00 на двоих." if booked else "Предложили 20:30.",
+            resolution="confirmed" if booked else "proposed", acceptance=booked, terms_match=booked, obligation=False,
+            evidence=turn["other_party"], request=turn.get("assistant_before") or ""))
+        return web.json_response({"id":secrets.token_urlsafe(),"usage":{"input_tokens":8,"output_tokens":5},"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":b["input"]}]}]})
     context["speech"]=" ".join(turn["other_party"] for turn in context["speech"])
     if context["speech"]=="marker-36 / desk1" and os.getenv("VOICE_PROBE")=="1":
         assert context["question"]=="Ask for the total repair price"
@@ -273,7 +285,12 @@ async def audio(r):
                 assert "explicit language request" in instruction
                 assert "substantive speech" in instruction
                 assert "language" not in event["session"]["audio"]["input"]["transcription"]
+            if mode in ("booking","reserved"):
+                prompt=event["session"]["instructions"]
+                assert "Authority: one reservation." in prompt and "Friday at 19:00 only" in prompt
+                assert "deposits" in prompt and "penalties" in prompt
             if mode.startswith("number-"):
+                assert "Authority: one reservation." not in event["session"]["instructions"]
                 prompt = event["session"]["instructions"]
                 assert "Opening language: "+mode.split("-")[1]+"." in prompt
                 assert "Synthetic hours" in prompt and "55501" not in prompt
@@ -411,10 +428,19 @@ async def audio(r):
                     b.set_result((block, n))
                     block, n = a.result()
                     swap.clear()
+            if mode=="reserved":
+                part=dict(item_id="request",content_index=0)
+                await ws.send_json(dict(part,type="response.output_audio_transcript.delta",delta="Please book for two on Friday at 19:00 without fees."))
+                await ws.send_json(dict(part,type="response.output_audio.delta",delta=base64.b64encode(block).decode()))
+                await ws.send_json(dict(part,type="response.output_audio.done"))
+                await asyncio.sleep(.2)
+            if mode in ("booking","reserved"):
+                await ws.send_json(dict(type="input_audio_buffer.speech_started",item_id="answer"))
             await ws.send_json(
                 {
                     "type": "conversation.item.input_audio_transcription.completed",
-                    "transcript": f"marker-{n} / {name}",
+                    "item_id":"answer" if mode in ("booking","reserved") else "",
+                    "transcript": "Confirmed for two on Friday at 19:00, no fees." if mode=="reserved" else "Only 20:30 is available." if mode=="booking" else f"marker-{n} / {name}",
                 }
             )
             if probe:

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "hellofor.me",
-    "version": "1.18.0"
+    "version": "1.19.0"
   },
   "servers": [
     {
@@ -1110,7 +1110,16 @@
     },
     "/tasks": {
       "get": {
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-Cursor",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "default": {
             "description": "Error",
@@ -1143,6 +1152,14 @@
             "name": "X-CSRF",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Cursor",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -3789,6 +3806,9 @@
           },
           "question": {
             "type": "string"
+          },
+          "booking": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3940,6 +3960,25 @@
             "type": "string",
             "format": "uuid"
           },
+          "booking": {
+            "type": "boolean"
+          },
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "confirmed",
+              "proposed",
+              "unverified",
+              null
+            ]
+          },
+          "source_task": {
+            "type": "string",
+            "format": "uuid"
+          },
           "source_call": {
             "type": "string",
             "format": "uuid"
@@ -3991,6 +4030,8 @@
         },
         "required": [
           "id",
+          "booking",
+          "resolution",
           "created",
           "version",
           "title",
@@ -4020,6 +4061,13 @@
           "source_call": {
             "type": "string",
             "format": "uuid"
+          },
+          "source_task": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "booking": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4047,6 +4095,9 @@
             "type": "string",
             "pattern": "^(700|[+][1-9][0-9]{6,14})$",
             "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
+          },
+          "booking": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4067,6 +4118,9 @@
             "type": "string",
             "pattern": "^(700|[+][1-9][0-9]{6,14})$",
             "description": "Test extension 700 or canonical international number. The isolated lab routes every number to local PJSIP only."
+          },
+          "booking": {
+            "type": "boolean"
           }
         },
         "required": [

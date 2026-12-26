@@ -300,6 +300,88 @@ def run(a, b, tool, rpc, post, wait, peer, base):
     )
 
 
+def booking_check(a, b, tool, rpc, post, wait, peer, base):
+    from journey import ORIGIN
+    path = "mcp/delegation"
+    number = "+14165550124"
+    title = "Book one free table for two on Friday at 19:00 only"
+    def allow(booking):
+        pair = dict(number=number, question=title)
+        if booking:
+            pair["booking"] = True
+        assert post(a, path, revision=a.get(base+path).json()["revision"],
+                    enabled=True, countries=["CA"], permissions=[pair],
+                    daily_calls=5, daily_micro_eur=10000).ok
+        assert a.get(base+path).json()["permissions"] == [pair]
+
+    def draft():
+        ref = str(uuid.uuid4())
+        body = dict(title=title, destination=number, idempotency_key=ref)
+        item = tool(a, "create_task", **body, booking=True)
+        assert item["booking"] is True
+        assert tool(a, "create_task", **body) is None
+        assert "result" in rpc(a, "events/subscribe", name="task.result",
+            arguments=dict(task_id=item["id"], reference=ref),
+            delivery=dict(mode="webhook", url="https://receiver.example.invalid/chat/b",
+                          secret="whsec_"+base64.b64encode(b"b"*32).decode()), ttlMs=86400000)
+        return dict(id=item["id"], title=title, destination=number, reference=ref, version=1)
+
+    allow(False)
+    old = draft()
+    assert tool(a, "start_task", **old, booking=True) is None
+    allow(True)
+    assert tool(a, "start_task", **old, booking=True) is None
+    revision=a.get(base+path).json()["revision"]
+    job = draft()
+    assert tool(a, "start_task", **job) is None
+    assert tool(a, "start_task", **job, booking="true") is None
+    assert tool(b, "start_task", **job, booking=True) is None
+    requests.post(peer+"scenario/booking").raise_for_status()
+    assert tool(a, "start_task", **job, booking=True)["state"]=="calling"
+    assert tool(a, "start_task", **job, booking=True) is None
+    tid=job["id"]
+    wait(lambda: tool(a,"get_task",id=tid)["state"] != "calling")
+    result=tool(a,"get_task",id=tid)
+    assert result["resolution"]=="proposed" and result["state"]=="completed", result["state"]
+    assert tool(b,"get_task",id=tid) is None
+    wait(lambda: any(r["chat"]=="b" and r["event"]["data"]["id"]==tid
+                     for r in requests.get(peer+"chat-capture").json()))
+    follow=dict(title=title,source_task=tid,destination=number,idempotency_key=str(uuid.uuid4()))
+    assert not post(b,"tasks",**follow).ok
+    child=post(a,"tasks",**follow).json()
+    assert child["state"]=="draft" and not child.get("booking")
+    older=a.get(base+"tasks",headers={"X-Cursor":child["id"]}).json()
+    assert older[0]["id"]==tid and not any(t["id"]==child["id"] for t in older)
+    assert b.get(base+"tasks",headers={"X-Cursor":child["id"]}).json()==[]
+    assert post(a,"tasks",**follow).json()==child
+    assert not post(a,"tasks",**dict(follow,booking=True)).ok
+    assert a.get(base+"tasks").json()[0]["source_task"]==tid
+    assert a.delete(base+"calls/"+result["call_id"],headers={"Origin":ORIGIN,"X-CSRF":"1"}).ok
+    assert tool(a,"get_task",id=tid)["resolution"] is None
+    assert tool(a, "start_task", **draft(), booking=True) is None
+    current=a.get(base+path).json()
+    assert not current["permissions"] and current["revision"]!=revision
+    assert post(a,path,revision=revision,enabled=True,countries=["CA"],
+                permissions=[dict(number=number,question=title,booking=True)],
+                daily_calls=5,daily_micro_eur=10000).status_code==409
+    print("PASS Q07 explicit booking, grant isolation, single dispatch, proposal, chat, follow-up, erasure")
+
+
+    requests.post(peer+"scenario/reserved").raise_for_status()
+    owner=post(a,"tasks",title=title,destination=number,booking=True,
+               idempotency_key=str(uuid.uuid4())).json()
+    confirm="tasks/"+owner["id"]+"/confirm"
+    assert not post(a,confirm,version=1,destination=number).ok
+    assert post(a,confirm,version=1,destination=number,booking=True).ok
+    def latest():
+        return next(t for t in a.get(base+"tasks").json() if t["id"]==owner["id"])
+    wait(lambda: latest()["state"]!="calling")
+    saved=latest()
+    assert saved["state"]=="completed" and saved["resolution"]=="confirmed", saved["state"]
+    assert not post(a,"tasks",**dict(follow,source_task=owner["id"],idempotency_key=str(uuid.uuid4()))).ok
+    print("PASS Q08 owner scope, played request, explicit confirmation, no implicit continuation")
+
+
 def revoke_before_dial(a, tool, rpc, post, wait, base, sql):
     import subprocess
     from pathlib import Path
