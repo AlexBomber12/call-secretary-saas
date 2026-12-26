@@ -152,9 +152,26 @@
     ],
   };
   let mail = $derived(mailbox[locale]);
+  import { mandate } from "../mandate";
+  const termsCopy = $derived(mandate[locale]);
+  let storageNotice = $state(false);
+  function remember(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* Storage disabled */
+    }
+  }
+  let loginCycle = 0;
   function sendCode() {
+    const cycle = loginCycle;
     run(async () => {
-      await api("auth/email/start", "POST", { email: address, invite });
+      try {
+        await api("auth/email/start", "POST", { email: address, invite });
+      } catch (e) {
+        if (cycle === loginCycle) throw e;
+      }
+      if (cycle !== loginCycle) return;
       if (!direct && !loginOpen) return;
       otp = "";
       mailStep = 2;
@@ -670,7 +687,8 @@
     const body: S["DelegationEdit"] = {
       ...(!delegated ? { generation: policy.generation } : {}),
       permissions: delegated
-        ? permissions.map(({ number, question }) => ({
+        ? permissions.map(({ number, question, booking }) => ({
+            ...(booking ? { booking: true } : {}),
             number,
             question: question.trim(),
           }))
@@ -698,10 +716,45 @@
   let grant: S["Grant"] | undefined = $state(),
     tasks: S["Task"][] = $state([]);
   const ed = $derived(edition[locale]);
+  let olderTasks = $state(false);
+  function showTasks(rows: S["Task"][]) {
+    tasks = rows;
+    olderTasks = rows.length === 30;
+  }
+  async function loadOlder() {
+    const older: S["Task"][] = await api(
+      "tasks",
+      "GET",
+      undefined,
+      tasks.at(-1)?.id,
+    );
+    tasks = [...tasks, ...older];
+    olderTasks = older.length === 30;
+  }
   let filter = $state("all");
   let question = $state("");
   let destination = $state(site ? "" : "700");
   let draftKey = "";
+  let booking = $state(false),
+    sourceTask = $state("");
+  function attention(t: S["Task"]) {
+    return (
+      t.state === "partial" ||
+      t.state === "unknown" ||
+      (t.state === "completed" && t.booking && t.resolution !== "confirmed")
+    );
+  }
+  const unresolved = $derived(tasks.filter(attention));
+  function resume(t: S["Task"]) {
+    if (busy || question.trim() || !attention(t)) return;
+    sourceTask = t.id;
+    sourceCall = destination = draftKey = "";
+    booking = false;
+    question = t.title;
+    document
+      .querySelector<HTMLInputElement>("form.compose input[type=tel]")
+      ?.focus();
+  }
   let sourceCall = $state(""),
     sourceDate = $state("");
   const followCopy = {
@@ -727,6 +780,8 @@
   let follow = $derived(followCopy[locale]);
   function beginFollowUp() {
     if (!detail || question.trim() || busy) return;
+    booking = false;
+    sourceTask = "";
     sourceCall = detail.id;
     sourceDate = detail.started;
     destination = question = draftKey = "";
@@ -741,21 +796,28 @@
         title,
         destination,
         idempotency_key: draftKey,
+        ...(booking ? { booking: true } : {}),
+        ...(sourceTask ? { source_task: sourceTask } : {}),
         ...(sourceCall ? { source_call: sourceCall } : {}),
       });
-      sourceCall = question = draftKey = "";
+      booking = false;
+      sourceTask = sourceCall = question = draftKey = "";
       destination = site ? "" : "700";
       filter = "all";
-      tasks = await api("tasks");
+      showTasks(await api("tasks"));
     });
   }
   function approveTask(task: S["Task"]) {
-    if (!confirm(ai.approve + "\n" + task.destination + "\n\n" + task.title))
+    if (
+      !task.booking &&
+      !confirm(ai.approve + "\n" + task.destination + "\n\n" + task.title)
+    )
       return;
     filter = "all";
     change("tasks/" + task.id + "/confirm", {
       version: task.version,
       destination: task.destination,
+      ...(task.booking ? { booking: true } : {}),
     });
   }
   $effect(() => {
@@ -774,8 +836,16 @@
     let stopped = false;
     const timer = setTimeout(async () => {
       try {
-        const updated = await api("tasks");
-        if (!stopped) tasks = updated;
+        const updated: S["Task"][] = await api("tasks");
+        if (stopped) return;
+        // A changed first page invalidates the cursor chain.
+        if (
+          tasks.length <= 30 ||
+          updated.length !== 30 ||
+          updated[29].id !== tasks[29].id
+        )
+          showTasks(updated);
+        else tasks = [...updated, ...tasks.slice(30)];
       } catch (e) {
         if (!stopped)
           run(async () => {
@@ -790,7 +860,13 @@
   });
   let ticket: HTMLDialogElement;
   const shown = $derived(
-    tasks.filter((task) => filter === "all" || task.state === filter),
+    tasks.filter(
+      (task) =>
+        filter === "all" ||
+        (filter === "attention"
+          ? attention(task)
+          : task.state === filter && !attention(task)),
+    ),
   );
   function outcome(value: string) {
     const statuses: Record<string, string> = {
@@ -852,6 +928,7 @@
   const direct = adminEntry || loginEntry;
   let loginOpen = $state(false);
   function dismissLogin() {
+    loginCycle++;
     loginOpen = false;
     otp = invite = address = error = "";
     mailStep = 0;
@@ -859,7 +936,7 @@
   function showLogin(e: MouseEvent) {
     if (direct || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    optionsReady = false;
+    if (!busy) optionsReady = false;
     loginOpen = true;
     if (site && !busy) run(refresh);
   }
@@ -914,7 +991,8 @@
         query = "";
         searching = false;
         tasks = [];
-        sourceCall = question = draftKey = "";
+        booking = false;
+        sourceTask = sourceCall = question = draftKey = "";
         destination = site ? "" : "700";
         members = [];
         invites = [];
@@ -983,7 +1061,7 @@
         else policy = current;
         if (!grant?.active) accessKey = "";
       }
-      tasks = await api("tasks");
+      showTasks(await api("tasks"));
       line = await api("line").catch((e) => {
         if (e !== 404) throw e;
       });
@@ -1069,7 +1147,13 @@
     URL.revokeObjectURL(url);
   }
   onMount(() => {
-    const saved = localStorage.getItem("locale");
+    let saved;
+    try {
+      saved = localStorage.getItem("locale");
+      storageNotice = !localStorage.getItem("notice-v1");
+    } catch {
+      storageNotice = true;
+    }
     if (saved === "en" || saved === "it" || saved === "ru") locale = saved;
     document.documentElement.lang = locale;
     if (!preparing) run(refresh);
@@ -1252,6 +1336,19 @@
       {/if}
     {/if}
   </article>{/snippet}
+{#if storageNotice && !me}
+  <aside data-storage>
+    {termsCopy.notice}
+    <a data-sveltekit-reload href="/{locale}/cookies.html">{termsCopy.more}</a>
+    <button
+      class="light"
+      onclick={() => {
+        storageNotice = false;
+        remember("notice-v1", "1");
+      }}>{termsCopy.ok}</button
+    >
+  </aside>
+{/if}
 <header class={{ overlay: !direct && !me && !preparing }}>
   <strong class="brand"><Flower />hellofor.me</strong>
   {#if !me && !preparing}<a
@@ -1263,7 +1360,7 @@
     aria-label="Language"
     bind:value={locale}
     onchange={(e) => {
-      localStorage.setItem("locale", e.currentTarget.value);
+      remember("locale", e.currentTarget.value);
       document.documentElement.lang = e.currentTarget.value;
     }}
     ><option value="ru">RU</option><option value="it">IT</option><option
@@ -1460,6 +1557,15 @@
           ><span>{ai.draft} · {drafts.length}</span> {drafts[0].title} →</button
         >
       {/if}
+      {#if unresolved.length}<button
+          class="attention"
+          onclick={() => {
+            navigate(15);
+            filter = "attention";
+          }}
+          ><span>{termsCopy.pending} · {unresolved.length}</span>
+          {unresolved[0].title} →</button
+        >{/if}
       <div class={{ inbox: true, selected: !!detail }}>
         <aside>
           {#if searching}<form
@@ -1584,12 +1690,23 @@
           >
         </p>
       {/if}
+      {#if sourceTask}<p>
+          {termsCopy.from} · {tasks.find((t) => t.id === sourceTask)?.title}
+          <button
+            class="light"
+            disabled={busy}
+            onclick={() => (sourceTask = draftKey = "")}>{follow[2]}</button
+          >
+        </p>{/if}
       <form class="row compose" onsubmit={preventDefault(saveQuestion)}>
         <label
           >{ai.destination}
           <input
             bind:value={destination}
-            oninput={() => (draftKey = "")}
+            oninput={() => {
+              booking = false;
+              draftKey = "";
+            }}
             disabled={busy}
             type="tel"
             autocomplete="off"
@@ -1601,17 +1718,29 @@
         </label>
         <input
           bind:value={question}
-          oninput={() => (draftKey = "")}
+          oninput={() => {
+            booking = false;
+            draftKey = "";
+          }}
           disabled={busy}
           maxlength="500"
           required
           aria-label={ai.prompt}
           placeholder={film.task}
         />
+        <label class="reserve"
+          ><input
+            type="checkbox"
+            disabled={busy || destination === "700"}
+            data-booking
+            bind:checked={booking}
+            onchange={() => (draftKey = "")}
+          />{termsCopy.allow}</label
+        >
         <button disabled={busy || !question.trim()}>{ai.save}</button>
       </form>
       <div class="filters">
-        {#each [["all", ed.all], ["draft", ai.draft], ["completed", ai.completed], ["cancelled", ai.cancelled]] as option}
+        {#each [["all", ed.all], ["attention", termsCopy.pending], ["draft", ai.draft], ["calling", ai.calling], ["completed", ai.completed], ["cancelled", ai.cancelled]] as option}
           <button
             data-filter={option[0]}
             aria-pressed={filter === option[0]}
@@ -1619,11 +1748,29 @@
           >
         {/each}
       </div>
+      {#if olderTasks}<button
+          class="light"
+          disabled={busy}
+          data-older
+          onclick={() => run(loadOlder)}>{t[18]}</button
+        >{/if}
       <article class="tasklist">
         {#each shown as task (task.id)}
           <div class="setting" data-task={task.state}>
             <div>
               <strong>{task.title}</strong>
+              {#if task.source_task}<p>
+                  {termsCopy.from} · {tasks.find(
+                    (t) => t.id === task.source_task,
+                  )?.title ?? date(task.created)}
+                </p>{/if}
+              {#if task.booking}<p
+                  data-resolution={task.resolution ?? "pending"}
+                >
+                  {task.resolution
+                    ? termsCopy[task.resolution]
+                    : termsCopy.book}
+                </p>{/if}
               <p>
                 <bdi>{task.destination}</bdi>
                 {#if task.chat_required}
@@ -1648,6 +1795,11 @@
                   <small>{film.result}</small>{task.result}
                 </blockquote>{/if}
             </div>
+            {#if attention(task)}<button
+                data-continue
+                disabled={busy || !!question.trim()}
+                onclick={() => resume(task)}>{termsCopy.resume}</button
+              >{/if}
             {#if task.state === "draft"}
               {#if !site}
                 <button
@@ -1893,6 +2045,7 @@
                             placeholder="+14165550124"
                             pattern={"[+][1-9][0-9]{6,14}"}
                             required
+                            oninput={() => (pair.booking = false)}
                             bind:value={pair.number}
                           /></label
                         >
@@ -1901,8 +2054,15 @@
                             data-testid="trusted-question"
                             maxlength="256"
                             required
+                            oninput={() => (pair.booking = false)}
                             bind:value={pair.question}
                           /></label
+                        >
+                        <label class="reserve"
+                          ><input
+                            type="checkbox"
+                            bind:checked={pair.booking}
+                          />{termsCopy.allow}</label
                         >
                         {#if permissions.length > 1}<button
                             type="button"
@@ -2139,7 +2299,7 @@
                 >
                 {#if issued}<p>{issued}</p>{/if}
               </details>
-              <h3 id="invitations">{labels.pending}</h3>
+              <h3 id="invitations">{termsCopy.pending}</h3>
               {#each invites as invitation}
                 <div class="setting">
                   <div>
@@ -3550,7 +3710,7 @@
   }
   header.overlay {
     position: absolute;
-    inset: 0 0 auto;
+    inset: auto 0 auto;
     z-index: 2;
     border: 0;
     color: white;
@@ -3772,5 +3932,27 @@
       font-size: 13px;
       padding-inline: 5px;
     }
+  }
+  [data-storage] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-size: 0.86rem;
+    background: var(--paper);
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+  label.reserve {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.9rem;
+    flex: 1 1 70%;
+  }
+  label.reserve input {
+    width: auto;
+    min-width: 18px;
   }
 </style>

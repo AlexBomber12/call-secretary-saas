@@ -24,7 +24,7 @@ export const personal = {
     delegate:
       "Разрешаю AI запускать тестовые звонки без подтверждения в кабинете",
     boundaries:
-      "Только новые вопросы из подписанного чата. Без бронирований, оплаты и автоматического перезвона. При переподключении AI разрешение сбросится.",
+      "Только новые вопросы из подписанного чата. Запись — по отдельному разрешению. Без оплаты и автоперезвона. При переподключении AI разрешение сбросится.",
     routes: "Тестовые направления",
     maxCalls: "Звонков в сутки",
     maxCost: "Дневной бюджет, €",
@@ -92,7 +92,7 @@ export const personal = {
     delegation: "Chiamate su richiesta dell’IA",
     delegate: "Autorizzo l’IA ad avviare simulazioni senza conferma sul sito",
     boundaries:
-      "Solo nuove domande dalla chat iscritta. Nessuna prenotazione, pagamento o richiamata automatica. Collegando di nuovo l’IA occorre rinnovare il permesso.",
+      "Solo nuove domande dalla chat iscritta. Prenotazioni solo se autorizzate. Nessun pagamento o richiamo automatico. Collegando di nuovo l’IA occorre rinnovare il permesso.",
     routes: "Destinazioni di prova",
     maxCalls: "Chiamate al giorno",
     maxCost: "Budget giornaliero, €",
@@ -160,7 +160,7 @@ export const personal = {
     delegation: "Calls requested by AI",
     delegate: "Allow AI to start simulated calls without website confirmation",
     boundaries:
-      "Only new questions from a subscribed chat. No bookings, payments or automatic redial. Reconnecting AI resets this permission.",
+      "Only new questions from a subscribed chat. Bookings need explicit permission. No payments or automatic redial. Reconnecting AI resets this permission.",
     routes: "Test destinations",
     maxCalls: "Calls per day",
     maxCost: "Daily budget, €",

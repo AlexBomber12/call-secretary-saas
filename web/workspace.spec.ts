@@ -176,10 +176,29 @@ test("grant delegation requires a separate explicit opt-in", async ({
       },
     ]);
   await expect(page.getByTestId("delegation-status")).toContainText("Включено");
-  await toggle.uncheck();
+  await page
+    .getByTestId("trusted-question")
+    .fill("Забронируй на 16:00 без оплаты");
+  const booking = page.locator("label.reserve input");
+  await booking.check();
+  await page.getByTestId("trusted-number").fill("+390200000001");
+  await expect(booking).not.toBeChecked();
+  await booking.check();
   await save.click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({
+    permissions: [
+      {
+        number: "+390200000001",
+        question: "Забронируй на 16:00 без оплаты",
+        booking: true,
+      },
+    ],
+  });
+  await toggle.uncheck();
+  await save.click();
+  await expect.poll(() => writes.length).toBe(3);
+  expect(writes[2]).toMatchObject({
     revision: "r2",
     generation: "g1",
     enabled: false,
@@ -492,4 +511,83 @@ test("History follows explicit links only", async ({ page }) => {
   await expect(page.locator(".letter")).not.toContainText(
     "Not for this letter",
   );
+});
+
+test("Unfinished work stays actionable without inheriting booking authority", async ({
+  page,
+}) => {
+  const writes = await fixture(page, false);
+  await page.route("**/api/v1/tasks", (r) =>
+    r.fulfill({
+      json: ["partial", "unknown", "calling", "completed"].map((state, i) => ({
+        id: "case" + i,
+        title: "Visit " + i,
+        created: time,
+        state,
+        booking: true,
+        destination: "+14165550124",
+        result: "Time",
+        resolution: i === 3 ? "proposed" : "unverified",
+      })),
+    }),
+  );
+  await page.reload();
+  await page.locator("[data-page='15']").click();
+  await page.locator("[data-filter=attention]").click();
+  await expect(page.locator("[data-task]")).toHaveCount(3);
+  await page.locator("[data-task=unknown] [data-continue]").click();
+  await expect(page.locator("form.compose input[aria-label]")).toHaveValue(
+    "Visit 1",
+  );
+  await expect(page.locator("form.compose input[type=tel]")).toHaveValue("");
+  await expect(page.locator("[data-booking]")).not.toBeChecked();
+  await page.locator("[data-filter=calling]").click();
+  await expect(page.locator("[data-task]")).toHaveCount(1);
+  await expect(page.locator("[data-continue]")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("Older unresolved booking and explicit owner dispatch", async ({
+  page,
+}) => {
+  const writes = await fixture(page, false);
+  const row = {
+    title: "Book at 19",
+    destination: "+14165550124",
+    booking: true,
+    created: time,
+    version: 4,
+  };
+  await page.route("**/api/v1/tasks", (r) =>
+    r.fulfill({
+      json:
+        r.request().headers()["x-cursor"] === "t29"
+          ? [{ ...row, id: "old", state: "unknown", resolution: "unverified" }]
+          : Array.from({ length: 30 }, (_, i) => ({
+              ...row,
+              id: "t" + i,
+              state: i ? "completed" : "draft",
+              resolution: i ? "confirmed" : null,
+            })),
+    }),
+  );
+  await page.reload();
+  await page.locator("[data-page='15']").click();
+  await page.locator("[data-filter=attention]").click();
+  await page.locator("[data-older]").click();
+  await expect(
+    page.locator("[data-task=unknown] [data-continue]"),
+  ).toBeVisible();
+  await expect(page.locator("[data-older]")).toHaveCount(0);
+  await page.locator("[data-filter=draft]").click();
+  await page.locator("[data-task=draft] button").first().click();
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      [
+        "POST",
+        "tasks/t0/confirm",
+        { version: 4, destination: row.destination, booking: true },
+      ],
+    ]);
 });
