@@ -55,3 +55,27 @@ Rollback in this mode restores the old local site and API with the connector
 stopped. The previous hostname is not publicly restored. The additive database
 changes remain. After fixing the cause, the same retired mode accepts the
 stopped connector. Keep site-v1 and its protected connector file.
+
+## Lean+ web-only update
+
+For an existing, healthy hellofor.me installation from 99641ee only.
+Use a root-owned, digest-verified release under /opt/cs-operator on SERVER.
+Keep the directory and both web images until rollback is no longer needed.
+In a persistent terminal, run from that release:
+
+    sudo python3 -IB deploy/server/web_release.py install
+
+This requires the pilot line to be off. It checks the current origin, Google and
+email availability and the public Access challenges, then builds only the web
+image. Expect brief HTTP unavailability while the web container is replaced.
+There are no credential prompts, schema changes or tunnel, DNS or PBX updates.
+A failed replacement triggers a restore of the previous web image. After a
+hard interruption, or for a manual rollback, use the same release directory:
+
+    sudo python3 -IB deploy/server/web_release.py rollback
+
+The recovery receipt binds this operation to the previous images, off-line
+revision and unchanged dependency container IDs. If any changed, inspect the
+deployment before proceeding. Do not run a domain migration for a UI rollback.
+Afterwards reload the page, open the examples and sign in. Settings, operator
+access (for administrators) and sign out are under the profile icon.
