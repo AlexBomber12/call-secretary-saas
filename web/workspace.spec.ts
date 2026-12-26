@@ -147,6 +147,7 @@ test("grant delegation requires a separate explicit opt-in", async ({
   });
   await page.setViewportSize({ width: 360, height: 820 });
   await page.reload();
+  await page.locator(".account").click();
   await page.getByRole("button", { name: "Настройки", exact: true }).click();
   const toggle = page.getByTestId("delegate");
   await expect(toggle).not.toBeChecked();
@@ -208,6 +209,11 @@ for (const width of [360, 1280]) {
     await expect(
       page.locator("article small[data-line-state=active]"),
     ).toHaveText("Номер · Активен");
+    await expect(page.locator("[data-page='14']")).toHaveCount(0);
+    await page.locator(".attention").click();
+    await expect(page.locator("[data-task=draft]")).toHaveCount(1);
+    await expect(page.locator("[data-task=cancelled]")).toHaveCount(0);
+    await page.locator("[data-page='12']").click();
     await page.locator(".message").first().click();
     await page.locator("details summary").click();
     await expect(page.getByText("Martedì alle nove?")).toBeVisible();
@@ -229,6 +235,7 @@ for (const width of [360, 1280]) {
     await page.locator("[data-task] button.light").click();
     await expect(page.locator("[data-task]")).toHaveCount(0);
     expect(writes).toEqual([["POST", "tasks/t0/cancel", { version: 4 }]]);
+    await page.locator(".account").click();
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
     await expect(page.locator("[data-mcp=consent]")).toBeVisible();
     await expect(page.getByText(/по стране и региону/)).toBeVisible();
@@ -435,10 +442,16 @@ test("Switching letters closes private details and a new search clears selection
       ? r.fulfill({ json: [] })
       : r.fallback(),
   );
+  await expect(page.locator(".inbox input")).toHaveCount(0);
+  await page.locator("[data-search]").click();
+  await expect(page.locator(".inbox input")).toBeFocused();
   await page.locator(".inbox input").fill("absent");
   await page.locator(".inbox input").press("Enter");
   await expect(page.locator("[data-empty]")).toBeVisible();
   await expect(page.locator(".letter")).toHaveCount(0);
+  await page.locator(".inbox input").clear();
+  await page.locator("[data-search]").click();
+  await expect(rows).toHaveCount(2);
 });
 
 test("History follows explicit links only", async ({ page }) => {

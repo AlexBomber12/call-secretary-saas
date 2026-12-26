@@ -18,7 +18,7 @@ STATE = login.ROOT/"hello-v1"
 CONNECT = ["up","-d","--no-deps","--force-recreate","--no-build","--pull","never","site-tunnel"]
 
 
-def manifest(old, new):
+def manifest(old, new, *, reuse=False):
     # Keep the existing URI and read-only pilot restrictions.
     cfg = (old.DIR/"site.cfg").read_text()
     new.need(cfg.count(old.HOST)==2 and "limit_except GET" in cfg and
@@ -28,6 +28,8 @@ def manifest(old, new):
     proxy.chmod(0o444)
     rt=TREE/"deploy/server/runtime"
     bridge=new.bridge()
+    if reuse:
+        bridge["secrets"]["connector"]["file"]=str(old.DIR/"connector")
     for role in ("api","web"):
         bridge["services"][role]["image"]="cs-operator-hello-"+role+":v1"
     overlay=new.DIR/"bridge.json"
@@ -44,7 +46,19 @@ def tunnel_id(token):
         raise RuntimeError("Invalid tunnel token format") from None
 
 
-def secrets(old, new):
+def existing_connector(old, new):
+    source=old.DIR/"connector"
+    staged=new.DIR/"connector"
+    new.need(source.is_file() and not source.is_symlink() and not staged.exists()
+             and not staged.is_symlink(), "Missing or conflicting connector")
+    if os.name == "posix":
+        info=source.stat()
+        new.need(info.st_uid == os.geteuid() and not info.st_mode & 0o022,
+                 "Unsafe connector permissions")
+    tunnel_id(source.read_text().strip())
+
+
+def separate_connector(old, new):
     expected=input("New Cloudflare tunnel UUID (not the token): ").strip().lower()
     token = new.private_input("NEW hellofor.me tunnel token only (hidden): ")
     new.need(re.fullmatch(r"[a-zA-Z0-9_+/=-]{80,4096}",token) and
@@ -58,6 +72,13 @@ def secrets(old, new):
         with path.open("x") as f:
             f.write(token)
     path.chmod(0o444)
+
+
+def secrets(old, new, *, reuse=False):
+    if reuse:
+        existing_connector(old,new)
+    else:
+        separate_connector(old,new)
     if not (new.DIR/"cert").exists():
         new.need(not (new.DIR/"tls").exists(),"Incomplete origin keypair")
         new.run(["openssl","req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
@@ -68,13 +89,31 @@ def secrets(old, new):
     return login.configure(new)
 
 
+def retired_origin(old):
+    try:
+        socket.getaddrinfo(old.HOST+".",443,type=socket.SOCK_STREAM)
+    except socket.gaierror as err:
+        if err.errno == socket.EAI_NONAME:
+            return
+        raise
+    raise RuntimeError("Previous hostname still resolves. Do not use retired mode.")
+
+
 def restore(old,new):
     new.run(new.NEW+["stop","site-tunnel"])
     old.offline(old.identity())
+    marker=(STATE/"switching").read_bytes()
+    if marker not in (b"",b"retired"):
+        raise RuntimeError("Unknown switch marker. Tunnel stopped.")
     new.run(new.NEW+["stop","api"])
     old.sql("begin; delete from sessions; delete from flows; delete from mail_codes; delete from pilot_ticket; commit;")
     old.run(old.NEW+old.UPDATE)
     old.local_check()
+    if marker==b"retired":
+        new.run(new.NEW+["stop","identity-relay"])
+        (STATE/"switching").unlink()
+        print("Previous site restored locally. Tunnel stopped. Additive migration retained.")
+        return
     old.verify_public(private_only=True)
     old.run(old.NEW+CONNECT)
     new.run(new.NEW+["stop","identity-relay"])
@@ -83,10 +122,17 @@ def restore(old,new):
     print("Original ticket site restored. Additive migration retained.")
 
 
-def switch(old,new,before,owner,sender):
+def switch(old,new,before,owner,sender,*,retired=False):
     old.need(old.preflight()==before,"Line or operator changed")
     new.verify_public(private_only=True)
-    (STATE/"switching").touch(exist_ok=False)
+    if retired:
+        retired_origin(old)
+        marker=STATE/"retired.tmp"
+        marker.write_bytes(b"retired")
+        os.link(marker,STATE/"switching")
+        marker.unlink()
+    else:
+        (STATE/"switching").touch(exist_ok=False)
     try:
         old.run(old.NEW+["stop","site-tunnel"])
         old.run(old.NEW+["stop","api"])
@@ -104,23 +150,27 @@ def switch(old,new,before,owner,sender):
     print("hellofor.me ready. Sign in by email first, then link Google from Settings.")
 
 
-def baseline(old):
+def baseline(old,*,retired=False):
     before=old.preflight()
     for role in ("api","web","site-tunnel"):
-        cid=old.run(old.NEW+["ps","-q",role],True)
+        flags=["--all"] if retired and role=="site-tunnel" else []
+        cid=old.run(old.NEW+["ps",*flags,"-q",role],True)
         old.need(re.fullmatch(r"[a-f0-9]{12,64}",cid),"Missing previous "+role)
         actual=old.run(old.DOCKER+["inspect","-f","{{.Config.Image}}",cid],True)
         expected=old.IMAGE if role=="site-tunnel" else "cs-operator-site-"+role+":"+old.PIN
         old.need(actual==expected,"Unexpected previous "+role+" image")
     old.local_check()
-    old.verify_public()
+    if retired:
+        retired_origin(old)
+    else:
+        old.verify_public()
     return before
 
 
 def main():
     import fcntl
-    if os.getuid() or sys.argv[1:] not in (["check"],["install"],["rollback"]):
-        raise SystemExit("Use sudo python3 -IB domain_release.py check|install|rollback")
+    if os.getuid() or sys.argv[1:] not in (["check"],["install"],["reuse"],["retired"],["rollback"]):
+        raise SystemExit("Use sudo python3 -IB domain_release.py check|install|reuse|retired|rollback")
     if (socket.gethostname().split(".")[0].lower()!="server" or not sys.stdin.isatty()
         or not sys.stdout.isatty() or sys.version_info<(3,12)):
         raise SystemExit("Use an interactive SERVER terminal with Python 3.12+")
@@ -142,20 +192,22 @@ def main():
         active=(STATE/"switching").exists()
         if sys.argv[1]=="rollback":
             old.need(active,"No domain cutover to roll back")
-            new.NEW=manifest(old,new)
+            new.NEW=manifest(old,new,reuse=not (STATE/"connector").exists())
             return restore(old,new)
         old.need(not active,"Cutover already attempted. Check the site before rollback.")
-        before=baseline(old)
+        retired=sys.argv[1]=="retired"
+        before=baseline(old,retired=retired)
         print("Previous ticket site verified. Line off.")
         if sys.argv[1]=="check":
             return
         new.verify_public(private_only=True)
-        new.NEW=manifest(old,new)
-        owner,sender=secrets(old,new)
+        reuse=retired or sys.argv[1]=="reuse"
+        new.NEW=manifest(old,new,reuse=reuse)
+        owner,sender=secrets(old,new,reuse=reuse)
         new.run(new.DOCKER+["pull",new.IMAGE])
         try:
             login.prepare(new,new.NEW)
-            switch(old,new,before,owner,sender)
+            switch(old,new,before,owner,sender,retired=retired)
         except BaseException:
             if not (STATE/"switching").exists():
                 new.run(new.NEW+["stop","identity-relay"])

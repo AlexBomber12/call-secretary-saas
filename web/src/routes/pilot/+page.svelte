@@ -1,4 +1,6 @@
 <script lang="ts">
+  import "../../type.css";
+  import Flower from "../../Flower.svelte";
   import { onMount } from "svelte";
   type State = {
     revision: number;
@@ -87,10 +89,11 @@
 <svelte:head><title>hellofor.me · АТС</title></svelte:head>
 <main>
   <header>
+    <div class="mark"><Flower /></div>
     {#if import.meta.env.VITE_SERVER_SITE === "1"}<a
         data-sveltekit-reload
         href="/admin">hellofor.me</a
-      >{:else}hellofor.me{/if} <span>01 / Пилот</span>
+      >{:else}hellofor.me{/if} <span>Пилот</span>
   </header>
   <h1>Телефонная линия</h1>
   {#if line}
@@ -160,9 +163,11 @@
 <style>
   :global(body) {
     margin: 0;
-    background: #faf5e9;
+    background: #f8faf7;
     color: #262720;
-    font: 17px/1.5 system-ui;
+    font:
+      17px/1.5 Onest,
+      system-ui;
   }
   main {
     width: min(90%, 720px);
@@ -173,7 +178,7 @@
     justify-content: space-between;
     font-weight: 700;
     color: #fff3df;
-    background: #30251f;
+    background: #142118;
     padding: 1rem;
     gap: 10px;
     flex-wrap: wrap;
@@ -181,32 +186,29 @@
     padding-bottom: 1rem;
   }
   header span {
-    color: #ffb284;
+    color: #baff98;
   }
   header a {
     color: inherit;
     text-decoration: none;
   }
-  header:before {
-    content: "";
-    width: 8px;
-    background: #ffb284;
-    box-shadow:
-      10px 0 #ffb284,
-      -10px 0 #ffb284;
-    transform: skew(-19deg);
-    margin: 0 14px;
+  .mark {
+    display: flex;
+    color: #baff98;
+    margin-right: 6px;
   }
   header span {
     margin-left: auto;
   }
   span,
   [role="alert"] {
-    color: #a23822;
+    color: #245937;
   }
   h1,
   h2 {
-    font: normal clamp(2.4rem, 8vw, 5rem)/1 Georgia;
+    font:
+      normal clamp(2.4rem, 8vw, 5rem)/1 Onest,
+      system-ui;
     letter-spacing: -0.05em;
   }
   h2 {
@@ -215,9 +217,9 @@
   }
   form,
   section {
-    border-top: 5px solid #aa3920;
+    border-top: 5px solid #195734;
     padding: clamp(16px, 4vw, 40px);
-    background: #fffdf6;
+    background: white;
     overflow-wrap: anywhere;
   }
   input {
@@ -230,7 +232,7 @@
   }
   button {
     border: 0;
-    background: #a53218;
+    background: #163622;
     color: white;
     border-radius: 2rem;
     padding: 0.8rem 1.4rem;

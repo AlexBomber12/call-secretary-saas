@@ -150,7 +150,8 @@ if os.environ.get("FULL") == "yes":
         own = [(n, i) for n in reversed(range(i - 1, 100, 3))]
         assert actual[: len(own)] == own
         assert len(rendered) == len(own) + {1: 2, 2: 1, 3: 0}[i]
-        click("header button")
+        click(".account")
+        click("[data-logout]")
         click('header a[href="/login"]')
         wait('!!document.querySelector("input[type=password]")')
     print("PASS 100 positive markers rendered in three private browser inboxes")
@@ -199,6 +200,7 @@ with ThreadPoolExecutor(1) as pool:
     task.result()
     print("PASS web restart during RTP")
 time.sleep(0.8)
+click("[data-search]")
 js(
     """var q=document.querySelector('form input');q.value='marker-42';q.dispatchEvent(new Event('input',{bubbles:true}))"""
 )
@@ -209,6 +211,7 @@ click(".message")
 click("details summary")
 wait("document.querySelector('details p')?.innerText.includes('marker-42')")
 step = 9
+click(".account")
 click("[data-page='13']")
 js("window.confirm=()=>true")
 wait("document.querySelector('[data-mcp=history]')?.checked===false")
@@ -223,6 +226,7 @@ for testid,text in [("trusted-number","+390200000000"),("trusted-question","Synt
 click("[data-testid=save-delegation]")
 wait("document.querySelector('[data-testid=delegation-status]')?.dataset.enabled==='true'")
 reload_page()
+click(".account")
 click("[data-page='13']")
 wait("document.querySelector('[data-testid=trusted-question]')?.value==='Synthetic hours'")
 click("[data-testid=delegate]")
@@ -231,6 +235,7 @@ wait("document.querySelector('[data-testid=delegation-status]')?.dataset.enabled
 print("PASS delegation persisted and disabled through browser and real API")
 reload_page()
 wait("document.querySelector('nav') !== null")
+click(".account")
 click("[data-page='13']")
 wait("document.querySelector('[data-mcp=revoke]') !== null")
 assert not js("!!document.querySelector('[data-mcp=token]')")
@@ -244,7 +249,8 @@ print(
     "PASS browser enrollment, reload, DTMF x2, skipped Telegram, search, detail, disconnect"
 )
 step = 15
-click("header button")
+click(".account")
+click("[data-logout]")
 click('header a[href="/login"]')
 click("form button")
 click("p:nth-of-type(1) a")
@@ -380,7 +386,8 @@ print("PASS operator SMTP staging, proof invalidation, activation, reload and te
 step=17
 address="browser@example.invalid"
 inv=post(op,"admin/invitations",email=address).json()["invite"]
-click("header button")
+click(".account")
+click("[data-logout]")
 click('header a[href="/login"]')
 def fill(selector,value):
     wait("document.querySelector("+json.dumps(selector)+")!==null")
