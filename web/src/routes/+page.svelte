@@ -7,6 +7,10 @@
   import { cinema } from "../cinema";
   import { edition } from "../edition";
   import { support, publicCopy, pages } from "../public";
+  import "../type.css";
+  import Stories from "../Stories.svelte";
+  import Sheet from "../Sheet.svelte";
+  import Flower from "../Flower.svelte";
   import Cafe from "../Cafe.svelte";
   import { onMount, tick } from "svelte";
   import { personal } from "../personal";
@@ -151,6 +155,7 @@
   function sendCode() {
     run(async () => {
       await api("auth/email/start", "POST", { email: address, invite });
+      if (!direct && !loginOpen) return;
       otp = "";
       mailStep = 2;
       clock = Date.now();
@@ -797,7 +802,10 @@
     };
     return Object.hasOwn(statuses, value) ? statuses[value] : value;
   }
+  let account = $state<HTMLElement>();
+  const drafts = $derived(tasks.filter((task) => task.state === "draft"));
   function navigate(next: number) {
+    account?.hidePopover?.();
     if (site && next === 14 && !adminEntry) {
       location.assign("/admin");
       return;
@@ -830,6 +838,19 @@
     typeof location !== "undefined" &&
     location.pathname.replace(/\/$/, "") === "/login";
   const direct = adminEntry || loginEntry;
+  let loginOpen = $state(false);
+  function dismissLogin() {
+    loginOpen = false;
+    otp = invite = address = error = "";
+    mailStep = 0;
+  }
+  function showLogin(e: MouseEvent) {
+    if (direct || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    optionsReady = false;
+    loginOpen = true;
+    if (site && !busy) run(refresh);
+  }
   let info = $derived(publicCopy[locale]);
   let full = $state(false);
   let checkedLine = $state("");
@@ -921,11 +942,12 @@
     me = await api("me").catch((e) => {
       if (e !== 401) throw e;
     });
+    if (me && loginOpen) dismissLogin();
     if (loginEntry && me) {
       location.replace("/");
       return;
     }
-    if (site && (me || direct)) {
+    if (site && (me || direct || loginOpen)) {
       const options = await api("auth/options");
       mailConfigured = options.email;
       googleConfigured = options.google;
@@ -1059,7 +1081,9 @@
 {#snippet mast(title: string, kicker: string)}
   <div class="mast">
     <div>
-      <small>{kicker}</small>
+      {#if preparing || me?.pending || connection?.pending}<small
+          >{kicker}</small
+        >{/if}
       <h1>{title}</h1>
     </div>
     {#if page === 12 && me?.workspace && !me.pending}
@@ -1069,10 +1093,160 @@
     {/if}
   </div>
 {/snippet}
-<header class={{ operator: me?.admin && page === 14 }}>
-  <strong class="brand"><span aria-hidden="true"></span>hellofor.me</strong>
-  {#if !me && !preparing}<a data-sveltekit-reload href={direct ? "/" : "/login"}
-      >{direct ? info.home : info.login}</a
+{#snippet status()}
+  <div role="status" hidden={!busy && !error}>
+    {busy ? t[46] : error}
+    {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
+  </div>
+{/snippet}
+{#snippet signIn()}
+  <article id="sign-in" tabindex="-1">
+    <small>{adminEntry ? setupCopy[locale][1] : pilot[1]}</small>
+    <h1>{info.login}</h1>
+    {#if site && !mailStep && (googleConfigured || mailConfigured)}<p>
+        {info.intro}
+      </p>{/if}
+    {#if site && googleConfigured && mailConfigured && adminEntry}<p>
+        {film.email}
+      </p>{/if}
+    {#if site && !optionsReady}
+      <!-- Loading and network failures are announced in the page status. -->
+    {:else if site && !mailConfigured && !googleConfigured}
+      <p>{setupCopy[locale][0]}</p>
+    {:else}
+      <form
+        onsubmit={preventDefault(() =>
+          run(async () => {
+            if (mailStep) return;
+            if (site && !googleConfigured) {
+              mailStep = 1;
+              return;
+            }
+            location.assign((await api("auth/start", "POST", { invite })).url);
+          }),
+        )}
+      >
+        {#if site}
+          <details class="invitation" open={!!invite}>
+            <summary>{film.invite}</summary>
+            <label
+              >{t[3]}<input
+                type="password"
+                autocomplete="off"
+                bind:value={invite}
+              /></label
+            >
+            <p>{film.first}</p>
+          </details>
+        {:else}
+          <label
+            >{t[3]}<input
+              type="password"
+              autocomplete="off"
+              bind:value={invite}
+            /></label
+          >
+        {/if}
+        {#if !site}<p>{t[5]}</p>{/if}
+        {#if (!site || googleConfigured) && !mailStep}<button disabled={busy}
+            >{#if site}<svg width="20" height="20" viewBox="0 0 24 24"
+                ><path
+                  fill="#4285F4"
+                  d="M22.6 12.2c0-.8-.1-1.6-.2-2.2H12v4.3h6a5.2 5.2 0 0 1-2.2 3.3v2.8h3.6c2.1-1.9 3.2-4.8 3.2-8.2"
+                /><path
+                  fill="#34A853"
+                  d="M12 23c3 0 5.5-1 7.4-2.6l-3.6-2.8c-1 .7-2.3 1.1-3.8 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1V17A11 11 0 0 0 12 23"
+                /><path
+                  fill="#FBBC05"
+                  d="M5.8 14.2a6.7 6.7 0 0 1 0-4.4V7H2.1a11 11 0 0 0 0 10Z"
+                /><path
+                  fill="#EA4335"
+                  d="M12 5.3c1.7 0 3.1.6 4.3 1.7l3.2-3.1A11 11 0 0 0 2.1 7l3.7 2.8A6.6 6.6 0 0 1 12 5.3"
+                /></svg
+              >
+              {info.google}{:else}{t[4]} →{/if}</button
+          >{/if}
+      </form>
+      {#if !mailStep}
+        {#if !site || mailConfigured}<p>
+            <button
+              class="light"
+              data-email="open"
+              onclick={() => (mailStep = 1)}
+              >{site ? info.mail : mail[0]}</button
+            >
+          </p>{/if}
+      {:else}
+        <form
+          onsubmit={preventDefault(() => {
+            if (mailStep === 1) {
+              sendCode();
+              return;
+            }
+            run(async () => {
+              await api("auth/email/verify", "POST", { code: otp });
+              otp = invite = address = "";
+              mailStep = 0;
+              await refresh();
+            });
+          })}
+        >
+          {#if mailStep === 1}
+            <label
+              >{mail[1]}<input
+                data-email="address"
+                type="email"
+                required
+                autocomplete="email"
+                bind:value={address}
+              /></label
+            >
+            <button data-email="start" disabled={busy}>{mail[2]}</button>
+          {:else}
+            <p>{mail[3]}</p>
+            <label
+              >{mail[4]}<input
+                data-email="code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                pattern={"[0-9]{6}"}
+                required
+                bind:value={otp}
+              /></label
+            >
+            <button data-email="verify" disabled={busy}>{mail[5]}</button>
+            <button
+              type="button"
+              class="light"
+              disabled={busy || clock < retryAt}
+              onclick={sendCode}
+              >{mail[6]}
+              {clock < retryAt
+                ? Math.ceil((retryAt - clock) / 1000)
+                : ""}</button
+            >
+          {/if}
+          <p>
+            <button
+              type="button"
+              class="light"
+              onclick={() => {
+                mailStep--;
+                otp = error = "";
+              }}>{mail[7]}</button
+            >
+          </p>
+        </form>
+      {/if}
+    {/if}
+  </article>{/snippet}
+<header class={{ overlay: !direct && !me && !preparing }}>
+  <strong class="brand"><Flower />hellofor.me</strong>
+  {#if !me && !preparing}<a
+      data-sveltekit-reload
+      onclick={showLogin}
+      href={direct ? "/" : "/login"}>{direct ? info.home : info.login}</a
     >{/if}
   <select
     aria-label="Language"
@@ -1081,190 +1255,76 @@
       localStorage.setItem("locale", e.currentTarget.value);
       document.documentElement.lang = e.currentTarget.value;
     }}
-    ><option value="ru">Русский</option><option value="it">Italiano</option
-    ><option value="en">English</option></select
+    ><option value="ru">RU</option><option value="it">IT</option><option
+      value="en">EN</option
+    ></select
   >
-  {#if me}<button
-      class="light"
-      onclick={() =>
-        run(async () => {
-          await api("logout", "POST");
-          location.replace("/");
-        })}>{t[15]}</button
-    >{/if}
+  {#if me}
+    <button
+      class="account"
+      popovertarget="account-panel"
+      aria-label={ed.private}
+    >
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        aria-hidden="true"
+        ><circle cx="12" cy="8" r="4" /><path d="M4 21a8 7 0 0 1 16 0" /></svg
+      >
+    </button>
+    <div popover="auto" id="account-panel" bind:this={account}>
+      {#if !me.pending && !connection?.pending}
+        {#each [13, 14] as n}
+          {#if n === 14 ? me.admin : me.workspace}
+            <button
+              data-page={n}
+              aria-pressed={page === n}
+              onclick={() => navigate(n)}>{t[n]}</button
+            >
+          {/if}{/each}
+      {/if}
+      <button
+        data-logout
+        class="light"
+        onclick={() =>
+          run(async () => {
+            await api("logout", "POST");
+            location.replace("/");
+          })}>{t[15]}</button
+      >
+    </div>{/if}
 </header>
 <main
-  class={{ operator: me?.admin && page === 14, landing: !me && !preparing }}
+  class={{
+    operator: me?.admin && page === 14,
+    landing: !me && !preparing && !direct,
+  }}
 >
-  <div role="status" hidden={!busy && !error}>
-    {busy ? t[46] : error}
-    {#if error}<button onclick={() => run(refresh)}>{t[39]}</button>{/if}
-  </div>
+  {#if !loginOpen || me}{@render status()}{/if}
   {#if preparing}
     <section>
       {@render mast(closed[locale][0], "hellofor.me")}
       <p>{closed[locale][1]}</p>
     </section>
   {:else if !me}
-    <div class={{ hero: true, direct }}>
-      {#if !direct}
-        <Cafe {locale} badge={site ? pilot[0] : t[47]} />
-        <section id="example" tabindex="-1">
-          <div class="reel-title">
-            <small>{film.reel}</small><span data-sandbox
-              >{site ? info.free : ai.sandbox}</span
-            >
-          </div>
-          <h2>{film.title} <em>{film.italic}</em></h2>
-          <ol class="frames">
-            {#each film.frames as step, i}
-              <li data-frame>
-                <small>0{i + 1}　/　{step[0]}</small>
-                <p lang={i === 1 ? "it" : locale}>{step[1]}</p>
-                <span>{step[2]}</span>
-              </li>
-            {/each}
-          </ol>
-          <div class="stories">
-            {#each [[ai.inbound, ai.inStory], [ai.outbound, ai.outStory]] as story, i}
-              <div data-scenario>
-                <small>0{i + 1}　{story[0]}</small>
-                <p>{story[1]}</p>
-              </div>
-            {/each}
-          </div>
-        </section>
-      {:else}
-        <article id="sign-in" tabindex="-1">
-          <small>{adminEntry ? setupCopy[locale][1] : pilot[1]}</small>
-          <h1>{info.login}</h1>
-          {#if site && !mailStep && (googleConfigured || mailConfigured)}<p>
-              {info.intro}
-            </p>{/if}
-          {#if site && googleConfigured && mailConfigured && adminEntry}<p>
-              {film.email}
-            </p>{/if}
-          {#if site && !optionsReady}
-            <!-- Loading and network failures are announced in the page status. -->
-          {:else if site && !mailConfigured && !googleConfigured}
-            <p>{setupCopy[locale][0]}</p>
-          {:else}
-            <form
-              onsubmit={preventDefault(() =>
-                run(async () => {
-                  if (mailStep) return;
-                  if (site && !googleConfigured) {
-                    mailStep = 1;
-                    return;
-                  }
-                  location.assign(
-                    (await api("auth/start", "POST", { invite })).url,
-                  );
-                }),
-              )}
-            >
-              {#if site}
-                <details class="invitation" open={!!invite}>
-                  <summary>{film.invite}</summary>
-                  <label
-                    >{t[3]}<input
-                      type="password"
-                      autocomplete="off"
-                      bind:value={invite}
-                    /></label
-                  >
-                  <p>{film.first}</p>
-                </details>
-              {:else}
-                <label
-                  >{t[3]}<input
-                    type="password"
-                    autocomplete="off"
-                    bind:value={invite}
-                  /></label
-                >
-              {/if}
-              {#if !site}<p>{t[5]}</p>{/if}
-              {#if (!site || googleConfigured) && !mailStep}<button
-                  disabled={busy}>{site ? info.google : t[4]} →</button
-                >{/if}
-            </form>
-            {#if !mailStep}
-              {#if !site || mailConfigured}<p>
-                  <button
-                    class="light"
-                    data-email="open"
-                    onclick={() => (mailStep = 1)}
-                    >{site ? info.mail : mail[0]}</button
-                  >
-                </p>{/if}
-            {:else}
-              <form
-                onsubmit={preventDefault(() => {
-                  if (mailStep === 1) {
-                    sendCode();
-                    return;
-                  }
-                  run(async () => {
-                    await api("auth/email/verify", "POST", { code: otp });
-                    otp = invite = address = "";
-                    mailStep = 0;
-                    await refresh();
-                  });
-                })}
-              >
-                {#if mailStep === 1}
-                  <label
-                    >{mail[1]}<input
-                      data-email="address"
-                      type="email"
-                      required
-                      autocomplete="email"
-                      bind:value={address}
-                    /></label
-                  >
-                  <button data-email="start" disabled={busy}>{mail[2]}</button>
-                {:else}
-                  <p>{mail[3]}</p>
-                  <label
-                    >{mail[4]}<input
-                      data-email="code"
-                      inputmode="numeric"
-                      autocomplete="one-time-code"
-                      maxlength="6"
-                      pattern={"[0-9]{6}"}
-                      required
-                      bind:value={otp}
-                    /></label
-                  >
-                  <button data-email="verify" disabled={busy}>{mail[5]}</button>
-                  <button
-                    type="button"
-                    class="light"
-                    disabled={busy || clock < retryAt}
-                    onclick={sendCode}
-                    >{mail[6]}
-                    {clock < retryAt
-                      ? Math.ceil((retryAt - clock) / 1000)
-                      : ""}</button
-                  >
-                {/if}
-                <p>
-                  <button
-                    type="button"
-                    class="light"
-                    onclick={() => {
-                      mailStep--;
-                      otp = error = "";
-                    }}>{mail[7]}</button
-                  >
-                </p>
-              </form>
-            {/if}
-          {/if}
-        </article>
-      {/if}
-    </div>
+    {#if direct}<div class="direct">{@render signIn()}</div>
+    {:else}
+      <div class="hero">
+        <Cafe {locale} badge={site ? pilot[0] : ai.sandbox} />
+        <Stories {locale} close={ed.close} />
+      </div>
+      {#if loginOpen}<Sheet
+          title={info.login}
+          close={ed.close}
+          dismiss={dismissLogin}
+        >
+          {@render status()}{@render signIn()}
+        </Sheet>{/if}
+    {/if}
   {:else if me.workspace && connection?.pending}
     <article>
       {@render mast(authCopy[0], ed.private)}
@@ -1293,8 +1353,8 @@
     <button onclick={() => change("enrollment/claim")}>{t[6]}</button>
   {:else}
     <nav class="primary" aria-label={page === 14 ? ed.admin : ed.private}>
-      {#each [12, 15, 13, 14] as n}
-        {#if n === 14 ? me.admin : me.workspace}
+      {#each [12, 15] as n}
+        {#if me.workspace}
           <button
             data-page={n}
             aria-pressed={page === n}
@@ -1350,6 +1410,16 @@
       </article>{/if}
     {#if page === 12 && me.workspace}
       {@render mast(t[12], ed.private)}
+      {#if drafts.length}
+        <button
+          class="attention"
+          onclick={() => {
+            navigate(15);
+            filter = "draft";
+          }}
+          ><span>{ai.draft} · {drafts.length}</span> {drafts[0].title} →</button
+        >
+      {/if}
       <div class={{ inbox: true, selected: !!detail }}>
         <aside>
           <form
@@ -1451,16 +1521,7 @@
                 >{t[19]}</button
               >
             </article>
-          {/key}{:else if items.length}<article class="cover">
-            <small>{ed.letter}</small>
-            <h2>{film.pick}</h2>
-            <button
-              class="light"
-              disabled={busy}
-              onclick={() => readLetter(items[0].id)}
-              >← {date(items[0].started)}</button
-            >
-          </article>{/if}
+          {/key}{/if}
       </div>
     {:else if page === 15 && me.workspace}
       {@render mast(ed.tasks, ai.tasks)}
@@ -1939,34 +2000,119 @@
         </nav>
         <div class="tools">
           {#if panel === "access"}
-            <section data-decisions>
-              <h2>{film.decisions}</h2>
-              {#if blockedSessions.length || health.blocked}<a href="#blocked"
-                  >{labels.metrics.blocked} · {health.blocked ||
-                    blockedSessions.length} ↓</a
-                >{/if}
-              {#if health.uncertain}<button
-                  onclick={() => selectPanel("charges")}
-                  >{labels.metrics.uncertain} · {health.uncertain} →</button
-                >{/if}
-              {#if quarantine}<button
-                  data-review="numbers"
-                  onclick={() => selectPanel("numbers")}
-                  >{film.quarantine} · {quarantine} →</button
-                >{/if}
-              {#if health.failures}<button
-                  data-review="audit"
-                  onclick={() => selectPanel("audit")}
-                  >{film.failure} · {health.failures} →</button
-                >{/if}
-              {#if invites.length}<a href="#invitations"
-                  >{film.pending} · {invites.length} ↓</a
-                >{/if}
-              {#if !quarantine && !health.failures && !invites.length && !blockedSessions.length && !health.blocked && !health.uncertain}<p
+            {#if quarantine || health.failures || invites.length || blockedSessions.length || health.blocked || health.uncertain}
+              <section data-decisions>
+                <h2>{film.decisions}</h2>
+                {#if blockedSessions.length || health.blocked}<a href="#blocked"
+                    >{labels.metrics.blocked} · {health.blocked ||
+                      blockedSessions.length} ↓</a
+                  >{/if}
+                {#if health.uncertain}<button
+                    onclick={() => selectPanel("charges")}
+                    >{labels.metrics.uncertain} · {health.uncertain} →</button
+                  >{/if}
+                {#if quarantine}<button
+                    data-review="numbers"
+                    onclick={() => selectPanel("numbers")}
+                    >{film.quarantine} · {quarantine} →</button
+                  >{/if}
+                {#if health.failures}<button
+                    data-review="audit"
+                    onclick={() => selectPanel("audit")}
+                    >{film.failure} · {health.failures} →</button
+                  >{/if}
+                {#if invites.length}<a href="#invitations"
+                    >{film.pending} · {invites.length} ↓</a
+                  >{/if}
+              </section>{/if}
+            <article data-admin="members">
+              <h2>{labels.members}</h2>
+              {#each members as m}
+                <div class="setting">
+                  <div>
+                    <strong>{m.email}</strong>
+                    <p>{m.did || "—"}</p>
+                  </div>
+                  <button
+                    data-member={m.disabled ? "disabled" : "enabled"}
+                    disabled={busy}
+                    class={{ danger: !m.disabled }}
+                    onclick={() => {
+                      if (confirm(m.disabled ? t[50] : labels.warning))
+                        change("admin/members/" + m.id + "/access", {
+                          version: m.version,
+                          disabled: !m.disabled,
+                        });
+                    }}>{m.disabled ? labels.enable : labels.disable}</button
+                  >
+                </div>
+              {:else}<p>{labels.empty}</p>{/each}
+            </article>
+            <article>
+              <details data-invite>
+                <summary>＋ {t[34]}</summary>
+                <label
+                  >Email<input
+                    type="email"
+                    placeholder="u1@example.invalid"
+                    bind:value={email}
+                  /></label
                 >
-                  {film.quiet}
-                </p>{/if}
-            </section>
+                <label
+                  ><input
+                    data-testid="internal-plan"
+                    type="checkbox"
+                    bind:checked={internal}
+                  />{sponsored}</label
+                >
+                {#if internal}<label
+                    ><input
+                      type="checkbox"
+                      bind:checked={optionalLine}
+                    />{coverage[0]}</label
+                  >{/if}
+                <button
+                  onclick={() =>
+                    run(async () => {
+                      const r = await api("admin/invitations", "POST", {
+                        email,
+                        internal,
+                        ...(internal && optionalLine
+                          ? { outbound_only: true }
+                          : {}),
+                      });
+                      issued = r.invite;
+                      issuedId = r.id;
+                      email = "";
+                      internal = false;
+                      optionalLine = false;
+                      await refresh();
+                    })}>{t[34]}</button
+                >
+                {#if issued}<p>{issued}</p>{/if}
+              </details>
+              <h3 id="invitations">{labels.pending}</h3>
+              {#each invites as invitation}
+                <div class="setting">
+                  <div>
+                    <strong>{invitation.email}</strong
+                    >{#if invitation.internal}<p>{sponsored}</p>{/if}
+                    <p>{labels.until} {date(invitation.expires)}</p>
+                  </div>
+                  <button
+                    class="light"
+                    disabled={busy}
+                    onclick={() =>
+                      change(
+                        "admin/invitations/" + invitation.id,
+                        {},
+                        "DELETE",
+                        true,
+                      )}>{t[56]}</button
+                  >
+                </div>
+              {:else}<p>{labels.empty}</p>{/each}
+            </article>
             <div class="grid">
               <article>
                 <h2 id="blocked">{t[36]}</h2>
@@ -2023,92 +2169,6 @@
                 </p>
               </article>
             </div>
-            <article data-admin="members">
-              <h2>{labels.members}</h2>
-              {#each members as m}
-                <div class="setting">
-                  <div>
-                    <strong>{m.email}</strong>
-                    <p>{m.did || "—"}</p>
-                  </div>
-                  <button
-                    data-member={m.disabled ? "disabled" : "enabled"}
-                    disabled={busy}
-                    class={{ danger: !m.disabled }}
-                    onclick={() => {
-                      if (confirm(m.disabled ? t[50] : labels.warning))
-                        change("admin/members/" + m.id + "/access", {
-                          version: m.version,
-                          disabled: !m.disabled,
-                        });
-                    }}>{m.disabled ? labels.enable : labels.disable}</button
-                  >
-                </div>
-              {:else}<p>{labels.empty}</p>{/each}
-            </article>
-            <article>
-              <h2>{t[34]}</h2>
-              <label
-                >Email<input
-                  type="email"
-                  placeholder="u1@example.invalid"
-                  bind:value={email}
-                /></label
-              >
-              <label
-                ><input
-                  data-testid="internal-plan"
-                  type="checkbox"
-                  bind:checked={internal}
-                />{sponsored}</label
-              >
-              {#if internal}<label
-                  ><input
-                    type="checkbox"
-                    bind:checked={optionalLine}
-                  />{coverage[0]}</label
-                >{/if}
-              <button
-                onclick={() =>
-                  run(async () => {
-                    const r = await api("admin/invitations", "POST", {
-                      email,
-                      internal,
-                      ...(internal && optionalLine
-                        ? { outbound_only: true }
-                        : {}),
-                    });
-                    issued = r.invite;
-                    issuedId = r.id;
-                    email = "";
-                    internal = false;
-                    optionalLine = false;
-                    await refresh();
-                  })}>{t[34]}</button
-              >
-              {#if issued}<p>{issued}</p>{/if}
-              <h3 id="invitations">{labels.pending}</h3>
-              {#each invites as invitation}
-                <div class="setting">
-                  <div>
-                    <strong>{invitation.email}</strong
-                    >{#if invitation.internal}<p>{sponsored}</p>{/if}
-                    <p>{labels.until} {date(invitation.expires)}</p>
-                  </div>
-                  <button
-                    class="light"
-                    disabled={busy}
-                    onclick={() =>
-                      change(
-                        "admin/invitations/" + invitation.id,
-                        {},
-                        "DELETE",
-                        true,
-                      )}>{t[56]}</button
-                  >
-                </div>
-              {:else}<p>{labels.empty}</p>{/each}
-            </article>
           {:else if panel === "mail" && activeMail}
             <article>
               <h2>{mc.title}</h2>
@@ -2638,17 +2698,18 @@
 <style>
   :global(body) {
     margin: 0;
-    background: #faf5e9;
-    color: #281e19;
-    font:
-      16px/1.5 "Segoe UI",
-      system-ui,
-      sans-serif;
-    --red: #af301c;
-    --paper: #fffdf6;
-    --rule: #d8cdbc;
-    --muted: #64554a;
-    --serif: Georgia, "Times New Roman", serif;
+    --pad: clamp(20px, 6vw, 112px);
+    --forest: #183925;
+    --paper: white;
+    --rule: #dce4dc;
+    --muted: #526458;
+    --font: Onest, system-ui, sans-serif;
+    background: #f8faf7;
+    color: #142118;
+    font: 450 16px/1.48 var(--font);
+  }
+  :global(body:has(dialog[open])) {
+    overflow: hidden;
   }
   :global(*) {
     box-sizing: border-box;
@@ -2685,42 +2746,7 @@
     margin-right: auto;
     letter-spacing: -0.05em;
     font-size: 22px;
-    gap: 15px;
-  }
-  .brand span,
-  .brand span:before,
-  .brand span:after {
-    width: 9px;
-    height: 26px;
-    border-radius: 20px;
-    background: #ca3a20;
-  }
-  .brand span {
-    margin: 0 10px 0 15px;
-    position: relative;
-    transform: skew(-19deg);
-  }
-  .brand span:before,
-  .brand span:after {
-    position: absolute;
-    content: "";
-    height: 16px;
-    left: -11px;
-    top: 5px;
-  }
-  .brand span:after {
-    left: 11px;
-    height: 21px;
-    top: 2px;
-  }
-  header.operator {
-    background: #281e19;
-    color: #fff4db;
-  }
-  header.operator span,
-  header.operator span:before,
-  header.operator span:after {
-    background: #ff8259;
+    gap: 7px;
   }
   main {
     width: min(90%, 1120px);
@@ -2739,11 +2765,11 @@
   .message strong,
   .money,
   dialog strong {
-    font: normal clamp(40px, 5vw, 76px)/1.04 var(--serif);
+    font: 580 clamp(32px, 3.2vw, 54px)/1.04 var(--font);
     letter-spacing: -0.045em;
   }
   h2 {
-    font-size: clamp(26px, 2.4vw, 36px);
+    font-size: clamp(22px, 2vw, 30px);
     line-height: 1.13;
   }
   h3 {
@@ -2758,19 +2784,19 @@
     font-size: 12px;
     font-weight: 650;
     letter-spacing: 0.055em;
-    color: var(--red);
+    color: var(--forest);
   }
   .mast {
     justify-content: space-between;
     margin: 20px 0 24px;
-    min-height: 110px;
+    min-height: 56px;
   }
   .mast small,
   .compact small,
   .message small,
   .letter small {
     display: block;
-    text-transform: uppercase;
+    letter-spacing: 0;
   }
   .mast h1 {
     margin: 6px 0 0;
@@ -2779,9 +2805,7 @@
     min-height: 0;
     margin: 20px 0;
   }
-  .operator .mast :global(svg) {
-    max-height: 85px;
-  }
+
   article,
   .message,
   .tasklist {
@@ -2790,7 +2814,7 @@
     padding: clamp(18px, 2.4vw, 32px);
     margin: 18px 0;
     min-width: 0;
-    border-radius: 5px;
+    border-radius: 22px;
   }
   article > :last-child,
   .setting p,
@@ -2803,7 +2827,7 @@
     border-block: 1px solid var(--rule);
   }
   .delegation h3 {
-    font: 1.5rem var(--serif);
+    font: 1.5rem var(--font);
     margin: 0;
   }
   .delegation p,
@@ -2846,14 +2870,14 @@
   }
   input,
   select {
-    border: 1px solid #b2a292;
-    border-radius: 6px;
-    background: #fffef9;
+    border: 1px solid #bfcfc1;
+    border-radius: 12px;
+    background: white;
     padding: 10px 12px;
-    color: #271b15;
+    color: #162619;
   }
   input[type="checkbox"] {
-    accent-color: var(--red);
+    accent-color: var(--forest);
     width: 19px;
     height: 19px;
     vertical-align: middle;
@@ -2874,7 +2898,7 @@
   button {
     border: 1px solid transparent;
     cursor: pointer;
-    background: var(--red);
+    background: var(--forest);
     color: white;
     padding: 10px 19px;
     font-size: 15px;
@@ -2884,7 +2908,7 @@
     overflow-wrap: anywhere;
   }
   button:hover:enabled {
-    box-shadow: 0 0 0 2px #c04a3080;
+    box-shadow: 0 0 0 2px #6bab7480;
   }
   button:disabled {
     opacity: 0.6;
@@ -2894,8 +2918,8 @@
   .filters button,
   .primary button,
   .desk nav button {
-    color: #39291f;
-    background: #f0e7d8;
+    color: #152b1d;
+    background: #e5efe5;
   }
   button.danger {
     color: #a12716;
@@ -2932,7 +2956,7 @@
   .primary [aria-pressed="true"],
   .filters [aria-pressed="true"] {
     color: white;
-    background: #31231c;
+    background: #183925;
   }
   .row {
     margin: 0 0 24px;
@@ -2964,12 +2988,12 @@
     position: absolute;
     right: 24px;
     top: 22px;
-    color: var(--red);
+    color: var(--forest);
     font-size: 24px;
   }
   .message:hover:enabled {
-    box-shadow: inset 4px 0 var(--red);
-    background: #fffaf0;
+    box-shadow: inset 4px 0 var(--forest);
+    background: #eff8ee;
   }
   .message:focus-visible {
     z-index: 1;
@@ -2977,13 +3001,13 @@
   .letter {
     max-width: 840px;
     margin: 26px auto;
-    border-top: 4px solid var(--red);
+    border-top: 4px solid var(--forest);
   }
   .letter h2 {
     margin: 26px 0 14px;
   }
   .letter > p {
-    font: normal clamp(23px, 2.6vw, 34px)/1.34 var(--serif);
+    font: 580 clamp(18px, 1.6vw, 23px)/1.34 var(--font);
     color: inherit;
     margin: 26px 0;
     white-space: pre-wrap;
@@ -3006,7 +3030,7 @@
     min-width: 0;
   }
   .setting span {
-    color: var(--red);
+    color: var(--forest);
   }
   .tasklist .setting:first-child {
     border: 0;
@@ -3021,18 +3045,18 @@
   .tasklist blockquote {
     margin: 16px 0 0;
     padding-left: 16px;
-    border-left: 2px solid var(--red);
+    border-left: 2px solid var(--forest);
     white-space: pre-wrap;
   }
   .tasklist strong {
-    font: normal clamp(22px, 2.1vw, 30px)/1.2 var(--serif);
+    font: 580 clamp(18px, 1.6vw, 23px)/1.2 var(--font);
   }
   .tasklist p {
     margin-top: 9px;
     font-size: 14px;
   }
   [data-task="draft"] p {
-    color: var(--red);
+    color: var(--forest);
   }
   [data-task="cancelled"] {
     color: var(--muted);
@@ -3059,7 +3083,7 @@
   }
   .disconnect {
     background: none;
-    border-left: 3px solid var(--red);
+    border-left: 3px solid var(--forest);
   }
   .grid {
     display: grid;
@@ -3070,113 +3094,14 @@
     order: 1;
     text-decoration: none;
     padding: 11px 22px;
-    background: #302822;
+    background: #183925;
     color: white;
     border-radius: 32px;
     font-size: 15px;
     font-weight: 600;
   }
   header a:hover {
-    background: var(--red);
-  }
-  main.landing {
-    width: 100%;
-    margin-top: 0;
-  }
-
-  .landing > [role="status"]:not(:empty) {
-    padding: 12px 5%;
-  }
-  #sign-in {
-    width: min(90%, 490px);
-    margin: 42px auto;
-    scroll-margin-top: 28px;
-  }
-
-  .hero button {
-    width: 100%;
-    margin-left: 0;
-  }
-  #example {
-    width: min(88%, 1450px);
-    margin: clamp(34px, 4vw, 76px) auto;
-  }
-  .reel-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  [data-sandbox] {
-    color: var(--muted);
-    font-size: 15px;
-  }
-  #example h2 {
-    font-size: clamp(38px, 4vw, 74px);
-    margin: 16px 0 34px;
-    text-wrap: balance;
-  }
-  .frames {
-    margin: 0;
-    list-style: none;
-    padding: 26px 14px;
-    background: #30251f;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    position: relative;
-  }
-  .frames::before,
-  .frames::after {
-    content: "";
-    position: absolute;
-    inset: 8px 14px auto;
-    height: 9px;
-    background: repeating-linear-gradient(
-      90deg,
-      #faf5e9 0 12px,
-      transparent 12px 22px
-    );
-  }
-  .frames::after {
-    top: auto;
-    bottom: 8px;
-  }
-  .frames li {
-    padding: clamp(18px, 1.8vw, 32px);
-    background: #faf5e9;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 18px;
-  }
-  .frames li:last-child {
-    background: #ffdfb5;
-  }
-  .frames p {
-    font: normal clamp(22px, 1.8vw, 32px)/1.21 var(--serif);
-    color: inherit;
-    letter-spacing: -0.02em;
-    margin: 0;
-  }
-  .frames span {
-    color: var(--muted);
-    font-size: 15px;
-  }
-  .stories {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 30px;
-    margin: 32px 0;
-  }
-  .stories p {
-    max-width: 48ch;
-    margin-top: 8px;
-  }
-  .landing footer {
-    width: min(90%, 1380px);
-    margin-inline: auto;
+    background: var(--forest);
   }
   .policy {
     min-width: 0;
@@ -3184,7 +3109,7 @@
   }
   .support {
     display: block;
-    color: var(--red);
+    color: var(--forest);
     margin: 6px 0;
   }
   .resources {
@@ -3198,68 +3123,23 @@
     color: inherit;
     text-underline-offset: 4px;
   }
-  #sign-in h1 {
-    font-size: clamp(42px, 5vw, 62px);
-    margin: 8px 0 16px;
-  }
-  #sign-in {
-    border-top: 4px solid var(--red);
-    box-shadow: 0 12px 40px #4529000a;
-    margin: 16px auto;
-  }
-  #sign-in button {
-    margin-top: 10px;
-  }
-  .invitation {
-    margin-block: 18px;
-  }
-  .hero.direct {
-    background: linear-gradient(115deg, #f5eddb, transparent);
-    padding: clamp(18px, 5vw, 72px) 0;
-  }
-  @media (max-width: 1000px) {
-    .frames {
-      grid-template-columns: repeat(2, 1fr);
-    }
-  }
-  @media (max-width: 600px) {
-    #example {
-      width: 90%;
-    }
-    .frames,
-    .stories {
-      grid-template-columns: 1fr;
-    }
-    .frames li {
-      gap: 12px;
-    }
-    .stories {
-      gap: 12px;
-    }
-    .reel-title {
-      gap: 4px;
-    }
-    header a {
-      padding: 10px 12px;
-    }
-  }
   .grid article {
     margin: 0;
-    background: #30251f;
-    color: #fff3df;
+    background: #163622;
+    color: #f3ffef;
     border: none;
     padding: 21px 24px;
   }
   .grid p {
-    color: #f3dec7;
+    color: #dff5e3;
     font-size: 14px;
     margin: 0;
   }
   .grid h2 {
     font: 600 13px system-ui;
-    text-transform: uppercase;
+    letter-spacing: 0;
     letter-spacing: 0.07em;
-    color: #ffb284;
+    color: #baff98;
   }
   .metrics,
   .prices {
@@ -3273,8 +3153,8 @@
   .metrics strong,
   .money {
     display: block;
-    font: normal 34px var(--serif);
-    color: #fff3df;
+    font: 550 30px var(--font);
+    color: #f3ffef;
     font-variant-numeric: tabular-nums;
   }
   .desk {
@@ -3293,10 +3173,10 @@
   }
   .desk nav button {
     text-align: left;
-    border-radius: 4px;
+    border-radius: 30px;
   }
   .desk nav [aria-pressed="true"] {
-    background: var(--red);
+    background: var(--forest);
     color: white;
   }
   .tools > article:first-child {
@@ -3316,7 +3196,7 @@
   pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    background: #f1e9da;
+    background: #edf4ed;
     padding: 12px;
   }
   footer {
@@ -3331,8 +3211,8 @@
   }
   .ticket {
     background: none;
-    color: var(--red);
-    font: italic 18px var(--serif);
+    color: var(--forest);
+    font: italic 18px var(--font);
     white-space: nowrap;
     flex-shrink: 0;
     padding: 6px;
@@ -3340,13 +3220,13 @@
   dialog {
     max-width: min(420px, 90%);
     border: none;
-    background: #ffda8b;
-    color: #271b15;
+    background: #bbff98;
+    color: #162619;
     padding: 30px;
   }
   dialog strong {
     display: block;
-    color: #a12512;
+    color: #163622;
     font-size: 80px;
     border-bottom: 2px dashed;
     margin-bottom: 16px;
@@ -3401,9 +3281,7 @@
       font-size: 17px;
       gap: 8px;
     }
-    .brand span {
-      margin-left: 10px;
-    }
+
     header select,
     header button {
       padding: 8px 6px;
@@ -3470,9 +3348,7 @@
     .mast h1 {
       font-size: clamp(30px, 8.5vw, 44px);
     }
-    .mast :global(svg) {
-      max-width: 25%;
-    }
+
     .primary button {
       padding-inline: 7px;
     }
@@ -3541,12 +3417,9 @@
     box-shadow: 0 10px 38px #5036130a;
   }
   .inbox h2 {
-    font: normal clamp(27px, 2.7vw, 42px)/1.15 var(--serif);
+    font: 580 clamp(27px, 2.7vw, 42px)/1.15 var(--font);
     letter-spacing: -0.03em;
     overflow-wrap: anywhere;
-  }
-  .inbox .cover {
-    border-top: 3px solid var(--rule);
   }
   .inbox .message {
     padding: 18px 34px 18px 12px;
@@ -3560,14 +3433,14 @@
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    font: normal 21px/1.26 var(--serif);
+    font: 500 17px/1.4 var(--font);
   }
   .inbox .message[aria-pressed="true"] {
-    background: #ffead6;
-    box-shadow: inset 4px 0 var(--red);
+    background: #e3f5dd;
+    box-shadow: inset 4px 0 var(--forest);
   }
   .event {
-    border-left: 2px solid var(--red);
+    border-left: 2px solid var(--forest);
     padding-left: 16px;
     margin: 24px 0;
   }
@@ -3575,7 +3448,8 @@
     padding: 20px;
     background: var(--paper);
     align-items: end;
-    border-top: 3px solid var(--red);
+    border-radius: 20px;
+    border: 1px solid var(--rule);
   }
   .compose label {
     flex: 1 1 190px;
@@ -3594,18 +3468,18 @@
   [data-decisions] button,
   [data-decisions] a {
     background: transparent;
-    color: var(--red);
+    color: var(--forest);
     padding: 10px 16px 10px 0;
     margin: 0;
     text-decoration: underline;
     text-underline-offset: 5px;
   }
   .operator .mast h1 {
-    font-size: clamp(32px, 4vw, 60px);
+    font-size: clamp(30px, 3.2vw, 54px);
   }
   .operator .grid {
     grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr);
-    gap: 2px;
+    gap: 12px;
   }
   .operator .metrics {
     grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr));
@@ -3617,8 +3491,7 @@
     .inbox {
       display: block;
     }
-    .inbox.selected aside,
-    .inbox .cover {
+    .inbox.selected aside {
       display: none;
     }
     .mast {
@@ -3628,5 +3501,204 @@
       padding: 10px 14px;
       font-size: 14px;
     }
+  }
+  header.overlay {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    border: 0;
+    color: white;
+    padding: clamp(18px, 3vw, 44px) var(--pad);
+  }
+  .brand {
+    font-weight: 770;
+    letter-spacing: -0.06em;
+    gap: 6px;
+  }
+  .brand :global(svg) {
+    color: #65b16c;
+  }
+  .overlay .brand :global(svg) {
+    color: #baff98;
+  }
+  header select {
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 8px 4px;
+  }
+  option {
+    background: white;
+    color: #142118;
+  }
+  .overlay a {
+    background: #baff98;
+    color: #142118;
+  }
+  .overlay a:hover {
+    background: #dcffc6;
+  }
+  main.landing {
+    width: 100%;
+    margin: 0;
+  }
+  .landing > [role="status"] {
+    position: fixed;
+    bottom: 15px;
+    left: 5%;
+    z-index: 3;
+    padding: 10px 20px;
+    background: white;
+    border-radius: 32px;
+  }
+  .landing footer {
+    margin: 0;
+    background: #101a15;
+    color: #dfece0;
+    padding: 24px var(--pad);
+    border: 0;
+  }
+  .landing .ticket,
+  .landing .support {
+    color: inherit;
+  }
+  .policy {
+    display: flex;
+    align-items: center;
+    gap: 12px 22px;
+    flex-wrap: wrap;
+  }
+  .resources {
+    margin: 0;
+  }
+  .resources a {
+    font-size: 14px;
+  }
+  #sign-in {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  #sign-in h1 {
+    font-size: 32px;
+    margin: 6px 0 16px;
+  }
+  #sign-in button {
+    width: 100%;
+    margin: 6px 0;
+  }
+  #sign-in button svg {
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+  #sign-in p {
+    font-size: 15px;
+    margin-bottom: 8px;
+  }
+  .direct {
+    max-width: 460px;
+    margin: 8vh auto;
+  }
+  .direct #sign-in {
+    border: 1px solid var(--rule);
+    padding: clamp(20px, 4vw, 38px);
+  }
+  .inbox:not(.selected) {
+    grid-template-columns: 1fr;
+  }
+  .message {
+    background: transparent;
+  }
+  .message[aria-pressed="true"] {
+    border-radius: 16px;
+  }
+
+  [data-decisions] h2 {
+    font-size: 20px;
+  }
+  @media (max-width: 720px) {
+    header.overlay {
+      padding-inline: 4%;
+      gap: 8px;
+    }
+    .brand {
+      font-size: 18px;
+      gap: 4px;
+    }
+    .brand :global(svg) {
+      width: 27px;
+    }
+    header a {
+      padding: 10px 14px;
+    }
+    .desk nav button {
+      border: 0;
+      flex-grow: 0;
+    }
+    .mast h1 {
+      font-size: 27px;
+    }
+  }
+
+  .account {
+    border: 1px solid #a2dc90;
+    border-radius: 50%;
+    width: 44px;
+    background: #baff98;
+    color: #173620;
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  #account-panel {
+    margin: 0;
+    inset: 72px max(4%, (100% - 1260px)/2) auto auto;
+    padding: 8px;
+    min-width: 195px;
+    border: 1px solid var(--rule);
+    border-radius: 18px;
+    box-shadow: 0 12px 40px #15341b20;
+  }
+  #account-panel button {
+    display: block;
+    width: 100%;
+    margin: 0;
+    text-align: left;
+    background: white;
+    color: var(--forest);
+    border-radius: 12px;
+  }
+  #account-panel button:hover,
+  #account-panel button[aria-pressed="true"] {
+    background: #e5efe5;
+  }
+  .attention {
+    display: block;
+    background: #e3f5dd;
+    color: #173620;
+    padding: 16px 20px;
+    text-align: left;
+    margin-bottom: 20px;
+    border-radius: 18px;
+    width: 100%;
+  }
+  .attention span {
+    display: block;
+    font-size: 13px;
+    font-weight: 450;
+  }
+  [data-invite] {
+    border: 0;
+    margin: 0;
+  }
+  [data-invite] summary {
+    color: var(--forest);
+    padding: 4px 0;
+  }
+  [data-invite] + h3 {
+    margin-top: 24px;
   }
 </style>

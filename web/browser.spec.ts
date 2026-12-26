@@ -12,7 +12,7 @@ for (const width of [360, 1280])
       if (width === 360)
         await expect(page.locator('header a[href="/login"]')).toBeVisible();
       await expect(page.locator(".hero")).toContainText("ChatGPT");
-      await expect(page.locator("[data-scenario]")).toHaveCount(2);
+      await expect(page.locator("[data-story]")).toHaveCount(3);
       await expect(page.locator("[data-sandbox]")).toContainText(
         /учебн|simulat|simula/i,
       );

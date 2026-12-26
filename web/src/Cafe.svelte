@@ -51,19 +51,30 @@
     onerror={() => (failed = true)}
   ></video>
   <div class="caption">
-    <small>● {badge}</small>
+    <small data-sandbox>{badge}</small>
     <h1>
-      {cinema[locale].heading[0]}<br /><em>{cinema[locale].heading[1]}</em>
+      {cinema[locale].heading[0]}<br />{cinema[locale].heading[1]}<span>.</span>
     </h1>
     <p>{cinema[locale].lead}</p>
-    <a href="#example">{cinema[locale].demo}　→</a>
+    <a href="#example">{cinema[locale].demo}　↓</a>
   </div>
   {#if !failed}
     <button
       type="button"
       aria-controls="cafe"
       aria-label={playing ? t[0] : t[1]}
-      onclick={toggle}>{playing ? "Ⅱ" : "▶"}</button
+      onclick={toggle}
+      ><svg
+        aria-hidden="true"
+        width="18"
+        height="18"
+        viewBox="0 0 18 18"
+        fill="currentColor"
+      >
+        {#if playing}<path d="M4 3h3v12H4zM11 3h3v12h-3z" />{:else}<path
+            d="M4 2l12 7-12 7z"
+          />{/if}
+      </svg></button
     >
   {/if}
 </div>
@@ -72,130 +83,118 @@
   .scene {
     position: relative;
     isolation: isolate;
-    overflow: hidden;
-    background: #251c15;
-    color: #fff9ed;
+    min-height: 100svh;
     display: flex;
     align-items: center;
-    min-height: clamp(548px, 46vw, 810px);
+    color: white;
+    background: #142118;
+    padding: 135px var(--pad) 95px;
   }
-  video,
   img,
-  .scene:after {
+  video,
+  .scene::after {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 50% 45%;
+    z-index: -3;
+  }
+  video {
     z-index: -2;
   }
-  .scene:after {
+  .scene::after {
     content: "";
     z-index: -1;
     background:
-      linear-gradient(90deg, #120e09d9, #140e0766 49%, transparent 76%),
-      linear-gradient(0deg, #130e058c, transparent 46%);
-  }
-  .caption {
-    margin: 5% 7%;
-    width: 58%;
-  }
-  h1 {
-    font:
-      normal clamp(64px, 7vw, 144px)/1.01 Georgia,
-      serif;
-    letter-spacing: -0.05em;
-    margin: 26px 0;
-  }
-  em {
-    color: #ffdaa4;
+      linear-gradient(90deg, #09130ed9, #0b160e66 52%, transparent 84%),
+      linear-gradient(#0b190e77, transparent 30%, #06120c33);
   }
   small {
-    font: 600 12px system-ui;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 14px;
+    color: #e3eddf;
+  }
+  h1 {
+    font-size: clamp(54px, 7.2vw, 144px);
+    font-weight: 550;
+    letter-spacing: -0.069em;
+    line-height: 1;
+    margin: 18px 0 0;
+  }
+  span {
+    color: #baff98;
   }
   p {
-    font-size: clamp(18px, 1.35vw, 25px);
-    max-width: 25em;
-    line-height: 1.55;
-    margin-bottom: 32px;
+    font-size: clamp(17px, 1.43vw, 23px);
+    line-height: 1.45;
+    max-width: 26em;
+    text-wrap: pretty;
+    margin: 24px 0 0;
+    font-weight: 450;
+  }
+  a,
+  button {
+    background: #0002;
+    border-radius: 36px;
+    border: 1px solid #ffffff99;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
   }
   a {
     display: inline-block;
-    font-size: 16px;
-    line-height: 1.3;
-    font-weight: 600;
-    background: #b83418;
-    color: white;
-    border-radius: 32px;
     text-decoration: none;
-    padding: 16px 25px;
-  }
-  a:hover {
-    background: #972810;
-  }
-  a:focus-visible {
-    outline: 3px solid white;
-    outline-offset: 4px;
+    padding: 14px 22px;
+    margin-top: 30px;
+    font-weight: 550;
   }
   button {
+    display: grid;
+    place-items: center;
     position: absolute;
+    right: var(--pad);
     bottom: 32px;
-    right: 5%;
-    border: 1px solid #fff9eb99;
-    border-radius: 50%;
-    background: #181308bb;
-    color: white;
-    cursor: pointer;
-    width: 44px;
-    height: 44px;
-    font: 18px Arial;
+    width: 46px;
+    height: 46px;
   }
-  button:focus-visible {
-    outline: 3px solid white;
-    outline-offset: 3px;
+  a:hover,
+  button:hover {
+    background: #0007;
   }
-  @media (max-width: 720px) {
-    h1 {
-      font-size: clamp(37px, 11.8vw, 76px);
-      margin: 14px 0;
-    }
+  @media (max-width: 760px) {
     .scene {
-      display: block;
-      min-height: 0;
-      background: #201b13;
+      align-items: flex-end;
+      padding: 154px var(--pad) 10svh;
     }
     img,
     video {
-      height: clamp(390px, 105vw, 610px);
-      object-position: 94% 50%;
+      object-position: 88% center;
     }
-    .scene:after {
+    .scene::after {
       background: linear-gradient(
-        180deg,
-        transparent 23%,
-        #201b13cf 51%,
-        #201b13 76%
+        #10180999,
+        transparent 25%,
+        #101809aa 56%,
+        #08130edb
       );
     }
-    .caption {
-      width: auto;
-      margin: 0;
-      padding: clamp(215px, 58vw, 350px) 6% 33px;
+    h1 {
+      font-size: min(12vw, 70px);
     }
-    small {
-      font-size: 11px;
+    .scene:lang(it) h1 {
+      font-size: min(11vw, 66px);
     }
     p {
       font-size: 16px;
-      margin: 0 0 23px;
+      margin-top: 16px;
+    }
+    a {
+      margin-top: 20px;
+      padding: 12px 16px;
+      font-size: 14px;
     }
     button {
-      bottom: auto;
-      top: 15px;
-      right: 16px;
+      bottom: 10svh;
     }
   }
 </style>

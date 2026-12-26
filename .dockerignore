@@ -4,6 +4,8 @@
 !web/
 !web/src/
 !web/src/**
+!web/static/onest-LICENSE.txt
+!web/static/lucide-LICENSE.txt
 !web/package*.json
 !web/*config.*
 !web/tsconfig.json

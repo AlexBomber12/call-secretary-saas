@@ -15,10 +15,11 @@ try {
    await page.goto(origin);
    await page.locator("main > button").click();
    await page.locator("nav.primary").waitFor();
-   assert.equal(await page.locator("nav.primary button[aria-pressed]").count(),3);
+   assert.equal(await page.locator("button[data-page]").count(),3);
    for(const [path,status] of [["admin/members",403],["admin/pilot",401],["mcp",404]]){
      assert.equal((await page.request.get(origin+"/api/v1/"+path)).status(),status);
    }
+   await page.locator(".account").click();
    await page.locator("[data-page='13']").click();
    await page.locator(".preferences .assistant").waitFor();
    await page.locator("[data-page='15']").click();
@@ -45,15 +46,25 @@ try {
    await page.locator(".hero video").waitFor({state:"attached"});
    assert.equal(await page.title(),"hellofor.me");
    assert.equal((await page.locator(".brand").innerText()).trim(),"hellofor.me");
+   for(const name of ["lucide","onest"]){
+     const license=await page.request.get(origin+"/"+name+"-LICENSE.txt");
+     assert.equal(license.status(),200);
+     assert.match(await license.text(),/Copyright/i);
+   }
    const wrongHost=await page.request.get(origin+"/",{headers:{Host:"calls.alexbomber.com"}});
    assert.equal(wrongHost.status(),421);
    assert.equal(await page.locator("#sign-in").count(),0);
    await page.route("**/api/v1/auth/options", route=>route.fulfill({status:503,json:{}}),{times:1});
    await page.locator('header a[href="/login"]').click();
-   await page.locator('main > [role=status] button').waitFor();
+   await page.locator('dialog [role=status] button').waitFor();
    assert.equal(await page.locator("#sign-in form,#sign-in p").count(),0);
-   await page.locator('main > [role=status] button').click();
+   await page.locator('dialog [role=status] button').click();
    await page.locator("#sign-in").waitFor();
+   await page.locator("[data-email=open]").waitFor();
+   assert.equal(await page.locator("video").count(),1);
+   await page.keyboard.press("Escape");
+   await page.locator("#sign-in").waitFor({state:"detached"});
+   await page.goto(origin+"/login");
    await page.locator("[data-email=open]").waitFor();
    assert.equal(await page.locator("video").count(),0);
    for(const slug of ["support","terms","privacy","refunds","cookies"]){
@@ -78,11 +89,14 @@ try {
    await page.locator("[data-email=verify]").click();
    await page.locator("[data-admin=members]").waitFor();
    await page.goto(origin);
+   await page.locator(".account").click();
    await page.locator("[data-page='13']").click();
    await page.locator("[data-methods]").getByText("owner@example.invalid").waitFor();
+   await page.locator(".account").click();
    await page.locator("[data-page='14']").click();
    await page.locator("[data-admin=members]").waitFor();
    const form=page.locator("article").filter({has:page.locator("input[type=email]")});
+   await page.locator("[data-invite] summary").click();
    await form.locator("input[type=email]").fill("member@example.invalid");
    await form.getByTestId("internal-plan").check();
    await form.locator("input[type=checkbox]").nth(1).check();
