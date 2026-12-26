@@ -21,6 +21,38 @@ class Release(unittest.TestCase):
         with self.assertRaises(RuntimeError): d.tunnel_id("not-a-token")
         with self.assertRaises(RuntimeError): d.tunnel_id(base64.b64encode(b"{}").decode())
 
+    def test_existing_tunnel(self):
+        with tempfile.TemporaryDirectory() as td:
+            state = Path(td)
+            old = state / "site-v1"
+            old.mkdir()
+            current = Mock(DIR=old, HOST="calls.alexbomber.com")
+            with patch.object(publish,"DIR",state),patch.object(publish,"HOST",d.HOST):
+                with self.assertRaises(RuntimeError):
+                    d.existing_connector(current,publish)
+                (old/"connector").write_text("invalid")
+                with self.assertRaises(RuntimeError):
+                    d.existing_connector(current,publish)
+                import base64
+                data = {"t":"00000000-0000-4000-8000-000000000001","s":"synthetic"}
+                token = base64.b64encode(json.dumps(data).encode()).decode()
+                (old/"connector").write_text(token)
+                (old/"connector").chmod(0o600)
+                (state/"cert").touch()
+                (state/"tls").touch()
+                with patch.object(d.login,"configure"),patch("builtins.input",side_effect=AssertionError):
+                    d.secrets(current,publish,reuse=True)
+                self.assertEqual((old/"connector").read_text(),token)
+                self.assertFalse((state/"connector").exists())
+                if sys.platform=="linux":
+                    (old/"connector").chmod(0o666)
+                    with self.assertRaises(RuntimeError):
+                        d.existing_connector(current,publish)
+                    (old/"connector").chmod(0o600)
+                (state/"connector").write_text("unrelated")
+                with self.assertRaises(RuntimeError):
+                    d.existing_connector(current,publish)
+
     def test_disconnect_before_state_check(self):
         old,new=Mock(),Mock()
         new.NEW=["new"]
@@ -47,6 +79,11 @@ class Release(unittest.TestCase):
                 self.assertIn("limit_except GET",(state/"site.cfg").read_text())
                 self.assertIn("calls.alexbomber.com",(old/"site.cfg").read_text())
                 self.assertIn("login.yaml",str(cmd))
+                (state/"site.cfg").chmod(0o600)  # Simulate root rewriting the read-only overlay on Windows.
+                d.manifest(current,publish,reuse=True)
+                reused=json.loads((state/"bridge.json").read_text())
+                self.assertEqual(reused["secrets"]["connector"]["file"],str(old/"connector"))
+                self.assertEqual(reused["secrets"]["cert"]["file"],str(state/"cert"))
                 old.joinpath("site.cfg").write_text("different")
                 with self.assertRaises(RuntimeError): d.manifest(current,publish)
 
