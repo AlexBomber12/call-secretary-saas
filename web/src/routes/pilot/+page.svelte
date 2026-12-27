@@ -10,8 +10,12 @@
     inbound?: boolean;
     continuous?: boolean;
     assigned?: boolean;
+    assignment?: string;
+    carrier?: string;
+    ingress?: string;
   };
   let line = $state<State | null>(null);
+  let routes = $state<State[]>([]);
   let ticket = $state(""),
     busy = $state(false),
     error = $state(""),
@@ -34,6 +38,7 @@
       signal: AbortSignal.timeout(6000),
     });
     if (res.status === 401) {
+      routes = [];
       line = null;
       confirm = false;
       return null;
@@ -73,12 +78,17 @@
     if (pending || busy || confirm) return;
     pending = true;
     try {
-      line = await send("admin/pilot");
-      if (line?.continuous && Date.now() >= nextCheck) {
+      const data = await send("admin/pilot");
+      routes = data?.routes ?? [];
+      line = routes.length
+        ? (routes.find((r) => r.assignment === line?.assignment) ?? routes[0])
+        : data;
+      if (line?.continuous && !line.assignment && Date.now() >= nextCheck) {
         nextCheck = Date.now() + 30000;
         void notifications();
       }
     } catch {
+      routes = routes.map((r) => ({ ...r, status: "unknown", voice: false }));
       if (line) line = { ...line, status: "unknown", voice: false };
       error = "Не удалось обновить состояние.";
     } finally {
@@ -95,9 +105,14 @@
         await send("operator/login", { ticket });
       } else if (action === "logout") {
         await send("logout", {});
+        routes = [];
         line = null;
       } else if (line) {
-        await send("admin/pilot", { action, revision: line.revision });
+        await send("admin/pilot", {
+          action,
+          revision: line.revision,
+          assignment: line.assignment,
+        });
       }
     } catch (e) {
       error = e instanceof Error ? e.message : "Ошибка связи";
@@ -122,11 +137,38 @@
         data-sveltekit-reload
         href="/admin">hellofor.me</a
       >{:else}hellofor.me{/if}
-    <span>{line?.continuous ? "Ehiweb · постоянный режим" : "АТС"}</span>
+    <span
+      >{line?.assignment
+        ? "Входящие"
+        : line?.continuous
+          ? "Ehiweb · постоянный режим"
+          : "АТС"}</span
+    >
   </header>
   <h1>Телефонная линия</h1>
   {#if line}
+    {#if routes.length}
+      <fieldset disabled={busy || confirm}>
+        <legend>Оператор и линия</legend>
+        {#each routes as item (item.assignment)}
+          <label>
+            <input
+              type="radio"
+              name="line"
+              checked={item.assignment === line.assignment}
+              onchange={() => {
+                line = item;
+                error = "";
+              }}
+            />
+            <strong>{item.carrier} · {item.ingress}</strong>
+            <span>{labels[item.status] ?? labels.unknown}</span>
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
     <section>
+      {#if line.assignment}<strong>{line.carrier} · {line.ingress}</strong>{/if}
       <h2 aria-live="polite">
         {line.continuous
           ? line.status === "off"
@@ -141,7 +183,9 @@
       {/if}
       <p>
         Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />
-        {#if line.continuous}
+        {#if line.assignment}
+          Версия команды · {line.revision}
+        {:else if line.continuous}
           Мой Telegram · {telegram}
         {:else}Версия команды · {line.revision}{/if}
       </p>
@@ -297,6 +341,36 @@
   h2 {
     font-size: 2rem;
     margin: 0;
+  }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0 0 1.5rem;
+    min-inline-size: 0;
+  }
+  legend {
+    margin-bottom: 0.6rem;
+  }
+  fieldset label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.8rem;
+    padding: 0.85rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    border-top: 1px solid #9db9a4;
+  }
+  fieldset label:has(:checked) {
+    background: #e2f4dc;
+  }
+  fieldset label:focus-within {
+    outline: 2px solid #195734;
+  }
+  fieldset input {
+    grid-row: span 2;
+    width: 1.25rem;
+    margin: auto;
+    accent-color: #195734;
   }
   form,
   section {
