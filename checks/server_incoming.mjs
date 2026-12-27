@@ -1,7 +1,9 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const { action, cookie, other } = JSON.parse(readFileSync(0, "utf8"));
+const { action, cookie, other, continuous } = JSON.parse(
+  readFileSync(0, "utf8"),
+);
 const browser = await chromium.launch({
   executablePath: "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -75,6 +77,7 @@ try {
     assert.deepEqual(await (await page.request.get(api + "calls")).json(), []);
   } else {
     if (action === "receive") {
+      assert.equal((await submit("receive", 0)).status(), 401);
       await login(other);
       assert.equal((await submit("receive", 0)).status(), 401);
     }
@@ -115,6 +118,22 @@ try {
     }
     const main = button(start ? "Включить входящие" : "Отключить входящие");
     await main.waitFor();
+    if (continuous) {
+      await page
+        .getByText(
+          start
+            ? /Мой Telegram · только уведомление/
+            : /Мой Telegram · полный отчёт/,
+        )
+        .waitFor();
+      await page
+        .getByText("Ehiweb · постоянный режим", { exact: true })
+        .waitFor();
+      assert.equal(
+        (await (await page.request.get(api + "admin/pilot")).json()).continuous,
+        true,
+      );
+    }
     if (start) {
       for (const width of [320, 390, 768, 1366, 1440, 1920]) {
         await page.setViewportSize({ width, height: 844 });

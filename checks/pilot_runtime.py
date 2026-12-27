@@ -29,10 +29,11 @@ roles = {
 
 
 BOT_ONLY = sys.argv[1:]==["--telegram-only"]
-TELEGRAM = BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
+CONTINUOUS = sys.argv[1:] == ["--continuous"]
+TELEGRAM = CONTINUOUS or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
     roles["api"].update({"telegram-A","telegram-B","telegram-id"})
-INBOUND = sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
+INBOUND = CONTINUOUS or sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
 SITE = TELEGRAM or INBOUND or sys.argv[1:] == ["--site"]
 if INBOUND:
     roles["api"].add("inbound")
@@ -126,6 +127,8 @@ def validate(spec, keys):
                 ("volume", "receipt_socket", "/var/run/postgresql", False),
             ],
         }
+        if CONTINUOUS and name=="web":
+            expected[name]=[("bind",str(keys/"proxy.cfg"),"/etc/nginx/nginx.conf",True)]
         if TELEGRAM and name=="api":
             expected[name].append(("volume","telegram_ipc","/bot",True))
         if INBOUND and name in ("api","voice"):
@@ -164,12 +167,36 @@ def execute(tmp):
     if INBOUND:
         import uuid
         pin=dict(did="+390600001",ingress="line1",assignment=str(uuid.uuid4()),hold_micro_eur=90000)
+        if CONTINUOUS:
+            pin.update(continuous=True,hold_micro_eur=200000)
         inputs["inbound"]=json.dumps(pin)
     if TELEGRAM:
         inputs.update({"telegram-A":"123456:"+"x"*35,"telegram-id":"123456"})
     for k, v in inputs.items():
         (keys / k).write_text(v)
         (keys / k).chmod(0o444)
+
+    if CONTINUOUS:
+        import runpy
+        candidate = runpy.run_path(str(ROOT/"deploy/server/continuous.py"))
+        config=(ROOT/"deploy/server/runtime/site.cfg").read_text()
+        marker="        location /api/v1/ {"
+        deployed=config.replace(marker,r"""        if ($request_uri ~ "^[^?]*(%|//|/\.)") { return 400; }
+        location = /api/v1/admin/pilot {
+            limit_except GET { deny all; }
+            set $backend api;
+            proxy_pass http://$backend:8080;
+            proxy_set_header Host $http_host;
+        }
+""" + marker)
+        (keys/"previous.cfg").write_text(deployed)
+        (keys/"previous.cfg").chmod(0o444)
+        (tmp/"previous.json").write_text(json.dumps({"services":{"web":{
+            "volumes":[str(keys/"previous.cfg")+":/etc/nginx/nginx.conf:ro"]}}}))
+        (keys/"proxy.cfg").write_text(candidate["proxy"](deployed))
+        (keys/"proxy.cfg").chmod(0o444)
+        (tmp/"web.json").write_text(json.dumps({"services":{"web":{
+            "volumes":[str(keys/"proxy.cfg")+":/etc/nginx/nginx.conf:ro"]}}}))
 
     def docker(*args, stdin="", check=True, wait=90):
         return sp.run(
@@ -183,7 +210,7 @@ def execute(tmp):
             check=check,
         )
 
-    def c(*args, **kwargs):
+    def c(*args, previous=False, **kwargs):
         return docker(
             "compose",
             "--env-file",
@@ -195,8 +222,9 @@ def execute(tmp):
             *(["-f", "deploy/server/runtime/site.yaml"] if SITE else []),
             "-f",
             "checks/pilot_lab.yaml",
-            *(["-f","deploy/server/runtime/inbound.yaml","-f","checks/inbound_peer.yaml"] if INBOUND else []),
+            *(["-f","deploy/server/runtime/inbound.yaml","-f","checks/inbound_peer.yaml"] if INBOUND and not previous else []),
             *(["-f","deploy/server/runtime/telegram.yaml"] if TELEGRAM else []),
+            *(["-f",str(tmp/("previous.json" if previous else "web.json"))] if CONTINUOUS else []),
             "--profile",
             "checks",
             *args,
@@ -268,6 +296,8 @@ def execute(tmp):
             c("up","--pull","never","--no-build","--wait","postgres")
             if INBOUND:
                 sql((ROOT/"deploy/server/runtime/inbound.sql").read_text())
+                if CONTINUOUS:
+                    sql((ROOT/"deploy/server/runtime/continuous.sql").read_text())
             if TELEGRAM:
                 sql((ROOT/"deploy/server/runtime/telegram.sql").read_text())
         c(
@@ -436,6 +466,10 @@ commit;
         if INBOUND:
             from server_incoming import exercise
             exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp,TELEGRAM)
+            if CONTINUOUS:
+                # Restore the closed Telegram profile on the same DB, leaving private reports intact.
+                from server_fallback import restore
+                restore(c,docker,inside,sql,until,PROJECT)
             return
 
         negative = """

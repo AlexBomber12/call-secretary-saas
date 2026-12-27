@@ -1,7 +1,9 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const { cookie, action, code, full } = JSON.parse(readFileSync(0, "utf8"));
+const { cookie, action, code, full, hold } = JSON.parse(
+  readFileSync(0, "utf8"),
+);
 const browser = await chromium.launch({
   executablePath: "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -37,7 +39,7 @@ try {
         headers: { ...headers, "idempotency-key": crypto.randomUUID() },
       });
     for (const [provider, amount, budget] of [
-      ["openai", 12000, 90000],
+      ["openai", 12000, hold],
       ["carrier", 8000, 20000],
     ]) {
       const body = {

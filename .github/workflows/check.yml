@@ -122,10 +122,12 @@ jobs:
           python3 -B checks/pilot_runtime.py --inbound
           python3 -B checks/test_services.py
           python3 -B checks/test_telegram_release.py
+          python3 -B checks/test_continuous.py
           python3 -B checks/telegram_model.py
           python3 -B checks/service_boot.py
           python3 -B checks/pilot_runtime.py --inbound-telegram
           python3 -B checks/pilot_runtime.py --telegram-only
+          python3 -B checks/pilot_runtime.py --continuous
       - name: Verify explicit identity linking
         run: python3 offline/compose.py identity
       - name: Verify registered inbound speech, private inbox and in-call withdrawal

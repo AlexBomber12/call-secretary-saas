@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, telegram=False):
-    # The operator and the subscriber must never share a workspace.
+    # Always keep a separate unauthorized workspace. In continuous mode the owner receives.
     uid = secrets.token_urlsafe(32)
     digest = (
         base64.urlsafe_b64encode(hashlib.sha256(uid.encode()).digest())
@@ -27,6 +27,14 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     insert into accounts(issuer,sub,email,ws) values('test','member','caller@example.invalid',gen_random_uuid());
     insert into sessions(token,uid) select '{digest}',id from accounts where sub='member';
     insert into assistants(ws) select ws from accounts where sub='member';
+    commit;""")
+    owner = pin.get("continuous", False)
+    if owner:
+        setup = (ROOT / "deploy/server/runtime/assign_incoming.sql").read_text()
+        sql(f"\\set subject operator-lab\n\\set did +390600001\n\\set ingress line1\n\\set pin {pin['assignment']}\n" + setup)
+        assert sql("select count(*) from incoming_ready") == '1'
+    else:
+        sql(f"""begin;
     insert into lines(did,ingress,secret_ref,state,ver) values('+390600001','line1','fixture','active',1);
     insert into assignments(id,line,ws,ver,direct) select '{pin["assignment"]}',l.id,a.ws,l.ver,true
       from accounts a cross join lines l where a.sub='member' and l.ingress='line1';
@@ -69,9 +77,10 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     assert len(admin) > 20
 
     def ui(action):
+        controller, reader = (uid, admin) if owner and action == "read" else (admin, uid)
         result = node(
             (ROOT / "checks/server_incoming.mjs").read_text(),
-            json.dumps({"cookie": admin, "other": uid, "action": action}),
+            json.dumps({"cookie": controller, "other": reader, "action": action,"continuous":pin.get("continuous",False)}),
         )
         for row in result.splitlines():
             width, raw = row.split()
@@ -116,7 +125,7 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     if telegram:
         assert not paid
         from notification_flow import Notifications
-        notify=Notifications(project,docker,sql,node,uid,admin,until)
+        notify=Notifications(project,docker,sql,node,admin if owner else uid,admin,until,subject="operator-lab" if owner else "member")
         args.append("ledger")
 
     def trace():
@@ -169,6 +178,22 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
         assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
             "pilot001 line1 A 120"
         )
+        if pin.get("continuous"):
+            def count():
+                return inside("peer","cat","/tmp/registrar-confirmed").count("pilot001 line1 A 120")
+            before = count()
+            assert sql("select confirmed_revision=1 from pilot_route") == "t"
+            c("restart","asterisk")
+            until(lambda: count()>before and status(1,"registered"))
+            print("PASS confirmed registration resumed after gateway restart",flush=True)
+            c("stop","voice")
+            until(lambda: status(1,"starting") and inside("peer","cat","/tmp/registrar-confirmed").endswith("pilot001 line1 A 0"))
+            c("start","voice")
+            until(lambda: status(1,"registered") and inside("peer","cat","/tmp/registrar-confirmed").endswith("pilot001 line1 A 120"))
+            print("PASS voice outage withdraws and recovers",flush=True)
+            after=count()
+            until(lambda: count()>after and status(1,"registered"),145)
+            print("PASS automatic registration renewal",flush=True)
         raw = inside("peer", "cat", "/tmp/loopback-contact")
         match = re.fullmatch(
             r"<sip:\+390600001@([0-9.]+):5060;line=([A-Za-z0-9._~-]+)>", raw
@@ -193,6 +218,7 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
                 "-Bu",
                 "/checks/server_phone.py",
                 phase,
+                *(["pcma"] if owner and phase=="1" else []),
                 stdin=contact,
                 wait=64,
                 check=False,
@@ -215,6 +241,7 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
                 print(
                     "PASS greeting and caller media",
                     phase,
+                    "PCMA" if owner and phase=="1" else "PCMU",
                     "reply after message",
                     int("speech delivered 1" in r.stdout),
                     flush=True,
@@ -331,13 +358,13 @@ except (ValueError,ConnectionResetError):
         )
         ui("read")
         if telegram:
-            notify.restart()
+            notify.restart(pin["hold_micro_eur"])
 
         assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
             "pilot001 line1 A 0"
         )
         print(
-            "PASS 2 private reports after restart, operator denied, no outbound or notifications" if not telegram else "PASS 2 private reports after restart, operator denied, no outbound calls",
+            "PASS 2 private reports after restart, operator denied, no outbound or notifications" if not telegram else "PASS 2 private reports after restart, foreign workspace denied, no outbound calls",
             flush=True,
         )
         checks = sql("""select summary ~* '(курьер|посыл|достав|пункт)' and summary ~* '(15|пятнадцат|три час)' from calls where caller is null;

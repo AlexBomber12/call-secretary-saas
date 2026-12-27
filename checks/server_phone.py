@@ -9,7 +9,26 @@ from caller import call, ulaw
 from voice_probe import active
 
 
+def alaw(sample):
+    magnitude = sample if sample >= 0 else -sample - 1
+    exponent = max(0, magnitude.bit_length() - 8)
+    mantissa = (magnitude >> max(4, exponent + 3)) & 15
+    return (exponent << 4 | mantissa) ^ (0xD5 if sample >= 0 else 0x55)
+
+
+def to_ulaw(code):
+    value = code ^ 0x55
+    exponent = (value >> 4) & 7
+    level = ((value & 15) << 4) + 8
+    if exponent:
+        level = (level + 256) << (exponent - 1)
+    return ulaw(level if value & 128 else -level)
+
+
 def voice(rtp, addr, start):
+    encode = alaw if pcma else ulaw
+    payload = 8 if pcma else 0
+    decode = bytes(map(to_ulaw, range(256))) if pcma else None
     words = [
         "Buongiorno, sono il corriere. Lascio il pacco al punto di ritiro oggi alle quindici. Non serve richiamare. Grazie.",
         "Buongiorno, chiamo dall'officina. La bicicletta è pronta. Potete ritirarla domani dopo le dieci. Grazie.",
@@ -18,7 +37,7 @@ def voice(rtp, addr, start):
         ["espeak-ng", "--stdout", "-v", "it", "-s", "153", words]
     )[44:]
     sound = bytes(
-        ulaw(struct.unpack_from("<h", raw, 2 * (i * 22050 // 8000))[0])
+        encode(struct.unpack_from("<h", raw, 2 * (i * 22050 // 8000))[0])
         for i in range(len(raw) * 4000 // 22050)
     )
     heard = []
@@ -38,16 +57,18 @@ def voice(rtp, addr, start):
             if offset >= len(sound):
                 finished = ms
         rtp.sendto(
-            struct.pack("!BBHII", 128, 0, seq, 20000 + seq * 160, 778)
-            + frame.ljust(160, b"\xff"),
+            struct.pack("!BBHII", 128, payload, seq, 20000 + seq * 160, 778)
+            + frame.ljust(160, bytes([encode(0)])),
             addr,
         )
         time.sleep(max(0, start + 0.02 * (seq + 1) - time.monotonic()))
         try:
             while True:
                 data = rtp.recv(4096)
-                if data[1] & 127 == 0:
-                    active(heard, ms, data[12:])
+                if data[1] & 127 == payload:
+                    active(
+                        heard, ms, data[12:].translate(decode) if pcma else data[12:]
+                    )
         except BlockingIOError:
             pass
         if (
@@ -61,6 +82,7 @@ def voice(rtp, addr, start):
     raise AssertionError("no finished exchange")
 
 
+pcma = sys.argv[2:] == ["pcma"]
 phase = sys.argv[1]
 contact = sys.stdin.readline().strip()
 if phase == "deny":
@@ -76,5 +98,6 @@ else:
         contact=contact,
         identity="anonymous" if phase == "0" else "+390600008",
         probe=voice,
+        pcma=pcma,
         teardown={},
     )

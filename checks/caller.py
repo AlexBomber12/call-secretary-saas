@@ -50,7 +50,9 @@ def verification_ack(msg, cid, tag):
 
 
 def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None,
-         *, contact=None, reject=None):
+         *, contact=None, reject=None, pcma=False):
+    if pcma and probe is None:
+        raise ValueError("A-law requires a matching handset probe")
     if probe is not None and (code is not None or n is not None):
         raise ValueError("choose a single media source")
     ip = "127.0.0.1"
@@ -106,8 +108,8 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
                     "s=test",
                     f"c=IN IP4 {ip}",
                     "t=0 0",
-                    f"m=audio {rtp.getsockname()[1]} RTP/AVP 0 101",
-                    "a=rtpmap:0 PCMU/8000",
+                    f"m=audio {rtp.getsockname()[1]} RTP/AVP {8 if pcma else 0} 101",
+                    "a=rtpmap:8 PCMA/8000" if pcma else "a=rtpmap:0 PCMU/8000",
                     "a=rtpmap:101 telephone-event/8000",
                     "a=fmtp:101 0-16",
                     "a=sendrecv",

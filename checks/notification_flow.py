@@ -190,7 +190,7 @@ class Notifications:
             == "(4, 4, 2)"
         )
 
-    def restart(self):
+    def restart(self, hold=90000):
         # A restarted provider must preserve the exhausted allowance.
         self.docker("restart", self.model)
         self.until(
@@ -210,13 +210,13 @@ class Notifications:
         self.ui("unknown")
         self.node(
             (ROOT / "checks/server_telegram.mjs").read_text(),
-            json.dumps({"cookie": self.admin, "action": "settle"}),
+            json.dumps({"cookie": self.admin, "action": "settle", "hold":hold}),
         )
         assert (
             self.sql("select count(*) from slots where hold=0 and spent=20000") == "1"
         )
         assert (
-            self.sql("select count(*) from slots where hold=90000 and spent=0") == "1"
+            self.sql(f"select count(*) from slots where hold={hold} and spent=0") == "1"
         )
         print(
             "PASS scoped settlement, preview, changed amount and replay rejected",
