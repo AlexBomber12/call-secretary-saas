@@ -27,6 +27,9 @@
 !offline/checkpoint.sh
 !offline/roles.sh
 !offline/nginx.conf
+!deploy/server/runtime/gateway.py
+!deploy/server/runtime/modules.conf
+!deploy/server/runtime/pjsip.conf
 !Cargo.toml
 !Cargo.lock
 !rust-toolchain.toml

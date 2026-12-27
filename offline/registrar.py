@@ -70,6 +70,8 @@ def respond(packet, sock):
                             ]
                         )
                         receipt = Path("/tmp/registrar-confirmed")
+                        if os.getenv("CS_LOOPBACK_CONTACT") == "1" and sock.getsockname()[0]=="127.0.0.1":
+                            Path("/tmp/loopback-contact").write_text(headers["contact"])
                         recent = (
                             receipt.read_text().splitlines()[-31:]
                             if receipt.exists()

@@ -14,6 +14,8 @@ class Registered(unittest.TestCase):
         contact="sip:"+did+"@127.0.0.1:5060;line=ab31"
         to="sip:"+did+"@fixture.invalid"
         self.assertTrue(r.matches(did,contact,to))
+        self.assertTrue(r.matches(did,contact,"<"+to+">"))
+        self.assertFalse(r.matches(did,contact,"<"+to))
         for dest,other in [(contact.replace("001","002"),to),(contact,to.replace("001","002")),
             (contact.split(";")[0],to),("",to),(contact,""),(contact+";line=ab31",to),
             (contact,to+"\r\nTo: evil"),(contact.replace("001","0010"),to)]:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.chdir(Path(__file__).resolve().parents[1])
 project = "family" + secrets.token_hex(6)
+inbound = sys.argv[1:] == ["inbound"]
 env = {
     k: os.environ[k]
     for k in (
@@ -50,6 +51,7 @@ def run(*args, read=False):
             project,
             "-f",
             "compose.yaml",
+            *(["-f", "offline/inbound.yaml"] if inbound else []),
             "--profile",
             "checks",
             *args,
@@ -139,7 +141,9 @@ def interactive():
             )
 
 
-assert sys.argv[1:] in [["test"], ["site"], ["shared"], ["identity"]]
+if not __debug__:
+    raise SystemExit("requires assertions")
+assert sys.argv[1:] in [["test"], ["site"], ["shared"], ["identity"], ["inbound"]]
 spec = json.loads(run("config", "--format", "json", read=True))
 assert all(n["internal"] for n in spec["networks"].values())
 for name, s in spec["services"].items():
@@ -181,7 +185,10 @@ with socket.socket() as sock:
 print("PASS internal network without default route, egress canary unreachable")
 """,
     )
-    if sys.argv[1] == "site":
+    if inbound:
+        from inbound import exercise
+        exercise(run)
+    elif sys.argv[1] == "site":
         with local_site():
             interactive()
     elif sys.argv[1] == "identity":

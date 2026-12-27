@@ -1,0 +1,17 @@
+services:
+  asterisk:
+    build: {target: registered-lab}
+    environment:
+      CS_REGISTERED_LAB: "1"
+  peer:
+    build: {target: dialogue-lab}
+    environment: &probe
+      VOICE_PROBE: "1"
+      VOICE_BENCH_MODEL: gpt-live-1.2
+  voice:
+    environment: *probe
+  browser:
+    profiles: [checks]
+    build: {context: ., dockerfile: deploy/server/Dockerfile, target: pilotbrowser}
+    cap_drop: [ALL]
+    tmpfs: [/tmp]

@@ -1,0 +1,12 @@
+[refuse]
+exten => +390600001,1,Set(TIMEOUT(absolute)=305)
+ same => n,Set(DEST=${CHANNEL(pjsip,request_uri)})
+ same => n,Set(TO=${CHANNEL(pjsip,local_uri)})
+ same => n,AGI(/gateway/registered.py,admit)
+ same => n,GotoIf($["${CALL_UUID}"=""]?refused)
+ same => n,Answer(0,i)
+ same => n,AudioSocket(${CALL_UUID},voice:9092)
+ same => n,Hangup()
+ same => n(refused),Hangup(21)
+exten => _.,1,Hangup(21)
+exten => s,1,Hangup(21)

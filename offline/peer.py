@@ -228,6 +228,12 @@ async def probe_speech(ws, text, pace=False, lang="it",live=False):
 
 
 voice_receipts = []
+voice_starts = 0
+
+
+@routes.get("/voice-starts")
+async def starts(r):
+    return web.json_response(voice_starts)
 
 
 @routes.get("/voice-receipts")
@@ -239,6 +245,8 @@ async def receipts(r):
 @routes.get("/v1/realtime")
 @routes.get("/realtime")
 async def audio(r):
+    global voice_starts
+    voice_starts += 1
     record_slot(r.headers.get("x-lab-slot", "missing"))
     ws = web.WebSocketResponse(max_msg_size=65536)
     mode = scenarios.pop(0) if scenarios else ""

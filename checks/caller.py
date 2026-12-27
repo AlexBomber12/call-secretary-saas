@@ -29,12 +29,17 @@ class WrongAudio(AssertionError):
     pass
 
 
-def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None):
+def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None,
+         *, contact=None, reject=None):
     if probe is not None and (code is not None or n is not None):
         raise ValueError("choose a single media source")
     ip = "127.0.0.1"
     target = (ip, 5060)
     dest = f"sip:+39060000{line}@{ip}"
+    if contact is not None and not re.fullmatch(
+        r"sip:\+390600001@127\.0\.0\.1:5060(?:;line=[A-Za-z0-9._~-]+)?", contact
+    ):
+        raise ValueError("unexpected loopback contact")
     port = port or 5060 + line
     tag = secrets.token_hex(8)
     cid = secrets.token_hex(12)
@@ -46,10 +51,12 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
         rtp.bind((ip, 0))
         sip.settimeout(4)
 
-        def send(method, to, body="", uri=dest):
+        branch = secrets.token_hex(10)
+
+        def send(method, to, body="", uri=contact or dest, *, same_branch=False):
             msg = [
                 f"{method} {uri} SIP/2.0",
-                f"Via: SIP/2.0/UDP {ip}:{port};branch=z9hG4bK{secrets.token_hex(10)}",
+                f"Via: SIP/2.0/UDP {ip}:{port};branch=z9hG4bK{branch if method=='INVITE' or same_branch else secrets.token_hex(10)}",
                 "Max-Forwards: 70",
                 f"From: Anonymous <sip:{identity}@anonymous.invalid>;tag={tag}",
                 f"To: {to}",
@@ -92,6 +99,11 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
             msg = sip.recv(8192).decode()
             if cid in msg and "1 INVITE" in msg and not msg.startswith("SIP/2.0 1"):
                 break
+        if reject is not None:
+            assert contact and reject in (401,403,603)
+            assert msg.startswith(f"SIP/2.0 {reject} "), msg[:14]
+            send("ACK", re.search("(?im)^To: (.*)", msg)[1].strip(),same_branch=True)
+            return
         assert msg.startswith("SIP/2.0 200"), msg[:14]
         to = re.search("(?im)^To: (.*)", msg)[1].strip()
         uri = re.search("(?im)^Contact: <([^>]+)", msg)[1]

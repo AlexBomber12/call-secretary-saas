@@ -28,6 +28,25 @@ COPY gateway /gateway
 COPY offline/registrar.py /offline/
 CMD ["sh","/gateway/start.sh"]
 
+FROM peer AS dialogue-lab
+RUN apk add --no-cache espeak-ng
+COPY checks/brief.py checks/controlled.py checks/paired_provider.py checks/acoustic.py /checks/
+ENV PYTHONPATH=/checks
+
+FROM pbx AS registered-lab
+COPY deploy/server/runtime/gateway.py /gateway/
+COPY deploy/server/runtime/modules.conf deploy/server/runtime/pjsip.conf gateway/logger.conf /etc/asterisk/
+COPY gateway/registered.inc /etc/asterisk/extensions.conf
+RUN chmod 755 /gateway/registered.py && \
+    mkdir -p /run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk && \
+    chown -R asterisk /run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk && \
+    for module in features acl udptl pjproject stasis; do touch "/etc/asterisk/$module.conf"; done && \
+    for module in res_rtp_asterisk res_pjsip_pubsub res_pjsip_session res_pjsip_sdp_rtp \
+        res_pjsip_caller_id chan_pjsip codec_ulaw res_speech res_agi func_channel func_timeout \
+        res_audiosocket app_audiosocket; do echo "load => $module.so" >> /etc/asterisk/modules.conf; done
+USER asterisk
+CMD ["python3","-B","/gateway/registered.py","launch"]
+
 FROM alpine:3.24 AS test
 RUN apk add --no-cache py3-requests espeak-ng sipp
 COPY checks /checks
