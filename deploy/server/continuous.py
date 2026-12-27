@@ -502,7 +502,7 @@ def deploy(p, rollback=False):
     def check_off():
         need(
             p.sql(
-                "select count(*)=1 and bool_and(not enabled and status='off' and revision=applied) and not exists(select from slots where state<>'closed') and not exists(select from jobs where state in ('pending','running')) from pilot_route"
+                "select to_regclass('public.carrier_routes') is null and count(*)=1 and bool_and(not enabled and status='off' and revision=applied) and not exists(select from slots where state<>'closed') and not exists(select from jobs where state in ('pending','running')) from pilot_route"
             )
             == "t",
             "Disable incoming in the admin panel and wait for drain",
