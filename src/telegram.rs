@@ -5,7 +5,7 @@ use std::time::Duration;
 pub fn bot() -> Option<i64> {
     static ID: std::sync::OnceLock<Option<i64>> = std::sync::OnceLock::new();
     *ID.get_or_init(|| {
-        if runtime::site() && runtime::inbound().is_some() {
+        if runtime::site() {
             std::fs::read_to_string("/run/secrets/telegram-id")
                 .ok()?
                 .trim()
@@ -148,18 +148,22 @@ pub async fn poll(p: PgPool) {
 }
 
 pub async fn status(p: &PgPool, tx: &mut Tx, w: Uuid, browser: &str) -> Result<V> {
-    if runtime::inbound().is_none() {
-        return Ok(json!({"available":false}));
+    if bot().is_none() {
+        // Old sites may have no Telegram migration. Revocation still works.
+        let linked = sqlx::query_scalar::<_, bool>(
+            "select exists(select from bindings where ws=$1 and confirmed and revoked is null)",
+        )
+        .bind(w)
+        .fetch_one(&mut **tx)
+        .await?;
+        return Ok(json!({"available":false,"linked":linked}));
     }
     let mut status=sqlx::query_scalar::<_,V>("select jsonb_build_object('linked',confirmed,'full',full_text,'pending',not confirmed,'same',browser=$2,'current',pilot_bot=$3,
       'delivery',(select j.state from jobs j join outbox o on o.id=j.id and o.ws=j.ws join calls c on c.id=j.id where o.ws=b.ws and o.binding=b.id order by c.started desc limit 1))
       from bindings b where ws=$1 and revoked is null and (confirmed or expires>clock_timestamp())")
       .bind(w).bind(browser).bind(bot()).fetch_optional(&mut **tx).await?.unwrap_or(json!({}));
-    status["available"] = json!(
-        bot().is_some()
-            && std::path::Path::new("/bot/bot.sock").exists()
-            && credential(p).await.is_ok()
-    );
+    status["available"] =
+        json!(std::path::Path::new("/bot/bot.sock").exists() && credential(p).await.is_ok());
     Ok(status)
 }
 

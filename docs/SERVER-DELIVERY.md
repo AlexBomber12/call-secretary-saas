@@ -15,6 +15,39 @@ uncertain claims. Existing admission policy and verified invoice evidence govern
 euro amounts. Never equate a duration with an invoice. No authorization for live
 deployment, external messages, carrier registration or paid tests.
 
+## Telegram-only owner release on backend-028
+
+This upgrade expects the invitation site at 2da0c6a, backend-028,
+the existing tunnel, an unprovisioned Telegram vault and a closed line.
+It rebuilds only the API, website and a dedicated Bot API relay. Neither
+voice nor the carrier gateway is replaced. No incoming route, model key,
+webhook, domain change or call is needed to pair or send a test.
+
+Verify the pinned source archive and extract into the private root-owned
+/opt/cs-operator/telegram-v1/src directory. Run deploy/server/telegram_release.py
+with python3 -IB as root. Use prepare at a terminal with the token for a new
+bot used only by this installation. It verifies getMe and getWebhookInfo.
+Do not start a parallel poller. Run install under systemd to survive a lost
+SSH connection. Check the hello-telegram-v1 journal before any repeat. The
+temporary secret is outside the build tree. On installer exit its file is
+truncated and stays mounted. On success the encrypted slot survives restarts.
+If interrupted between preparation and launch, protect the bootstrap file
+and repeat preparation only when no service is running and no receipt exists.
+
+Before switching, the installer checks that existing services are unchanged,
+saves old images, and requires zero calls and an idle gateway. It applies only
+runtime/telegram.sql. The relay must authenticate through its Unix socket.
+Wait for READY before pairing. Confirm the test marker in the actual private
+chat. A successful getMe does not establish delivery.
+
+A failed cutover attempts to restore the previous API and website. A failed
+build before recovery.json permits fresh preparation. After that receipt exists,
+inspect the journal and release state before intervening. Manual rollback is
+limited to this untouched pilot. Disconnect all linked chats and cancel outstanding
+links or wait for their expiry first. Run the same script with rollback. It retains
+additive columns and the vault. If there are unresolved bindings or provider
+changes, reconcile them before reverting. Do not retry an uncertain send.
+
 ## Member controls
 
 In your profile open Settings → Telegram → Connect Telegram. Follow the bot link
@@ -52,9 +85,10 @@ Never use Git, chat, shell arguments or environment variables to carry credentia
 | model-key | Dedicated OpenAI project key, visible to the model relay only |
 | model-limits | Two positive integers separated by a space. Maximum new calls in rolling 24-hour and 30-day windows, in that order. No default. |
 
-With the route off, apply runtime/inbound.sql under the database owner. It adds
-columns without copying history or issuing a call. It also lets a failed, never
-provisioned Telegram slot initialize on the next boot. Ensure both the API and
+For the separate incoming profile, with the route off apply runtime/inbound.sql
+under the database owner. For Telegram also apply runtime/telegram.sql. The latter
+lets a failed, never provisioned Telegram slot initialize on the next boot.
+Ensure both the API and
 the voice release are current. From deploy/server/runtime the opt-in manifests
 are compose.yaml, site.yaml, inbound.yaml, services.yaml and telegram.yaml, with
 the telegram profile. Preserve existing identity, tunnel, gateway, site lock
@@ -108,6 +142,9 @@ fetch dependencies. The release rehearsal uses private Docker networks, mock
 Bot API traffic over a private Unix socket, synthetic sessions and no real key.
 
 ```sh
+python3 -B checks/test_telegram_release.py
+python3 -B checks/telegram_model.py
+python3 -B checks/pilot_runtime.py --telegram-only
 python3 -B checks/test_services.py
 python3 -B checks/service_boot.py
 python3 -B checks/pilot_runtime.py --inbound-telegram

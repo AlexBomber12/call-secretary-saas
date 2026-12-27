@@ -409,6 +409,15 @@ commit;
 
         if BOT_ONLY:
             from notification_flow import Notifications
+            sys.path.insert(0,str(ROOT/"deploy/server"))
+            import telegram_release as release
+            assert sql(release.SAFE)=="t"
+            until(lambda: sql(release.READY)=="t")
+            (keys/"telegram-A").chmod(0o600)
+            (keys/"telegram-A").write_text("")
+            (keys/"telegram-A").chmod(0o444)
+            c("restart","api")
+            until(lambda: c("exec","-T","web","wget","-qO-","--no-check-certificate",ORIGIN+"/api/v1/auth/options",check=False).returncode==0)
             def node(script,data):
                 return browser(script,data).stdout.strip()
             session=secrets.token_urlsafe(32)

@@ -64,6 +64,10 @@ class Notifications:
             12,
         )
 
+        import runpy
+        probe=runpy.run_path(str(ROOT/"deploy/server/telegram_release.py"))["RELAY_CHECK"]
+        assert docker("exec","-i",self.name,"python3","-IB","-c",probe,stdin="123456:"+"x"*35).stdout.strip()=="DemoSaaSBot"
+
     def ui(self, action, code="", full=False):
         result = self.node(
             (ROOT / "checks/server_telegram.mjs").read_text(),
