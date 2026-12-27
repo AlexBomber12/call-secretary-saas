@@ -118,6 +118,8 @@ jobs:
           python3 -B checks/test_web_release.py
           python3 -B checks/pilot_runtime.py
           python3 -B checks/pilot_runtime.py --site
+          python3 -B checks/test_inbound_server.py
+          python3 -B checks/pilot_runtime.py --inbound
       - name: Verify explicit identity linking
         run: python3 offline/compose.py identity
       - name: Verify registered inbound speech, private inbox and in-call withdrawal

@@ -50,6 +50,10 @@ RUN chmod 755 /gateway/registered.py && \
 USER asterisk
 CMD ["python3","-B","/gateway/registered.py","launch"]
 
+FROM peer AS inboundmodels
+COPY checks/inbound_models.py deploy/server/runtime/model_relay.py /offline/
+ENTRYPOINT ["python3","-IuB","/offline/inbound_models.py"]
+
 FROM alpine:3.24 AS test
 RUN apk add --no-cache py3-requests espeak-ng sipp
 COPY checks /checks

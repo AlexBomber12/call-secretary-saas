@@ -1,0 +1,4 @@
+services:
+  peer:
+    environment:
+      CS_CAPTURE_CONTACT: "1"

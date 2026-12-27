@@ -28,7 +28,12 @@ roles = {
 }
 
 
-SITE = sys.argv[1:] == ["--site"]
+INBOUND = sys.argv[1:] in (["--inbound"],["--approved-inbound-6"])
+SITE = INBOUND or sys.argv[1:] == ["--site"]
+if INBOUND:
+    roles["api"].add("inbound")
+    roles["voice"].add("inbound")
+    roles["asterisk"].update({"inbound","control"})
 ORIGIN = "https://hellofor.me" if SITE else "https://web:8443"
 if SITE:
     roles["api"].update({"site-proof", "vault-root", "google-client", "google-A", "smtp-A"})
@@ -117,6 +122,8 @@ def validate(spec, keys):
                 ("volume", "receipt_socket", "/var/run/postgresql", False),
             ],
         }
+        if INBOUND and name in ("api","voice"):
+            expected[name].append(("volume","report_ipc" if name=="api" else "live_ipc","/models",True))
         require(
             sorted(
                 (o["type"], o["source"], o["target"], o.get("read_only", False))
@@ -148,6 +155,10 @@ def execute(tmp):
     if SITE:
         inputs["vault-root"] = secrets.token_hex(16)
         inputs["google-client"] = "isolated.apps.googleusercontent.com"
+    if INBOUND:
+        import uuid
+        pin=dict(did="+390600001",ingress="line1",assignment=str(uuid.uuid4()),hold_micro_eur=90000)
+        inputs["inbound"]=json.dumps(pin)
     for k, v in inputs.items():
         (keys / k).write_text(v)
         (keys / k).chmod(0o444)
@@ -176,6 +187,7 @@ def execute(tmp):
             *(["-f", "deploy/server/runtime/site.yaml"] if SITE else []),
             "-f",
             "checks/pilot_lab.yaml",
+            *(["-f","deploy/server/runtime/inbound.yaml","-f","checks/inbound_peer.yaml"] if INBOUND else []),
             "--profile",
             "checks",
             *args,
@@ -218,6 +230,12 @@ def execute(tmp):
         except sp.CalledProcessError as e:
             print(e.stderr[-900:])
             raise
+        if INBOUND:
+            docker("build","--target","test","-t",PROJECT+"-phone",".",wait=300)
+            if sys.argv[1]=="--approved-inbound-6":
+                docker("build","-f","deploy/server/Dockerfile","--target","inboundrelay","-t",PROJECT+"-models",".",wait=300)
+            else:
+                docker("build","--target","inboundmodels","-t",PROJECT+"-models",".",wait=300)
         # The certificate has no trust outside this browser network.
         pem = c(
             "run",
@@ -235,6 +253,9 @@ def execute(tmp):
             (keys / k).chmod(0o600)
             (keys / k).write_text(value)
             (keys / k).chmod(0o444)
+        if INBOUND:
+            c("up","--pull","never","--no-build","--wait","postgres")
+            sql((ROOT/"deploy/server/runtime/inbound.sql").read_text())
         c(
             "up",
             "--pull",
@@ -258,7 +279,7 @@ def execute(tmp):
         until(
             lambda: (
                 sql(
-                    "select heartbeat is not null and observed is not null from pilot_route"
+                    "select heartbeat is null and observed is not null from pilot_route" if INBOUND else "select heartbeat is not null and observed is not null from pilot_route"
                 )
                 == "t"
             )
@@ -318,7 +339,7 @@ def execute(tmp):
             pass
         assert sql("select count(*) from accounts where admin and ws is null") == "1"
         print(
-            "PASS authenticated sockets, first operator, voice and gateway heartbeat",
+            "PASS isolated sockets, first operator, model relay absent and receiving disabled" if INBOUND else "PASS authenticated sockets, first operator, voice and gateway heartbeat",
             flush=True,
         )
 
@@ -371,6 +392,11 @@ commit;
                 script.replace("https://web:8443", ORIGIN),
                 stdin=data,
             )
+
+        if INBOUND:
+            from server_incoming import exercise
+            exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp)
+            return
 
         negative = """
           import https from 'node:https'; import assert from 'node:assert/strict';
@@ -563,6 +589,9 @@ commit;
                     print(item)
         raise
     finally:
+        if INBOUND:
+            docker("rm","-f",PROJECT+"-relay",check=False)
+            docker("image","rm",PROJECT+"-phone",PROJECT+"-models",check=False)
         c("down", "--volumes", "--rmi", "local", "--timeout", "15", wait=140)
         for obj in ("container", "network", "volume"):
             assert not docker(
