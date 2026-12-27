@@ -104,19 +104,25 @@ def run(tmp):
                 printf '2 6' >/run/secrets/model-limits
                 python3 -IuB /opt/model_relay.py service &
                 pid=$!
-                sleep 1
-                test -S /live/live.sock && test -S /report/report.sock && test -s /state/usage.sqlite || exit 1
+                ready() { test -S /live/live.sock && test -S /report/report.sock && test -s /state/usage.sqlite; }
                 """
             else:
                 command += """
                 python3 -IuB /opt/bot_transport.py &
                 pid=$!
-                sleep 1
-                test -S /bot/bot.sock
+                ready() { test -S /bot/bot.sock; }
                 """
-            docker(
-                "run", *opts, "--entrypoint", "sh", tag, "-c", command + "\nkill $pid"
-            )
+            command += """
+            deadline=15
+            until ready; do
+                kill -0 "$pid"
+                test "$deadline" -gt 0 || exit 1
+                sleep 1
+                deadline=$((deadline-1))
+            done
+            kill "$pid"
+            """
+            docker("run", *opts, "--entrypoint", "sh", tag, "-c", command)
             print("PASS isolated service startup", role, flush=True)
         finally:
             docker("rm", "-f", tag, check=False)

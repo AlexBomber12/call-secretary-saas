@@ -2,7 +2,8 @@
 
 T04, T06, T16, T17. The existing registration-only deployment must keep refusing calls.
 Only the dedicated inbound overlay may accept a receive command for the pinned active
-assignment. No implicit owner, dial path, user-selected upstream or Telegram dispatch.
+assignment. No implicit owner, dial path or user-selected upstream. Telegram is off by default.
+See [private notification and model services](SERVER-DELIVERY.md) for the opt-in overlays.
 Check the revision before admission. Rolling back must close admission first, preserve
 the current conversation, withdraw registration and retain the inbox across restarts.
 A restarted gateway must never replay a pending start. Verify both the registrar and
@@ -18,7 +19,7 @@ No real carrier, DNS changes or mobile forwarding are part of this test.
 Use the administrator session at Administration → Asterisk → Manage the dedicated line.
 The line page has separate confirmation and cancellation controls. In the opt-in profile
 the start action is **receive**. The registration-only profile continues to use **start**.
-Both profiles use **rollback**. See [operator OpenAPI 1.3](../deploy/server/runtime/openapi.yaml).
+Both profiles use **rollback**. See [operator OpenAPI 1.4](../deploy/server/runtime/openapi.yaml).
 The application checks the operator session, origin, CSRF header and revision. If a
 confirmation becomes stale, reload state. Never retry a start blindly.
 
@@ -69,11 +70,11 @@ and a positive per-call hold in micro-euros. For a synthetic example only:
 Supply the same immutable file to API, voice and PBX. Reassignment requires withdrawal
 and explicit reprovisioning. The hold is an internal reservation, not the OpenAI bill.
 The release claims summary jobs only for calls admitted under that assignment. Closed
-slots keep conservative holds pending reconciliation. No Telegram, dialing or automatic
+slots keep conservative holds pending reconciliation. In the base profile no Telegram, dialing or automatic
 resend is enabled. The site does not contain a provider key. Voice can reach the live
 socket only. API can reach the report socket only. The supervisor must provide a
-separate relay with the private live_ipc and report_ipc volumes mounted at /live and
-/report. The relay is intentionally outside the isolated application project. Without
+separate relay process with the private live_ipc and report_ipc volumes mounted at /live and
+/report. The relay is outside the application networks. Without
 it, receiving is unavailable. The deployed public nginx rule allowing only GET on
 admin/pilot remains untouched. Do not install the rehearsal on a live host.
 
