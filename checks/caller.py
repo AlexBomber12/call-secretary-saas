@@ -29,6 +29,26 @@ class WrongAudio(AssertionError):
     pass
 
 
+def verification_ack(msg, cid, tag):
+    """Only acknowledge the remote hangup for this pending challenge."""
+    if not msg.startswith("BYE sip:"):
+        return None
+    headers = []
+    for key in ("Via", "From", "To", "Call-ID", "CSeq"):
+        values = re.findall(rf"(?im)^{key}: *([^\r\n]+)", msg)
+        if len(values) != 1:
+            return None
+        headers.append(values[0].strip())
+    via, remote, local, call_id, seq = headers
+    if (call_id != cid or not re.fullmatch(r"\d+ BYE", seq)
+            or not local.endswith(";tag=" + tag)):
+        return None
+    return "\r\n".join([
+        "SIP/2.0 200 OK", "Via: " + via, "From: " + remote, "To: " + local,
+        "Call-ID: " + cid, "CSeq: " + seq, "Content-Length: 0", "", "",
+    ])
+
+
 def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None,
          *, contact=None, reject=None):
     if probe is not None and (code is not None or n is not None):
@@ -122,7 +142,11 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
                 struct.pack("!BBHII", 128, pt, packet, t, 777 + line) + body, addr
             )
             packet += 1
-            time.sleep(max(0, start + 0.02 * packet - time.monotonic()))
+            # Do not compress key presses after a scheduling pause in the lab.
+            if code and contact:
+                time.sleep(0.02)
+            else:
+                time.sleep(max(0, start + 0.02 * packet - time.monotonic()))
             try:
                 while True:
                     x = rtp.recv(4096)
@@ -153,9 +177,25 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
                             ts,
                         )
                     ts += 1280
-                    for _ in range(4):
+                    for _ in range(7 if contact else 4):
                         frame(0, b"\xff" * 160, ts)
                         ts += 160
+                if contact:
+                    # The verifier closes AudioSocket after its transaction commits.
+                    # Wait for the PBX's BYE instead of racing it with a local BYE.
+                    deadline = time.monotonic() + 3
+                    while (left := deadline - time.monotonic()) > 0:
+                        sip.settimeout(left)
+                        try:
+                            packet_in, source = sip.recvfrom(8192)
+                        except TimeoutError:
+                            break
+                        if source == target:
+                            ack = verification_ack(packet_in.decode(), cid, tag)
+                            if ack:
+                                sip.sendto(ack.encode(), target)
+                                return
+                    raise AssertionError("no verification BYE for this call")
                 time.sleep(0.15)
             else:
                 data = (

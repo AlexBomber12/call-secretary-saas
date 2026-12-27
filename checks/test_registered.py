@@ -13,6 +13,28 @@ import inbound
 
 
 class Registered(unittest.TestCase):
+    def test_verification_hangup_correlated(self):
+        from caller import verification_ack
+
+        packet = (
+            "BYE sip:anonymous@127.0.0.1:5061 SIP/2.0\r\n"
+            "Via: SIP/2.0/UDP 127.0.0.1:5060;branch=z9hG4bKprobe\r\n"
+            "From: <sip:fixture@localhost>;tag=pbx\r\n"
+            "To: <sip:anonymous@localhost>;tag=phone\r\n"
+            "Call-ID: pending\r\nCSeq: 91 BYE\r\nContent-Length: 0\r\n\r\n"
+        )
+        reply = verification_ack(packet, "pending", "phone")
+        self.assertEqual(
+            reply, packet.replace(packet.split("\r\n")[0], "SIP/2.0 200 OK")
+        )
+        for invalid in (
+            packet.replace("pending", "previous"),
+            packet.replace("phone", "phone2"),
+            packet.replace("91 BYE", "91 INVITE"),
+            packet.replace("BYE sip", "OPTIONS sip"),
+        ):
+            self.assertIsNone(verification_ack(invalid, "pending", "phone"))
+
     def test_isolation_before_build(self):
         project = "familytest"
         services = {
