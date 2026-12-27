@@ -4,6 +4,10 @@ Goal: run release API, voice and website independently and qualify one pre-provi
 
 Tests before promotion: T01 fresh roles and migrations, T02 single-use local operator login without a workspace, T06 deny anonymous and non-operator writes, T17 closed networks and rejection of test overrides. Require a second observer of digest REGISTER and deregistration, route revision conflicts and recovery after process loss. The operator cannot supply hostnames, commands or credentials from the browser. Root and the offline provisioner are trusted. A lost observation must not display a healthy line.
 
+## Server-mode inbound opt-in
+
+For the private release with admin-controlled receiving, see [the WSL operator rehearsal](INBOUND-SERVER.md). The base registration-only profile stays locked.
+
 ## Registered inbound rehearsal in WSL
 
 On an isolated WSL Docker Engine, from a clean checkout, run:
