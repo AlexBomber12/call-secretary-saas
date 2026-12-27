@@ -131,9 +131,14 @@ if __name__ == "__main__":
     elif phase == "run":
         activate()
         call(2, contact=contact, reject=403)
+        # A valid registration token must never create a catch-all extension.
+        call(9, contact=contact.replace("+390600001@", "+390600009@"), reject=404)
         call(1, contact=contact.split(";")[0], reject=401)
         call(1, contact=contact + "bad", reject=401)
         assert count() == 0
+        print(
+            "PASS conflicting destination, unknown extension, absent and forged registration token denied"
+        )
         speak("courier")
         speak("extra")
     elif phase == "overlap":

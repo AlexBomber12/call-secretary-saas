@@ -13,6 +13,13 @@ import inbound
 
 
 class Registered(unittest.TestCase):
+    def test_only_exact_extension_is_provisioned(self):
+        config = Path(r.__file__).with_name("registered.inc").read_text()
+        extensions = [
+            s.split(",")[0] for s in config.splitlines() if s.startswith("exten")
+        ]
+        self.assertEqual(extensions, ["exten => " + r.DID, "exten => s"])
+
     def test_verification_hangup_correlated(self):
         from caller import verification_ack
 

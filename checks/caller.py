@@ -57,7 +57,7 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
     target = (ip, 5060)
     dest = f"sip:+39060000{line}@{ip}"
     if contact is not None and not re.fullmatch(
-        r"sip:\+390600001@127\.0\.0\.1:5060(?:;line=[A-Za-z0-9._~-]+)?", contact
+        r"sip:\+39060000[19]@127\.0\.0\.1:5060(?:;line=[A-Za-z0-9._~-]+)?", contact
     ):
         raise ValueError("unexpected loopback contact")
     port = port or 5060 + line
@@ -120,7 +120,7 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
             if cid in msg and "1 INVITE" in msg and not msg.startswith("SIP/2.0 1"):
                 break
         if reject is not None:
-            assert contact and reject in (401,403,603)
+            assert contact and reject in (401,403,404,603)
             assert msg.startswith(f"SIP/2.0 {reject} "), msg[:14]
             send("ACK", re.search("(?im)^To: (.*)", msg)[1].strip(),same_branch=True)
             return
