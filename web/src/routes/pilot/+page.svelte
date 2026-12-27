@@ -7,6 +7,7 @@
     requested: boolean;
     status: string;
     voice: boolean;
+    inbound?: boolean;
   };
   let line = $state<State | null>(null);
   let ticket = $state(""),
@@ -98,27 +99,50 @@
   <h1>Телефонная линия</h1>
   {#if line}
     <section>
-      <h2>Ehiweb</h2>
+      <h2>{line.inbound ? "Входящие звонки" : "Ehiweb"}</h2>
       <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
       <p>
         Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />Версия
         команды · {line.revision}
       </p>
       <p>
-        Статус относится к локальной АТС. Снятие регистрации у оператора
-        проверяется отдельно. Входящие вызовы отклоняются. Исходящие вызовы и
-        платные модели отключены.
+        {#if line.inbound}
+          {#if line.requested && line.status === "registered" && line.voice}
+            Ассистент принимает звонки. Результаты видит владелец линии.
+          {:else if !line.requested && line.status === "pending"}
+            Новые звонки закрыты. Ждём завершения разговора и остановки АТС.
+          {:else}
+            Выделенная линия. Только входящие. Разговоры и отчёты расходуют
+            средства API.
+          {/if}
+        {:else}
+          Статус относится к локальной АТС. Снятие регистрации у оператора
+          проверяется отдельно. Входящие вызовы отклоняются. Исходящие вызовы и
+          платные модели отключены.
+        {/if}
       </p>
       {#if confirm}
         <p>
-          {line.requested
-            ? "Остановить выделенную АТС и снять регистрацию?"
-            : "Запустить регистрацию на выделенной линии?"}
+          {#if line.inbound}
+            {line.requested
+              ? "Закрыть приём и дождаться окончания текущего звонка?"
+              : "Разрешить ассистенту отвечать на этой линии с оплатой через API?"}
+          {:else}
+            {line.requested
+              ? "Остановить выделенную АТС и снять регистрацию?"
+              : "Запустить регистрацию на выделенной линии?"}
+          {/if}
         </p>
         <button
           disabled={busy}
-          onclick={() => submit(line?.requested ? "rollback" : "start")}
-          >Подтвердить</button
+          onclick={() =>
+            submit(
+              line?.requested
+                ? "rollback"
+                : line?.inbound
+                  ? "receive"
+                  : "start",
+            )}>Подтвердить</button
         >
         <button class="sub" onclick={() => (confirm = false)}>Отмена</button>
       {:else}
@@ -127,7 +151,13 @@
             pending ||
             (!line.requested && (!line.voice || line.status !== "off"))}
           onclick={() => (confirm = true)}
-          >{line.requested ? "Откатить" : "Запустить АТС"}</button
+          >{line.inbound
+            ? line.requested
+              ? "Отключить входящие"
+              : "Включить входящие"
+            : line.requested
+              ? "Откатить"
+              : "Запустить АТС"}</button
         >
         <button
           class="sub"

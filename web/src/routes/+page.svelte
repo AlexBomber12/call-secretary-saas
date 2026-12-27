@@ -80,25 +80,25 @@
   };
   const pilotCopy = {
     ru: [
-      "Закрытый пилот · звонки отключены",
+      "Управление выделенной линией",
       "По приглашению",
       "Google",
       "Войти",
-      "Только черновики. Звонки отключены.",
+      "Только черновики. Исходящие звонки отключены.",
     ],
     it: [
-      "Pilota privato · chiamate disattivate",
+      "Gestisci la linea dedicata",
       "Solo su invito",
       "Google",
       "Accedi",
-      "Solo bozze. Chiamate disattivate.",
+      "Solo bozze. Chiamate in uscita disattivate.",
     ],
     en: [
-      "Private pilot · calls disabled",
+      "Manage the dedicated line",
       "Invitation only",
       "Google",
       "Sign in",
-      "Drafts only. Calls are disabled.",
+      "Drafts only. Outgoing calls are disabled.",
     ],
   };
   const closed = {
@@ -2667,8 +2667,7 @@
           {:else if panel === "asterisk" && site}
             <article>
               <h2>Asterisk PJSIP</h2>
-              <p>{pilot[0]}</p>
-              <a href="/pilot">Asterisk →</a>
+              <a href="/pilot">{pilot[0]} →</a>
             </article>
           {:else if panel === "asterisk"}
             <div class="setting">
