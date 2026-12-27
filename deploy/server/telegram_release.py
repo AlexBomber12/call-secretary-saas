@@ -83,6 +83,13 @@ def release_overlay(version):
     config = {
         "services": {r: {"image": f"cs-operator-{r}:tg1-{version}"} for r in PAIR}
     }
+    # The invitation overlay pins its own source. Never build this website
+    # from that tree. Restore uses the saved image IDs with --no-build.
+    config["services"]["web"]["build"] = {
+        "context": str(TREE),
+        "dockerfile": "deploy/server/Dockerfile",
+        "target": "siteweb",
+    }
     if version == "new":
         config["services"]["bot"] = {
             "image": "cs-operator-bot:tg1-new",
@@ -221,15 +228,22 @@ def validate(cfg, version):
     need(set(services) == set(UNCHANGED) | set(want), "Unknown project composition")
     for role, model in want.items():
         s = services[role]
+        label = f"{version} {role}"
+        need(s["image"] == model["image"], label + " image mismatch")
         need(
-            s["image"] == model["image"]
-            and s["read_only"]
-            and not s.get("privileged")
-            and not s.get("ports")
-            and Path(s["build"]["context"]) == TREE
-            and s["build"]["target"]
+            s["read_only"] and not s.get("privileged") and not s.get("ports"),
+            label + " write access, privileges or published ports",
+        )
+        build = s["build"]
+        need(Path(build["context"]) == TREE, label + " source mismatch")
+        need(
+            build.get("dockerfile") == "deploy/server/Dockerfile",
+            label + " Dockerfile mismatch",
+        )
+        need(
+            build.get("target")
             == {"api": "runtime", "web": "siteweb", "bot": "telegramrelay"}[role],
-            "Unexpected " + role + " image or exposure",
+            label + " build target mismatch",
         )
         if role == "bot":
             need(
@@ -289,6 +303,18 @@ def validate(cfg, version):
         and all(v["read_only"] for v in mounts.values()),
         "Public proxy mounts changed",
     )
+
+
+def check_model(p, commands, version):
+    cfg = p.run(commands[version] + ["config", "--format", "json"], True)
+    validate(json.loads(cfg), version)
+
+
+def prepare_models(p, commands):
+    need(not (FOLDER / "recovery.json").exists(), "Inspect previous deployment")
+    for v in commands:
+        (FOLDER / (v + ".json")).write_text(json.dumps(release_overlay(v)))
+        check_model(p, commands, v)
 
 
 def deploy(p, commands, http, rollback):
@@ -354,13 +380,8 @@ def deploy(p, commands, http, rollback):
             raise RuntimeError("Login, line or token import not ready")
         guard()
 
-    def model(v):
-        validate(
-            json.loads(p.run(commands[v] + ["config", "--format", "json"], True)), v
-        )
-
     def launch(v):
-        model(v)
+        check_model(p, commands, v)
         need(ids(v) == saved[v], "Saved images changed")
         if v == "new":
             p.run(commands[v] + UP + ["bot"])
@@ -420,9 +441,7 @@ def deploy(p, commands, http, rollback):
         and all(inspect(r, "Config.Image") == PRIOR[r] for r in PAIR),
         "Expected backend-028 + invitation site",
     )
-    for v in commands:
-        (FOLDER / (v + ".json")).write_text(json.dumps(release_overlay(v)))
-        model(v)
+    prepare_models(p, commands)
     check("old")
     for r, tag in images("old").items():
         docker("tag", saved["old"][r], tag)
@@ -478,6 +497,8 @@ def main():
     p = login.previous()
     commands = compose(p)
     if sys.argv[1] == "prepare":
+        prepare_models(p, commands)
+        print("Verified both release configurations", flush=True)
         prepare(p)
         return
 

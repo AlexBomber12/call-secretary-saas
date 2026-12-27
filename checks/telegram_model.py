@@ -33,29 +33,84 @@ def render(root):
         "hello-v1/bridge.json": publish.bridge(),
         "hello-discovery-v1/candidate.json": discovery,
         "invite-2da0c6a/update.json": {
-            "services": {"web": {"image": release.PRIOR["web"]}}
+            "services": {
+                "web": {
+                    "image": release.PRIOR["web"],
+                    "build": {
+                        "context": str(root / "invite-2da0c6a" / "source"),
+                        "target": "siteweb",
+                        "dockerfile": "deploy/server/Dockerfile",
+                    },
+                }
+            }
         },
-        "backend-028/new.json": {"services": {"api": {"image": release.PRIOR["api"]}}},
-        "new.json": release.release_overlay("new"),
-        "old.json": release.release_overlay("old"),
+        "backend-028/new.json": {
+            "services": {
+                "api": {"image": release.PRIOR["api"]},
+                "voice": {"image": "cs-operator-voice:b028-new-2da0c6a"},
+            }
+        },
     }.items():
         (root / path).parent.mkdir(exist_ok=True)
         (root / path).write_text(json.dumps(model))
-    for version, cmd in release.compose(p).items():
-        cfg = json.loads(
-            subprocess.check_output(
-                cmd + ["config", "--format", "json"], env=publish.ENV | p.ENV
-            )
+
+    def run(cmd, capture):
+        assert capture and cmd[-3:] == ["config", "--format", "json"]
+        return subprocess.check_output(cmd, env=publish.ENV | p.ENV)
+
+    p.run = run
+    commands = release.compose(p)
+    # First attempt may already have written the old release overlay.
+    (root / "old.json").write_text(
+        json.dumps(
+            {
+                "services": {
+                    "web": {"image": "cs-operator-web:tg1-old"},
+                    "api": {"image": "cs-operator-api:tg1-old"},
+                }
+            }
         )
+    )
+    stale = json.loads(run(commands["old"] + ["config", "--format", "json"], True))
+    assert (
+        Path(stale["services"]["web"]["build"]["context"])
+        == root / "invite-2da0c6a" / "source"
+    )
+    try:
+        release.validate(stale, "old")
+    except RuntimeError as err:
+        assert str(err) == "old web source mismatch"
+    else:
+        raise AssertionError("Previous invitation tree accepted")
+    release.prepare_models(p, commands)
+    for version, cmd in commands.items():
+        cfg = json.loads(run(cmd + ["config", "--format", "json"], True))
         release.validate(cfg, version)
-        cfg["services"]["api"]["ports"] = [{"target": 443}]
-        try:
-            release.validate(cfg, version)
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("Published API accepted")
+        web = cfg["services"]["web"]
+        assert Path(web["build"]["context"]) == release.TREE
+        for location, change in (
+            (web["build"], {"context": str(root / "invite-2da0c6a" / "source")}),
+            (web["build"], {"dockerfile": "other"}),
+            (web["build"], {"target": "pilotweb"}),
+            (web, {"privileged": True}),
+            (web, {"read_only": False}),
+            (web, {"ports": [{"target": 443}]}),
+            (cfg["services"]["api"], {"ports": [{"target": 443}]}),
+        ):
+            with patch.dict(location, change):
+                try:
+                    release.validate(cfg, version)
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError(f"Unexpected {change} accepted")
         print("PASS SERVER overlay", version)
+    (root / "recovery.json").touch()
+    try:
+        release.prepare_models(p, commands)
+    except RuntimeError:
+        return
+    raise AssertionError("Existing recovery state ignored")
 
 
 if __name__ == "__main__":
