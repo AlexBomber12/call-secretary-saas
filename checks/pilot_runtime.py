@@ -28,11 +28,12 @@ roles = {
 }
 
 
-TELEGRAM = sys.argv[1:]==["--inbound-telegram"]
+BOT_ONLY = sys.argv[1:]==["--telegram-only"]
+TELEGRAM = BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
     roles["api"].update({"telegram-A","telegram-B","telegram-id"})
-INBOUND = TELEGRAM or sys.argv[1:] in (["--inbound"],["--approved-inbound-6"])
-SITE = INBOUND or sys.argv[1:] == ["--site"]
+INBOUND = sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
+SITE = TELEGRAM or INBOUND or sys.argv[1:] == ["--site"]
 if INBOUND:
     roles["api"].add("inbound")
     roles["voice"].add("inbound")
@@ -244,6 +245,8 @@ def execute(tmp):
                 docker("build","-f","deploy/server/Dockerfile","--target","inboundrelay","-t",PROJECT+"-models",".",wait=300)
             else:
                 docker("build","--target","inboundmodels","-t",PROJECT+"-models",".",wait=300)
+        if BOT_ONLY:
+            docker("build","--target","inboundmodels","-t",PROJECT+"-models",".",wait=300)
         # The certificate has no trust outside this browser network.
         pem = c(
             "run",
@@ -261,9 +264,12 @@ def execute(tmp):
             (keys / k).chmod(0o600)
             (keys / k).write_text(value)
             (keys / k).chmod(0o444)
-        if INBOUND:
+        if INBOUND or BOT_ONLY:
             c("up","--pull","never","--no-build","--wait","postgres")
-            sql((ROOT/"deploy/server/runtime/inbound.sql").read_text())
+            if INBOUND:
+                sql((ROOT/"deploy/server/runtime/inbound.sql").read_text())
+            if TELEGRAM:
+                sql((ROOT/"deploy/server/runtime/telegram.sql").read_text())
         c(
             "up",
             "--pull",
@@ -401,6 +407,23 @@ commit;
                 stdin=data,
             )
 
+        if BOT_ONLY:
+            from notification_flow import Notifications
+            def node(script,data):
+                return browser(script,data).stdout.strip()
+            session=secrets.token_urlsafe(32)
+            hashed=base64.urlsafe_b64encode(hashlib.sha256(session.encode()).digest()).decode().rstrip("=")
+            sql(f"insert into sessions(token,uid) select '{hashed}',id from accounts where sub='operator-lab'")
+            notify=Notifications(PROJECT,docker,sql,node,session,session,until,subject="operator-lab")
+            notify.link(False)
+            assert notify.read("received").splitlines()==["4001 code","4001 test"]
+            notify.ui("disconnect")
+            assert sql("select count(*) from bindings where revoked is null")=="0"
+            assert sql("select not enabled and status='off' and revision=0 and applied=0 from pilot_route")=="t"
+            assert sql("select count(*) from calls")=="0"
+            assert sql("select to_regclass('pilot_reports') is null")=="t"
+            print("PASS Telegram without inbound route, owner pairing, test, revoke, zero calls, line off",flush=True)
+            return
         if INBOUND:
             from server_incoming import exercise
             exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp,TELEGRAM)
@@ -597,6 +620,9 @@ commit;
                     print(item)
         raise
     finally:
+        if BOT_ONLY:
+            docker("rm","-f",PROJECT+"-bot",check=False)
+            docker("image","rm",PROJECT+"-models",check=False)
         if INBOUND:
             if TELEGRAM:
                 docker("rm","-f",PROJECT+"-bot",check=False)

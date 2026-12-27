@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Notifications:
-    def __init__(self, project, docker, sql, node, uid, admin, until):
+    def __init__(self, project, docker, sql, node, uid, admin, until, subject='member'):
+        assert subject in ('member','operator-lab')
         self.name = project + "-bot"
         self.model = project + "-relay"
         self.docker, self.sql, self.node, self.uid, self.admin, self.until = (
@@ -29,7 +30,7 @@ class Notifications:
             .rstrip("=")
         )
         sql(
-            f"insert into sessions(token,uid) select '{digest}',id from accounts where sub='member'"
+            f"insert into sessions(token,uid) select '{digest}',id from accounts where sub='{subject}'"
         )
         docker(
             "run",
