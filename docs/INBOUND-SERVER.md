@@ -1,5 +1,7 @@
 # Private inbound pilot
 
+See [continuous incoming calls](CONTINUOUS.md) for the optional persistent registration, provider-managed spending and Telegram v1 upgrade. The original profiles below remain available.
+
 T04, T06, T16, T17. The existing registration-only deployment must keep refusing calls.
 Only the dedicated inbound overlay may accept a receive command for the pinned active
 assignment. No implicit owner, dial path or user-selected upstream. Telegram is off by default.

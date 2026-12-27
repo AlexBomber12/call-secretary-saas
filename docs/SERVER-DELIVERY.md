@@ -1,5 +1,7 @@
 # Server delivery and repeatable inbound operation
 
+See [continuous incoming calls](CONTINUOUS.md) for the optional persistent registration, provider-managed spending and Telegram v1 upgrade. The original profiles below remain available.
+
 T08/T13/T16/T17. A member can link one private Telegram account from settings,
 prove possession in the initiating session, test, choose generic alerts or reports
 and revoke. No recipient is inferred. No public webhook or bot key in a browser.
