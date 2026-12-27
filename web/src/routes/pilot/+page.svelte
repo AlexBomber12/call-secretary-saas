@@ -8,6 +8,8 @@
     status: string;
     voice: boolean;
     inbound?: boolean;
+    continuous?: boolean;
+    assigned?: boolean;
   };
   let line = $state<State | null>(null);
   let ticket = $state(""),
@@ -46,11 +48,36 @@
       );
     return res.json();
   }
+  let telegram = $state("проверяем…");
+  let nextCheck = 0;
+  async function notifications() {
+    try {
+      const t = await send("telegram/status");
+      telegram =
+        !t.available || (t.linked && !t.current)
+          ? "недоступен"
+          : !t.linked
+            ? "не подключён"
+            : t.delivery === "unknown"
+              ? "доставка не подтверждена"
+              : t.delivery === "blocked"
+                ? "доставка заблокирована"
+                : t.full
+                  ? "полный отчёт"
+                  : "только уведомление";
+    } catch {
+      telegram = "нет данных";
+    }
+  }
   async function refresh() {
     if (pending || busy || confirm) return;
     pending = true;
     try {
       line = await send("admin/pilot");
+      if (line?.continuous && Date.now() >= nextCheck) {
+        nextCheck = Date.now() + 30000;
+        void notifications();
+      }
     } catch {
       if (line) line = { ...line, status: "unknown", voice: false };
       error = "Не удалось обновить состояние.";
@@ -94,21 +121,43 @@
     {#if import.meta.env.VITE_SERVER_SITE === "1"}<a
         data-sveltekit-reload
         href="/admin">hellofor.me</a
-      >{:else}hellofor.me{/if} <span>Пилот</span>
+      >{:else}hellofor.me{/if}
+    <span>{line?.continuous ? "Ehiweb · постоянный режим" : "АТС"}</span>
   </header>
   <h1>Телефонная линия</h1>
   {#if line}
     <section>
-      <h2>{line.inbound ? "Входящие звонки" : "Ehiweb"}</h2>
-      <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
+      <h2 aria-live="polite">
+        {line.continuous
+          ? line.status === "off"
+            ? "Входящие выключены"
+            : (labels[line.status] ?? labels.unknown)
+          : line.inbound
+            ? "Входящие звонки"
+            : "Ehiweb"}
+      </h2>
+      {#if !line.continuous}
+        <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
+      {/if}
       <p>
-        Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />Версия
-        команды · {line.revision}
+        Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />
+        {#if line.continuous}
+          Мой Telegram · {telegram}
+        {:else}Версия команды · {line.revision}{/if}
       </p>
       <p>
         {#if line.inbound}
-          {#if line.requested && line.status === "registered" && line.voice}
-            Ассистент принимает звонки. Результаты видит владелец линии.
+          {#if line.continuous && line.assigned === false}
+            Проверьте назначение линии и настройки ассистента.
+          {:else if line.continuous && line.requested && ["failed", "blocked"].includes(line.status)}
+            Отключите входящие и проверьте настройки перед повторным запуском.
+          {:else if line.continuous && !line.requested && line.status === "off"}
+            Линия останется выключенной до вашего подтверждения. Отчёты
+            сохраняются в кабинете.
+          {:else if line.requested && line.status === "registered" && line.voice}
+            Ассистент принимает звонки. {#if line.continuous}После перезапуска
+              линия подключится автоматически.{:else}Результаты видит владелец
+              линии.{/if}
           {:else if !line.requested && line.status === "pending"}
             Новые звонки закрыты. Ждём завершения разговора и остановки АТС.
           {:else}
@@ -149,7 +198,10 @@
         <button
           disabled={busy ||
             pending ||
-            (!line.requested && (!line.voice || line.status !== "off"))}
+            (!line.requested &&
+              (!line.voice ||
+                line.assigned === false ||
+                line.status !== "off"))}
           onclick={() => (confirm = true)}
           >{line.inbound
             ? line.requested
@@ -205,7 +257,7 @@
   }
   header {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     font-weight: 700;
     color: #fff3df;
     background: #142118;
@@ -228,6 +280,7 @@
     margin-right: 6px;
   }
   header span {
+    font-size: 0.9rem;
     margin-left: auto;
   }
   span,
@@ -239,7 +292,7 @@
     font:
       normal clamp(2.4rem, 8vw, 5rem)/1 Onest,
       system-ui;
-    letter-spacing: -0.05em;
+    letter-spacing: -0.035em;
   }
   h2 {
     font-size: 2rem;
