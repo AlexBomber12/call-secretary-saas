@@ -84,7 +84,9 @@ async def serve(provider):
             aiohttp.ClientError,
             ExceptionGroup,
         ) as e:
-            print("stopped", role, type(e).__name__, flush=True)
+            status = getattr(e, "status", None)
+            category = f"HTTP{status}" if isinstance(status, int) else type(e).__name__
+            print("stopped", role, category, flush=True)
             raise web.HTTPBadGateway() from None
 
     async def health(request):
@@ -140,6 +142,7 @@ class OpenAI:
                 allow_redirects=False,
             ) as response,
         ):
+            response.raise_for_status()
             require(response.status == 200)
             return await response.json()
 

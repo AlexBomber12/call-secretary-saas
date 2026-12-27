@@ -2667,7 +2667,7 @@
           {:else if panel === "asterisk" && site}
             <article>
               <h2>Asterisk PJSIP</h2>
-              <a href="/pilot">{pilot[0]} →</a>
+              <a class="pilot-link" href="/pilot">{pilot[0]} →</a>
             </article>
           {:else if panel === "asterisk"}
             <div class="setting">
@@ -3978,6 +3978,18 @@
     background: var(--paper);
     padding: 4px 12px;
     border-bottom: 1px solid var(--rule);
+  }
+  .pilot-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: #1c4930;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+  }
+  .pilot-link:hover {
+    text-decoration-thickness: 2px;
   }
   label.reserve {
     display: flex;
