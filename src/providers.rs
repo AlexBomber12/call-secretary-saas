@@ -292,14 +292,17 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> MediaSocket
 {
 }
 pub async fn realtime(
+    call: uuid::Uuid,
     p: &PgPool,
     probe: Option<voice_profile::Profile>,
 ) -> Result<Box<dyn MediaSocket>> {
     if runtime::inbound().is_some() {
         ensure!(probe.is_none() && configured_profile()? == voice_profile::Profile::Live12);
         let socket = tokio::net::UnixStream::connect("/models/live.sock").await?;
-        let (ws, _) =
-            tokio_tungstenite::client_async("ws://localhost/v1/live/sessions", socket).await?;
+        let mut req = "ws://localhost/v1/live/sessions".into_client_request()?;
+        req.headers_mut()
+            .insert("x-call", call.to_string().parse()?);
+        let (ws, _) = tokio_tungstenite::client_async(req, socket).await?;
         return Ok(Box::new(ws));
     }
     let mut req = if let Some(model) = probe {
@@ -561,7 +564,12 @@ mod reservation_tests {
     }
 }
 
-pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V)> {
+pub async fn summarize(
+    call: uuid::Uuid,
+    p: &PgPool,
+    input: &str,
+    lang: &str,
+) -> Result<(String, V)> {
     let astra = if sandbox() {
         std::env::var("PRODUCT_PILOT").as_deref() == Ok("1")
             && std::env::var("CS_TURN_REPORT").as_deref() == Ok("1")
@@ -587,6 +595,7 @@ pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V
             .timeout(Duration::from_secs(20))
             .build()?
             .post("http://localhost/v1/responses")
+            .header("x-call", call.to_string())
     } else if sandbox() {
         http()?
             .post("http://peer:8000/responses")

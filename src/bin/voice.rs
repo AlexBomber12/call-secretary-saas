@@ -507,7 +507,7 @@ async fn conversation(
     let realtime_drain = sec(6);
     let mut closing = false;
     let mut final_by = Instant::now() + sec(305);
-    let mut ws = timeout(sec(3), realtime(p, probe)).await??;
+    let mut ws = timeout(sec(3), realtime(c.id, p, probe)).await??;
     let start = match probe {
         Some(model) => model.start(&c.settings, c.approved.as_deref()),
         None if profile.live() => profile.owner_start(&c.settings, c.approved.as_deref()),

@@ -83,7 +83,11 @@ USER asterisk
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS inboundrelay
 RUN apk add --no-cache python3 py3-aiohttp ca-certificates
-COPY deploy/server/runtime/model_relay.py /opt/model_relay.py
+COPY deploy/server/runtime/model_relay.py deploy/server/runtime/service_limits.py /opt/
 ENTRYPOINT ["python3","-IuB","/opt/model_relay.py"]
+
+FROM inboundrelay AS telegramrelay
+COPY deploy/server/runtime/bot_transport.py /opt/bot_transport.py
+ENTRYPOINT ["python3","-IuB","/opt/bot_transport.py"]
 
 FROM closed AS defaultweb

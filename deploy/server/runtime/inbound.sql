@@ -12,4 +12,10 @@ create table if not exists pilot_reports(
  id uuid primary key references calls(id) on delete cascade, assignment uuid not null);
 grant insert on pilot_reports to cs_voice;
 grant select on pilot_reports to cs_api;
+alter table bindings add column if not exists pilot_bot bigint,
+ add column if not exists pending_chat bigint,
+ add column if not exists proof_attempts integer not null default 0,
+ add column if not exists tested_at timestamptz;
+-- Existing installations may have probed the empty slots before Telegram was provisioned.
+update vault_slots set state='empty' where target='telegram' and state='failed' and generation=0;
 commit;

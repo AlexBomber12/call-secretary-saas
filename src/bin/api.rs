@@ -11,6 +11,8 @@ use serde_json::{Value as V, json};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
+#[path = "../telegram.rs"]
+mod bot;
 #[path = "../checkpoint.rs"]
 mod checkpoint;
 #[path = "../delegation.rs"]
@@ -70,6 +72,9 @@ async fn main() -> Result<()> {
         }
     });
     vault::start(&p, false).await?;
+    if bot::bot().is_some() {
+        tokio::spawn(bot::poll(p.clone()));
+    }
     if sandbox() || runtime::inbound().is_some() {
         tokio::spawn(worker::run(p.clone()));
     }
@@ -203,7 +208,13 @@ async fn route(
                     | "line"
                     | "line/request"
                     | "line/disconnect"
-            ) || path.starts_with("admin/")
+            ) || matches!(
+                (verb, path),
+                ("GET", "telegram/status") | ("DELETE", "telegram/link")
+            ) || (bot::bot().is_some()
+                && verb == "POST"
+                && matches!(path, "telegram/link" | "telegram/confirm" | "telegram/test"))
+                || path.starts_with("admin/")
                 || path.starts_with("calls/")
                 || (path.starts_with("tasks/") && path.ends_with("/cancel")),
             "404"
@@ -843,7 +854,16 @@ async fn route(
                 }
                 privacy::record("delete", uuid(id)?).await?;
             }
+            ("GET", ["telegram", "status"]) if runtime::site() => {
+                out = bot::status(&p, &mut tx, w, &browser).await?
+            }
+            ("POST", ["telegram", "test"]) if runtime::site() => return bot::test(&p, tx, w).await,
             ("POST", ["telegram", "link"]) => {
+                let name = if runtime::site() {
+                    Some(bot::name(&p).await?)
+                } else {
+                    None
+                };
                 sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))")
                     .bind(w)
                     .execute(&mut *tx)
@@ -872,7 +892,23 @@ async fn route(
                     &browser,
                     hash(&t)
                 );
-                out = json!({"token":t})
+                out = if let Some(name) = name {
+                    exec!(
+                        "update bindings set pilot_bot=$1 where ws=$2 and link=$3",
+                        bot::bot(),
+                        w,
+                        hash(&t)
+                    );
+                    json!({"url":format!("https://t.me/{name}?start={t}")})
+                } else {
+                    json!({"token":t})
+                }
+            }
+            ("POST", ["telegram", "confirm"]) if runtime::site() => {
+                let accepted = bot::confirm(&mut tx, w, &browser, &v).await?;
+                tx.commit().await?;
+                ensure!(accepted, "409");
+                return Ok(reply(out));
             }
             ("POST", ["telegram", "confirm"]) => {
                 if exec!(
@@ -906,6 +942,13 @@ async fn route(
                     exec!("delete from challenges");
                     exec!("delete from ai_grants where ws=$1", w);
                 }
+                if verb == "DELETE" {
+                    exec!(
+                        "select pg_advisory_xact_lock(hashtextextended($1::uuid::text,1))",
+                        w
+                    );
+                }
+                exec!("delete from link_index where ws=$1", w);
                 exec!("update bindings set revoked=now(),link=null where revoked is null");
                 exec!(
                     "update jobs set state=case when state='running' then 'unknown' else 'blocked' end,fence=null where ws=$1 and kind='send' and state in ('pending','running')",

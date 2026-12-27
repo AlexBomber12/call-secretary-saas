@@ -15,8 +15,13 @@ pub async fn run(p: PgPool) {
 }
 async fn step(p: &PgPool) -> Result<bool> {
     let scope_jobs = if let Some(pin) = runtime::inbound() {
+        let kinds = if crate::bot::bot().is_some() {
+            "('summary','send')"
+        } else {
+            "('summary')"
+        };
         format!(
-            " and kind='summary' and exists(select from pilot_reports r where r.id=jobs.id and r.assignment='{}'::uuid)",
+            " and kind in {kinds} and exists(select from pilot_reports r where r.id=jobs.id and r.assignment='{}'::uuid)",
             pin.assignment
         )
     } else {
@@ -54,7 +59,7 @@ async fn step(p: &PgPool) -> Result<bool> {
             if booking {
                 context["booking"] = serde_json::json!(true);
             }
-            summarize(p, &context.to_string(), r.get("lang")).await
+            summarize(id, p, &context.to_string(), r.get("lang")).await
         };
         // Do not retry an ambiguous paid request or settle its hold.
         let mut failed = summary.is_err();
@@ -132,7 +137,7 @@ async fn step(p: &PgPool) -> Result<bool> {
             .bind(text).bind(unavailable).bind(resolution)
             .execute(&mut *t)
             .await?;
-        let send=sandbox() && sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
+        let send=(sandbox() || crate::bot::bot().is_some()) && sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
         sqlx::query(
             "update jobs set kind='send',attempts=0,state=$2,fence=null,due=now() where id=$1",
         )
@@ -148,7 +153,17 @@ async fn step(p: &PgPool) -> Result<bool> {
         }
         t.commit().await?;
     } else {
-        let binding=sqlx::query("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,c.settings->>'summary' as lang,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>now()").bind(id).bind(f).fetch_optional(&mut *t).await?;
+        let key = if sandbox() {
+            None
+        } else {
+            crate::bot::credential(p).await.ok()
+        };
+        let pin = if sandbox() {
+            String::new()
+        } else {
+            format!(" and b.pilot_bot={}", crate::bot::bot().unwrap_or(0))
+        };
+        let binding=sqlx::query(&format!("select b.chat,b.full_text,c.summary,c.outcome,c.summary_unavailable,c.settings->>'summary' as lang,(select t.id from outbound_tasks t where t.attempt=c.id) as task from outbox o join bindings b on b.ws=o.ws and b.id=o.binding join calls c on c.id=o.id and c.binding=b.id join jobs j on j.id=c.id where o.id=$1 and b.confirmed and b.revoked is null and j.fence=$2 and j.state='running' and j.due>clock_timestamp(){pin}")).bind(id).bind(f).fetch_optional(&mut *t).await?;
         t.commit().await?;
         let result = if let Some(row) = binding {
             let missing = row.get::<bool, _>("summary_unavailable");
@@ -161,7 +176,14 @@ async fn step(p: &PgPool) -> Result<bool> {
             } else if row.get("full_text") {
                 row.get::<&str, _>("summary")
             } else {
-                "New message"
+                match (sandbox(), row.get::<&str, _>("lang")) {
+                    (false, "ru") => "Новое сообщение",
+                    (false, "it") => "Nuovo messaggio",
+                    (false, "de") => "Neue Nachricht",
+                    (false, "es") => "Nuevo mensaje",
+                    (false, "fr") => "Nouveau message",
+                    _ => "New message",
+                }
             };
             let task = row.get::<Option<Uuid>, _>("task");
             let label = if !missing && task.is_some() && row.get("full_text") {
@@ -179,9 +201,15 @@ async fn step(p: &PgPool) -> Result<bool> {
                 &task.unwrap_or(id).to_string()[..10],
                 env("ORIGIN")
             );
-            send(p, row.get("chat"), &msg)
-                .await
-                .unwrap_or(Delivery::Unknown)
+            if sandbox() {
+                send(p, row.get("chat"), &msg)
+                    .await
+                    .unwrap_or(Delivery::Unknown)
+            } else if let Some(key) = key {
+                crate::bot::deliver(&key, row.get("chat"), &msg).await
+            } else {
+                Delivery::Blocked
+            }
         } else {
             Delivery::Blocked
         };

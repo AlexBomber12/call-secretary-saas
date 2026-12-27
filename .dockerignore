@@ -29,6 +29,8 @@
 !offline/nginx.conf
 !deploy/server/runtime/gateway.py
 !deploy/server/runtime/model_relay.py
+!deploy/server/runtime/service_limits.py
+!deploy/server/runtime/bot_transport.py
 !deploy/server/runtime/modules.conf
 !deploy/server/runtime/pjsip.conf
 !Cargo.toml

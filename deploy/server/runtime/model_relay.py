@@ -1,4 +1,4 @@
-"""One authorized pair. No carrier network, no model tools, no retries."""
+"""Isolated voice and report service. No carrier network, no model tools, no retries."""
 
 import asyncio
 import base64
@@ -20,17 +20,19 @@ def require(ok):
         raise ValueError("provider contract")
 
 
-async def serve(provider):
+async def serve(provider, ledger=None):
     # One writer for each socket. Admission is synchronous up to increment.
     counts = {"live": 0, "report": 0}
 
     async def accept(request):
         role = "live" if request.method == "GET" else "report"
-        if counts[role] >= 2:
+        if ledger is None and counts[role] >= 2:
             raise web.HTTPTooManyRequests()
         counts[role] += 1
         print("claimed", role, counts[role], flush=True)
         try:
+            if ledger:
+                claim = ledger.claim(role, request.headers["X-Call"])
             if role == "report":
                 data = await request.json()
                 require(
@@ -57,6 +59,14 @@ async def serve(provider):
                     int(receipt["usage"]["output_tokens"]),
                     flush=True,
                 )
+                if ledger:
+                    ledger.finish(
+                        claim,
+                        {
+                            k: int(receipt["usage"][k])
+                            for k in ("input_tokens", "output_tokens")
+                        },
+                    )
                 return web.json_response(receipt)
             ws = web.WebSocketResponse(max_msg_size=32768, compress=False)
             await ws.prepare(request)
@@ -73,7 +83,9 @@ async def serve(provider):
                     and not s.get("tools")
                     and len(json.dumps(first).encode()) <= 16384
                 )
-                await provider.voice(ws, first)
+                seconds = await provider.voice(ws, first)
+                if ledger:
+                    ledger.finish(claim, {"seconds": float(seconds)})
             return ws
         except (
             ValueError,
@@ -91,7 +103,10 @@ async def serve(provider):
 
     async def health(request):
         return web.Response(
-            status=204 if request.path == "/ready" or max(counts.values()) < 2 else 503
+            status=204
+            if request.path == "/ready"
+            or (ledger.available() if ledger else max(counts.values()) < 2)
+            else 503
         )
 
     runners = []
@@ -202,9 +217,23 @@ class OpenAI:
                             float(event["usage"]["seconds"]),
                             flush=True,
                         )
-                        break
+                        return event["usage"]["seconds"]
 
 
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
-    asyncio.run(serve(OpenAI(sys.stdin.readline(520).strip())))
+    if sys.argv[1:] == ["service"]:
+        from pathlib import Path
+
+        sys.path.insert(0, "/opt")
+        from service_limits import Ledger
+
+        daily, monthly = Path("/run/secrets/model-limits").read_text().split()
+        os.umask(0o077)
+        ledger = Ledger("/state/usage.sqlite", int(daily), int(monthly))
+        asyncio.run(
+            serve(OpenAI(Path("/run/secrets/model-key").read_text().strip()), ledger)
+        )
+    else:
+        require(len(sys.argv) == 1)
+        asyncio.run(serve(OpenAI(sys.stdin.readline(520).strip())))

@@ -40,4 +40,6 @@
 !deploy/server/runtime/receive.py
 !deploy/server/runtime/receive.inc
 !deploy/server/runtime/model_relay.py
+!deploy/server/runtime/service_limits.py
+!deploy/server/runtime/bot_transport.py
 !gateway/control.py

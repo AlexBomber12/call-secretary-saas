@@ -1,0 +1,11 @@
+# Optional. Also mount the independent bot transport on telegram_ipc.
+services:
+  api:
+    secrets: [telegram-id, telegram-A, telegram-B]
+    volumes: [telegram_ipc:/bot:ro]
+volumes:
+  telegram_ipc: {}
+secrets:
+  telegram-id: {file: "${PILOT_KEYS:?private directory required}/telegram-id"}
+  telegram-A: {file: "${PILOT_KEYS:?private directory required}/telegram-A"}
+  telegram-B: {file: "${PILOT_KEYS:?private directory required}/telegram-B"}
