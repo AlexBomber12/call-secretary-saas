@@ -2,9 +2,10 @@
 import time, os, hmac, base64, json, socket, uuid, sys, signal, struct, pathlib
 
 
-def send(v):
+def send(v, *, key=None):
     raw = json.dumps(v).encode()
-    key = os.environ["CONTROL_KEY"].encode()
+    if key is None:
+        key = os.environ["CONTROL_KEY"].encode()
     msg = (
         base64.urlsafe_b64encode(hmac.digest(key, raw, "sha256")).rstrip(b"=")
         + b" "

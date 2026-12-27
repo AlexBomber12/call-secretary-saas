@@ -1,0 +1,11 @@
+[refuse]
+exten => @DID@,1,Set(TIMEOUT(absolute)=245)
+ same => n,Set(DEST=${CHANNEL(pjsip,request_uri)})
+ same => n,Set(TO=${CHANNEL(pjsip,local_uri)})
+ same => n,AGI(/opt/receive.py)
+ same => n,GotoIf($["${CALL_UUID}"=""]?refused)
+ same => n,Answer(0,i)
+ same => n,AudioSocket(${CALL_UUID},voice:9092)
+ same => n,Hangup()
+ same => n(refused),Hangup(21)
+exten => s,1,Hangup(21)

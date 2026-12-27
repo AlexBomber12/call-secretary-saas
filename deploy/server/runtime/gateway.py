@@ -1,5 +1,6 @@
 """One dedicated PJSIP registration, no public control port or arbitrary CLI."""
 
+import json
 import os
 import re
 import signal
@@ -8,6 +9,52 @@ import time
 from pathlib import Path
 
 ROOT = Path("/run/secrets")
+
+
+def matches(did, dest, to):
+    if to.startswith("<") and to.endswith(">"):
+        to = to[1:-1]
+    uri = r"sip:" + re.escape(did) + r"@[a-zA-Z0-9.-]+(?::[0-9]+)?"
+    return bool(
+        re.fullmatch(uri + r";line=[a-zA-Z0-9._~-]+", dest) and re.fullmatch(uri, to)
+    )
+
+
+def idle(output):
+    return {"0 active channels", "0 active calls"}.issubset(output.splitlines())
+
+
+def inbound():
+    if not (ROOT / "inbound").is_file():
+        return None
+    route = json.loads((ROOT / "inbound").read_text())
+    if not re.fullmatch(r"\+390[0-9]{5,10}", route["did"]) or not re.fullmatch(
+        r"[a-z0-9_-]{1,48}", route["ingress"]
+    ):
+        raise ValueError("invalid provisioned route")
+    return route
+
+
+def withdraw(proc, rev):
+    # Admission is already fenced by the committed database revision.
+    deadline = time.monotonic() + 260
+    while not idle(cli("core show channels count")):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("drain deadline")
+        query(
+            f"update pilot_route set observed=clock_timestamp() where revision={rev} and not enabled"
+        )
+        time.sleep(0.5)
+    cli("pjsip send unregister pilot")
+    while time.monotonic() < deadline + 6:
+        status = cli("pjsip show registrations")
+        if re.search(
+            r"(?m)^\s*pilot/sip:\S+\s+credential\s+(Unregistered|Stopped)\b", status
+        ):
+            stop(proc)
+            return
+        time.sleep(0.25)
+    raise RuntimeError("withdrawal unconfirmed")
 
 
 def render(host, port, user, password):
@@ -123,6 +170,15 @@ def supervise():
         (ROOT / "username").read_text(),
         (ROOT / "password").read_text(),
     )
+    route = inbound()
+    if route:
+        config = config.replace(
+            "contact_user=" + (ROOT / "username").read_text() + "\n",
+            "contact_user=" + route["did"] + "\n",
+        )
+        Path("/tmp/receive.inc").write_text(
+            Path("/opt/receive.inc").read_text().replace("@DID@", route["did"])
+        )
     proc = None
     current = None
     state = "off"
@@ -134,7 +190,10 @@ def supervise():
             rev, on, fresh, voice = row.split("|")
             rev = int(rev)
             if current != rev:
-                stop(proc)
+                if route and proc and state == "registered":
+                    withdraw(proc, rev)
+                else:
+                    stop(proc)
                 proc = None
                 state = "off"
                 if on == "t":
@@ -150,6 +209,8 @@ def supervise():
                           and heartbeat>clock_timestamp()-interval '8 seconds' returning revision""")
                         == str(rev)
                     ):
+                        if route:
+                            Path("/tmp/revision").write_text(str(rev))
                         Path("/tmp/pilot.conf").write_text(config)
                         proc = sp.Popen(
                             ["asterisk", "-f", "-q"],

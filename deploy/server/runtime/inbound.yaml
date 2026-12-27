@@ -1,0 +1,17 @@
+# Explicit opt-in. The model service owns only the two IPC volumes.
+services:
+  api:
+    secrets: [inbound]
+    volumes: [report_ipc:/models:ro]
+  voice:
+    secrets: [inbound]
+    volumes: [live_ipc:/models:ro]
+  asterisk:
+    build: {target: inboundpbx}
+    secrets: [inbound,control]
+    stop_grace_period: 290s
+volumes:
+  live_ipc: {}
+  report_ipc: {}
+secrets:
+  inbound: {file: "${PILOT_KEYS:?private directory required}/inbound"}

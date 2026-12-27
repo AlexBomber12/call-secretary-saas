@@ -70,3 +70,20 @@ COPY --from=fullsite /app/build /srv/site
 COPY deploy/server/runtime/site.cfg /etc/nginx/nginx.conf
 
 FROM web AS closed
+
+FROM pilotpbx AS inboundpbx
+USER root
+COPY deploy/server/runtime/receive.py deploy/server/runtime/receive.inc gateway/control.py /opt/
+RUN chmod 755 /opt/receive.py && printf '#include /tmp/receive.inc\n' > /etc/asterisk/extensions.conf && \
+    for module in res_rtp_asterisk res_pjsip_pubsub res_pjsip_session res_pjsip_sdp_rtp \
+        res_pjsip_caller_id chan_pjsip codec_ulaw res_timing_timerfd res_speech res_agi func_channel func_timeout \
+        res_audiosocket app_audiosocket; do echo "load => $module.so" >> /etc/asterisk/modules.conf; done && \
+    printf '[general]\nenable=no\n' >/etc/asterisk/cdr.conf && cp /etc/asterisk/cdr.conf /etc/asterisk/cel.conf
+USER asterisk
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS inboundrelay
+RUN apk add --no-cache python3 py3-aiohttp ca-certificates
+COPY deploy/server/runtime/model_relay.py /opt/model_relay.py
+ENTRYPOINT ["python3","-IuB","/opt/model_relay.py"]
+
+FROM closed AS defaultweb

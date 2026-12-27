@@ -37,3 +37,7 @@
 !deploy/server/runtime/gateway.py
 !checks/pilot_browser.mjs
 !offline/registrar.py
+!deploy/server/runtime/receive.py
+!deploy/server/runtime/receive.inc
+!deploy/server/runtime/model_relay.py
+!gateway/control.py

@@ -1,0 +1,207 @@
+"""One authorized pair. No carrier network, no model tools, no retries."""
+
+import asyncio
+import base64
+import json
+import logging
+import os
+import re
+import sys
+
+import aiohttp
+from aiohttp import web
+
+LIVE = "gpt-live-1.2"
+REPORT = "gpt-6.3-astra"
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("provider contract")
+
+
+async def serve(provider):
+    # One writer for each socket. Admission is synchronous up to increment.
+    counts = {"live": 0, "report": 0}
+
+    async def accept(request):
+        role = "live" if request.method == "GET" else "report"
+        if counts[role] >= 2:
+            raise web.HTTPTooManyRequests()
+        counts[role] += 1
+        print("claimed", role, counts[role], flush=True)
+        try:
+            if role == "report":
+                data = await request.json()
+                require(
+                    set(data)
+                    <= {
+                        "input",
+                        "instructions",
+                        "model",
+                        "store",
+                        "reasoning",
+                        "max_output_tokens",
+                    }
+                    and data["model"] == REPORT
+                    and data["store"] is False
+                    and 0 < data["max_output_tokens"] <= 1200
+                    and len(json.dumps(data, ensure_ascii=False).encode()) <= 16384
+                )
+                async with asyncio.timeout(18):
+                    receipt = await provider.report(data)
+                require(receipt["model"] == REPORT and receipt["status"] == "completed")
+                print(
+                    "report receipt",
+                    int(receipt["usage"]["input_tokens"]),
+                    int(receipt["usage"]["output_tokens"]),
+                    flush=True,
+                )
+                return web.json_response(receipt)
+            ws = web.WebSocketResponse(max_msg_size=32768, compress=False)
+            await ws.prepare(request)
+            async with asyncio.timeout(55):
+                first = await ws.receive_json(timeout=3)
+                s = first["session"]
+                require(
+                    first["type"] == "session.start"
+                    and s["model"] == LIVE
+                    and s["store"] is False
+                    and s["speech_eagerness"] == "low"
+                    and s["delegation"] == {"type": "client"}
+                    and s["audio"]["output"]["voice"] in ("marin", "cedar")
+                    and not s.get("tools")
+                    and len(json.dumps(first).encode()) <= 16384
+                )
+                await provider.voice(ws, first)
+            return ws
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            TimeoutError,
+            OSError,
+            aiohttp.ClientError,
+            ExceptionGroup,
+        ) as e:
+            print("stopped", role, type(e).__name__, flush=True)
+            raise web.HTTPBadGateway() from None
+
+    async def health(request):
+        return web.Response(
+            status=204 if request.path == "/ready" or max(counts.values()) < 2 else 503
+        )
+
+    runners = []
+    for path, method, url in [
+        ("/live/live.sock", "GET", "/v1/live/sessions"),
+        ("/report/report.sock", "POST", "/v1/responses"),
+    ]:
+        app = web.Application(client_max_size=32768)
+        app.router.add_get("/ready", health)
+        app.router.add_get("/admit", health)
+        app.router.add_route(method, url, accept)
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        runners.append(runner)
+        await web.UnixSite(runner, path).start()
+        os.chmod(path, 0o666)
+    print("ready", flush=True)
+    await asyncio.Event().wait()
+
+
+def decline(event, pending):
+    key = event.get("delegation_id")
+    require(
+        key in pending
+        and event
+        == {
+            "type": "session.instructions.append",
+            "event_id": pending[key],
+            "delegation_id": key,
+            "content": "No external action was taken. Continue within your original instructions. Do not claim a result.",
+        }
+    )
+    del pending[key]
+
+
+class OpenAI:
+    def __init__(self, key):
+        require(re.fullmatch(r"sk-[A-Za-z0-9_-]{16,512}", key))
+        self.headers = {"Authorization": "Bearer " + key}
+
+    async def report(self, request):
+        async with (
+            aiohttp.ClientSession(trust_env=False) as client,
+            client.post(
+                "https://api.openai.com/v1/responses",
+                headers=self.headers,
+                json=request,
+                allow_redirects=False,
+            ) as response,
+        ):
+            require(response.status == 200)
+            return await response.json()
+
+    async def voice(self, ws, first):
+        trace = aiohttp.TraceConfig()
+
+        async def reject(*_):
+            raise ValueError("redirect")
+
+        trace.on_request_redirect.append(reject)
+        async with (
+            aiohttp.ClientSession(trace_configs=[trace], trust_env=False) as client,
+            client.ws_connect(
+                "wss://api.openai.com/v1/live/sessions",
+                headers=self.headers,
+                max_msg_size=131072,
+            ) as remote,
+        ):
+            await remote.send_json(first)
+            pending = {}
+            sequence = 0
+
+            async def upload():
+                total = 0
+                while True:
+                    event = await ws.receive_json()
+                    if event == {"type": "session.close"}:
+                        await remote.send_json(event)
+                        return
+                    if event["type"] == "session.instructions.append":
+                        decline(event, pending)
+                        await remote.send_json(event)
+                        continue
+                    require(
+                        event["type"] == "session.input_audio.append"
+                        and set(event) == {"type", "audio"}
+                    )
+                    total += len(base64.b64decode(event["audio"], validate=True))
+                    require(total <= 50 * 48000)
+                    await remote.send_json(event)
+
+            async with asyncio.TaskGroup() as group:
+                group.create_task(upload())
+                while True:
+                    event = await remote.receive_json()
+                    if event["type"] == "error":
+                        raise ValueError("provider rejected")
+                    if event["type"] == "session.delegation.created":
+                        sequence += 1
+                        token = event["delegation"]["id"]
+                        require(sequence <= 4 and token not in pending)
+                        pending[token] = "secretary_decline_" + str(sequence)
+                    await ws.send_json(event)
+                    if event["type"] == "session.closed":
+                        print(
+                            "voice receipt",
+                            float(event["usage"]["seconds"]),
+                            flush=True,
+                        )
+                        break
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    asyncio.run(serve(OpenAI(sys.stdin.readline(520).strip())))
