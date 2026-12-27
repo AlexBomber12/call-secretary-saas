@@ -50,6 +50,8 @@ try {
             : url.replace("/" + lang + "/", "/" + alt + "/")),
       );
     }
+    if (url.endsWith("/privacy.html"))
+      assert.equal(await p.locator("#invite").count(), 1);
     if (home) {
       const text = await p.locator("main").innerText();
       assert.match(text, /ChatGPT/);
@@ -118,7 +120,14 @@ try {
     await button.click();
     const modal = c.locator("dialog[open]");
     await modal.waitFor();
-    assert.match(await modal.innerText(), /отключены|disattivate|disabled/i);
+    assert.equal(await modal.locator("input,select,textarea").count(), 2);
+    assert.equal(await modal.locator("input[type=checkbox]").count(), 0);
+    assert.equal(
+      await modal.locator("a").getAttribute("href"),
+      "/" + lang + "/privacy.html#invite",
+    );
+    assert.match(await modal.innerText(), /90/);
+    assert.equal(sent.length, 0);
     assert(await modal.evaluate((e) => e.scrollWidth <= e.clientWidth));
     await c.addScriptTag({ path: "qa/node_modules/axe-core/axe.min.js" });
     assert.deepEqual(
@@ -135,15 +144,22 @@ try {
       [],
     );
     await c.screenshot({ path: "test-results/invite-" + lang + ".png" });
-    await modal.locator("input[type=email]").fill("tester@example.invalid");
+    await modal.locator("input[type=email]").fill("invalid");
     await modal.locator("button[type=submit]").click();
     assert.equal(sent.length, 0);
     await modal.locator("select").selectOption("both");
-    await modal.locator("input[type=checkbox]").check();
-    await modal.locator("button[type=submit]").click();
+    await modal.locator("input[type=email]").fill("tester@example.invalid");
+    assert.equal(sent.length, 0);
+    await modal.locator("input[type=email]").press("Enter");
     await modal.locator("[role=alert]").waitFor();
+    assert.equal(
+      await modal.locator("input[type=email]").inputValue(),
+      "tester@example.invalid",
+    );
+
     await modal.locator("button[type=submit]").click();
     await modal.locator("[data-received]").waitFor();
+    assert.match(await modal.innerText(), /отключены|disattivate|disabled/i);
     assert.equal(sent.length, 2);
     assert.deepEqual(sent[1], {
       email: "tester@example.invalid",

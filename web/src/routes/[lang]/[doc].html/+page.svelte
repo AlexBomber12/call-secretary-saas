@@ -37,7 +37,11 @@
     <small>{t.version}</small>
     <h1>{t[doc]}</h1>
     <a class="email" href="mailto:{support}">{support} ↗</a>
-    {#each notices[lang][doc] as block}<h2>{block[0]}</h2>
+    {#each notices[lang][doc] as block, i}<h2
+        id={doc === "privacy" && i === 1 ? "invite" : undefined}
+      >
+        {block[0]}
+      </h2>
       <p>{block[1]}</p>{/each}
     {#if doc === "privacy"}<a href="https://www.garanteprivacy.it/"
         >Garante per la protezione dei dati personali ↗</a

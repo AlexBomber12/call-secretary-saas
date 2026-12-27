@@ -3,76 +3,74 @@
   import type { Language } from "./public";
   let { locale, close }: { locale: Language; close: string } = $props();
   const copy = {
-    ru: [
-      "Хочу попробовать",
-      "Запросить приглашение",
-      "Доступ открываем постепенно. Пока доступны черновики, звонки отключены.",
-      "Электронная почта",
-      "Какие звонки вам нужны?",
-      "Можно не выбирать",
-      "Входящие",
-      "Исходящие",
-      "И те и другие",
-      "Согласен на хранение заявки до 90 дней и письмо о доступе.",
-      "Конфиденциальность",
-      "Оставить заявку",
-      "Отправляем…",
-      "Заявка принята",
-      "Напишем, когда появится место. Это не подписка.",
-      "Не удалось подтвердить отправку. Попробуйте ещё раз.",
-      "Проверьте адрес почты.",
-    ],
-    it: [
-      "Vorrei provarlo",
-      "Richiedi un invito",
-      "Apriamo gli accessi gradualmente. Per ora puoi creare bozze. Le chiamate sono disattivate.",
-      "Email",
-      "Quali chiamate ti interessano?",
-      "Facoltativo",
-      "In entrata",
-      "In uscita",
-      "Entrambe",
-      "Acconsento a conservare la richiesta per 90 giorni al massimo e a ricevere un’email per l’accesso.",
-      "Privacy",
-      "Richiedi invito",
-      "Invio…",
-      "Richiesta ricevuta",
-      "Ti scriveremo quando ci sarà posto. Nessun abbonamento.",
-      "Invio non confermato. Riprova.",
-      "Controlla l’indirizzo email.",
-    ],
-    en: [
-      "I’m interested",
-      "Request an invitation",
-      "We’re opening access gradually. You can draft tasks now. Calls are disabled.",
-      "Email address",
-      "Which calls would you use?",
-      "Optional",
-      "Incoming",
-      "Outgoing",
-      "Both",
-      "I agree to storing my request for up to 90 days and receiving an email about access.",
-      "Privacy",
-      "Request invitation",
-      "Sending…",
-      "Request received",
-      "We’ll email you when a spot opens. No subscription.",
-      "We couldn’t confirm your request. Please try again.",
-      "Check your email address.",
-    ],
+    ru: {
+      cta: "Хочу попробовать",
+      title: "Приглашение",
+      email: "Почта",
+      need: "Какие звонки нужны?",
+      optional: "Необязательно",
+      incoming: "Входящие",
+      outgoing: "Исходящие",
+      both: "И те и другие",
+      note: "Храним заявку до 90 дней. Нажимая кнопку, вы принимаете",
+      terms: "условия заявки",
+      submit: "Прислать приглашение",
+      sending: "Отправляем…",
+      received: "Заявка принята",
+      success: "Напишем, когда появится место. Пока звонки отключены.",
+      error: "Не удалось подтвердить отправку. Попробуйте ещё раз.",
+      invalid: "Проверьте адрес почты.",
+    },
+    it: {
+      cta: "Vorrei provarlo",
+      title: "Invito",
+      email: "Email",
+      need: "Quali chiamate?",
+      optional: "Facoltativo",
+      incoming: "In entrata",
+      outgoing: "In uscita",
+      both: "Entrambe",
+      note: "Conserviamo i dati fino a 90 giorni. Cliccando accetti le",
+      terms: "condizioni della richiesta",
+      submit: "Inviami un invito",
+      sending: "Invio…",
+      received: "Richiesta ricevuta",
+      success:
+        "Ti scriveremo quando ci sarà posto. Le chiamate sono disattivate.",
+      error: "Invio non confermato. Riprova.",
+      invalid: "Controlla l’indirizzo email.",
+    },
+    en: {
+      cta: "I’m interested",
+      title: "Invitation",
+      email: "Email",
+      need: "Which calls?",
+      optional: "Optional",
+      incoming: "Incoming",
+      outgoing: "Outgoing",
+      both: "Both",
+      note: "We keep your request for up to 90 days. By clicking, you accept the",
+      terms: "invitation terms",
+      submit: "Email me an invite",
+      sending: "Sending…",
+      received: "Request received",
+      success:
+        "We’ll email you when a spot opens. Calls are currently disabled.",
+      error: "We couldn’t confirm your request. Please try again.",
+      invalid: "Check your email address.",
+    },
   };
   let t = $derived(copy[locale]);
   let open = $state(false),
     email = $state(""),
     need = $state("unspecified"),
-    consent = $state(false),
     sending = $state(false),
     received = $state(false),
     message = $state("");
   let trigger: HTMLButtonElement;
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!consent || sending || received) return;
+    if (sending || received) return;
     sending = true;
     message = "";
     try {
@@ -81,17 +79,21 @@
         credentials: "omit",
         redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), need, locale, consent }),
+        body: JSON.stringify({
+          email: email.trim(),
+          need,
+          locale,
+          consent: true,
+        }),
         signal: AbortSignal.timeout(10000),
       });
       if (response.status === 202) {
         received = true;
         email = "";
-        consent = false;
         need = "unspecified";
-      } else message = response.status === 400 ? t[16] : t[15];
+      } else message = response.status === 400 ? t.invalid : t.error;
     } catch {
-      message = t[15];
+      message = t.error;
     } finally {
       sending = false;
     }
@@ -104,11 +106,11 @@
   aria-haspopup="dialog"
   data-invite
   bind:this={trigger}
-  onclick={() => (open = true)}>{t[0]}</button
+  onclick={() => (open = true)}>{t.cta}</button
 >
 {#if open}
   <Sheet
-    title={received ? t[13] : t[1]}
+    title={received ? t.received : t.title}
     {close}
     dismiss={() => {
       open = false;
@@ -117,15 +119,14 @@
   >
     {#if received}
       <div role="status" data-received>
-        <h2>{t[13]}</h2>
-        <p>{t[14]}</p>
+        <h2>{t.received}</h2>
+        <p>{t.success}</p>
       </div>
     {:else}
-      <h2>{t[1]}</h2>
-      <p>{t[2]}</p>
+      <h2>{t.title}</h2>
       <form onsubmit={submit}>
         <label
-          >{t[3]}<input
+          >{t.email}<input
             type="email"
             required
             maxlength="254"
@@ -135,29 +136,24 @@
           /></label
         >
         <label
-          >{t[4]}<select bind:value={need} disabled={sending}
-            >{#each ["unspecified", "in", "out", "both"] as s, i}<option
-                value={s}>{t[5 + i]}</option
+          >{t.need}<select bind:value={need} disabled={sending}
+            >{#each [["unspecified", t.optional], ["in", t.incoming], ["out", t.outgoing], ["both", t.both]] as [s, caption]}<option
+                value={s}>{caption}</option
               >{/each}</select
           ></label
         >
-        <label class="consent"
-          ><input
-            type="checkbox"
-            required
-            bind:checked={consent}
-            disabled={sending}
-          />{t[9]}</label
-        >
-        <a
-          href="/{locale}/privacy.html"
-          target="_blank"
-          rel="noopener noreferrer">{t[10]}</a
-        >
         {#if message}<p role="alert">{message}</p>{/if}
-        <button type="submit" disabled={sending}
-          >{sending ? t[12] : t[11]}</button
+        <button type="submit" aria-describedby="invite-note" disabled={sending}
+          >{sending ? t.sending : t.submit}</button
         >
+        <p id="invite-note">
+          {t.note}
+          <a
+            href="/{locale}/privacy.html#invite"
+            target="_blank"
+            rel="noopener noreferrer">{t.terms}</a
+          >.
+        </p>
       </form>
     {/if}
   </Sheet>
@@ -224,24 +220,14 @@
     color: #142118;
     min-height: 44px;
   }
-  .consent {
-    grid-template-columns: 20px auto;
-    align-items: start;
-    gap: 10px;
-    font-weight: 400;
+  #invite-note {
+    font-size: 13px;
+    color: #48584e;
+    margin: 0;
     line-height: 1.4;
   }
-  input[type="checkbox"] {
-    width: 19px;
-    height: 19px;
-    margin: 1px 0;
-    min-height: 0;
-    accent-color: #163822;
-  }
   form a {
-    font-size: 14px;
-    color: #245135;
-    width: fit-content;
+    color: #19462c;
     text-underline-offset: 3px;
   }
   form button {
