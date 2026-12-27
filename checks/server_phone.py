@@ -94,7 +94,7 @@ elif phase == "wrong":
 else:
     assert phase in ("0", "1")
     call(
-        1,
+        9 if contact.startswith("sip:+390600009@") else 1,
         contact=contact,
         identity="anonymous" if phase == "0" else "+390600008",
         probe=voice,

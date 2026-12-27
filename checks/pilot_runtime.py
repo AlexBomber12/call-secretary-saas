@@ -29,8 +29,9 @@ roles = {
 
 
 BOT_ONLY = sys.argv[1:]==["--telegram-only"]
-CONTINUOUS = sys.argv[1:] == ["--continuous"]
-TELEGRAM = CONTINUOUS or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
+ASSIGNED = sys.argv[1:] == ["--assigned"]
+CONTINUOUS = ASSIGNED or sys.argv[1:] == ["--continuous"]
+TELEGRAM = (CONTINUOUS and not ASSIGNED) or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
     roles["api"].update({"telegram-A","telegram-B","telegram-id"})
 INBOUND = CONTINUOUS or sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
@@ -210,7 +211,12 @@ def execute(tmp):
             check=check,
         )
 
+    expanded = None
+
     def c(*args, previous=False, **kwargs):
+        if expanded is not None:
+            return docker("compose", "--env-file", "/dev/null", "-p", PROJECT,
+                "-f", str(expanded), "--profile", "checks", *args, **kwargs)
         return docker(
             "compose",
             "--env-file",
@@ -259,7 +265,12 @@ def execute(tmp):
                 raise RuntimeError("observation timeout")
             time.sleep(0.5)
 
-    validate(json.loads(c("config", "--format", "json").stdout), keys)
+    base = json.loads(c("config", "--format", "json").stdout)
+    validate(base, keys)
+    if ASSIGNED:
+        from assigned_lab import configure, verify
+        expanded, rows = configure(base, keys, tmp)
+        verify(base, json.loads(c("config", "--format", "json").stdout), keys, rows, validate)
     print("Isolated configuration verified. Building disposable release", flush=True)
     try:
         try:
@@ -298,6 +309,12 @@ def execute(tmp):
                 sql((ROOT/"deploy/server/runtime/inbound.sql").read_text())
                 if CONTINUOUS:
                     sql((ROOT/"deploy/server/runtime/continuous.sql").read_text())
+                if ASSIGNED:
+                    from assigned_lab import provision
+                    c("up","--pull","never","--no-build","--wait","witness")
+                    issue(sql,"bootstrap","operator-lab")
+                    c("run","--rm","-T","--no-deps","api","/bin/api","owner-checkpoint")
+                    provision(sql, rows)
             if TELEGRAM:
                 sql((ROOT/"deploy/server/runtime/telegram.sql").read_text())
         c(
@@ -311,8 +328,9 @@ def execute(tmp):
             "api",
             "asterisk",
             "voice",
+            *(["asterisk2","voice2","peer2"] if ASSIGNED else []),
         )
-        for service in roles.keys() - {"browser"}:
+        for service in (roles.keys() - {"browser"}) | ({"asterisk2","voice2","peer2"} if ASSIGNED else set()):
             routes = inside(service, "cat", "/proc/net/route")
             require(
                 routes
@@ -320,6 +338,10 @@ def execute(tmp):
                 "IPv4",
             )
             check_ipv6(service, inside(service, "cat", "/proc/net/ipv6_route"))
+        if ASSIGNED:
+            from assigned_lab import exercise
+            exercise(c,docker,inside,sql,until,PROJECT,rows)
+            return
         until(
             lambda: (
                 sql(

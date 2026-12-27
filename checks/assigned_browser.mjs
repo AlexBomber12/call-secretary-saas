@@ -1,0 +1,136 @@
+import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const { action, tokens, ids } = JSON.parse(readFileSync(0, "utf8"));
+const browser = await chromium.launch({
+  executablePath: "/usr/bin/chromium",
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+const origin = "https://hellofor.me";
+const url = origin + "/api/v1/";
+try {
+  const page = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    locale: "ru-RU",
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.name));
+  page.setDefaultTimeout(12000);
+  const login = async (index) => {
+    await page.context().clearCookies();
+    await page
+      .context()
+      .addCookies([
+        {
+          url: origin,
+          name: "__Host-cs",
+          value: tokens[index],
+          secure: true,
+          httpOnly: true,
+        },
+      ]);
+  };
+  const submit = async (assignment, revision, action = "receive") =>
+    (
+      await page.request.post(url + "admin/pilot", {
+        headers: { origin, "x-csrf": "1" },
+        data: { action, assignment, revision },
+      })
+    ).status();
+  if (action === "read") {
+    const messages = [];
+    for (const i of [1, 2, 3, 4, 0]) {
+      await login(i);
+      const items = await (await page.request.get(url + "calls")).json();
+      assert.equal(items.length, i === 1 || i === 2 ? 1 : 0);
+      if (items.length) {
+        const { id, summary } = items[0];
+        assert(summary.includes(i === 1 ? "Курьер" : "велосипед"));
+        messages.push(id);
+      }
+    }
+    for (let i = 0; i < tokens.length; i++) {
+      await login(i);
+      for (const [j, id] of messages.entries()) {
+        const code = (await page.request.get(url + "calls/" + id)).status();
+        assert(i === j + 1 ? code === 200 : [403, 404].includes(code));
+      }
+    }
+  } else {
+    await login(1);
+    assert.equal(await submit(ids[0], 0), 401);
+    await login(0);
+    const start = action === "start";
+    if (action === "1") {
+      const state = await (await page.request.get(url + "admin/pilot")).json();
+      assert.equal(state.routes[0].status, "unknown");
+      assert.equal(state.routes[0].assigned, false);
+      assert.equal(state.routes[1].status, "unknown");
+      assert.equal(state.routes[1].requested, true);
+      assert.equal(state.routes[1].conflict, true);
+      assert.equal(state.routes[1].assigned, false);
+      assert.equal(await submit(ids[0], 2), 409);
+    }
+    if (start) {
+      assert.equal(await submit(undefined, 0), 422);
+      assert.equal(
+        await submit("733685c4-b5ac-4ee7-8585-3ac09d81c3b0", 0),
+        409,
+      );
+    }
+    await page.goto(origin + "/pilot");
+    const radios = page.getByRole("radio");
+    await radios.first().waitFor();
+    assert.equal(await radios.count(), 2);
+    for (const i of start ? [0, 1] : [Number(action)]) {
+      await radios.nth(i).focus();
+      await page.keyboard.press("Space");
+      await page
+        .locator("section strong")
+        .filter({ hasText: i === 0 ? "alba_desk" : "bravo_desk" })
+        .waitFor();
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      if (action === "1")
+        await page.getByText("Проверьте оператора", { exact: false }).waitFor();
+      const primary = button(
+        start ? "Включить входящие" : "Отключить входящие",
+      );
+      if (start && i === 1) {
+        for (const width of [320, 390, 768, 1366, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.evaluate(() => document.fonts.ready);
+          assert(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+          );
+          if ([390, 1366].includes(width))
+            console.log(
+              width,
+              (await page.screenshot({ fullPage: true })).toString("base64"),
+            );
+        }
+      }
+      await primary.click();
+      assert(await radios.first().isDisabled());
+      const post = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" && r.url() === url + "admin/pilot",
+      );
+      await button("Подтвердить").click();
+      const res = await post;
+      assert.equal(res.status(), 200);
+      assert.equal(res.request().postDataJSON().assignment, ids[i]);
+      assert.equal(
+        await submit(ids[i], start ? 0 : 1, start ? "receive" : "rollback"),
+        409,
+      );
+      await button(
+        start ? "Отключить входящие" : "Включить входящие",
+      ).waitFor();
+    }
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

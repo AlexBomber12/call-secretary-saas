@@ -93,7 +93,7 @@ pub async fn route(
             } else {
                 runtime::inbound()
             };
-            let (table, scope) = source(route);
+            let (table, mut scope) = source(route);
             let revision = v["revision"].as_i64().ok_or(anyhow::anyhow!("422"))?;
             let enable = match field(&v, "action")? {
                 "start" if route.is_none() => true,
@@ -102,6 +102,10 @@ pub async fn route(
                 _ => bail!("422"),
             };
             if let Some(route) = route {
+                if !enable && named {
+                    // A stale carrier label must not strand an enabled registration.
+                    scope = format!("pin='{}'::uuid", route.assignment);
+                }
                 if enable {
                     if route.continuous {
                         ensure!(assigned(&mut t, route.assignment).await?, "409");
@@ -172,17 +176,28 @@ async fn status(
     route: Option<&runtime::Inbound>,
     ready: bool,
 ) -> Result<V> {
-    let (table, scope) = source(route);
-    let row:Option<V>=sqlx::query_scalar(&format!("select jsonb_build_object('revision',revision,'requested',enabled,'status',case when observed is null or observed<clock_timestamp()-interval '10 seconds' then 'unknown' when applied<>revision then 'pending' else status end,'voice',coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false)) from {table} where {scope}")).fetch_optional(&mut **t).await?;
+    let (table, matching) = source(route);
+    let scope = match route {
+        Some(r) if r.carrier.is_some() => format!("pin='{}'::uuid", r.assignment),
+        _ => matching.clone(),
+    };
+    let row:Option<V>=sqlx::query_scalar(&format!("select jsonb_build_object('conflict',not ({matching}),'revision',revision,'requested',enabled,'status',case when observed is null or observed<clock_timestamp()-interval '10 seconds' then 'unknown' when applied<>revision then 'pending' else status end,'voice',coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false)) from {table} where {scope}")).fetch_optional(&mut **t).await?;
     let present = row.is_some();
     ensure!(present || route.is_some_and(|r| r.carrier.is_some()), "409");
     let mut row = row.unwrap_or_else(
         || json!({"revision":0,"requested":false,"status":"unknown","voice":false}),
     );
+    if row["conflict"] == true {
+        row["status"] = json!("unknown");
+        row["voice"] = json!(false);
+    } else {
+        row.as_object_mut().unwrap().remove("conflict");
+    }
     row["inbound"] = json!(route.is_some());
     if let Some(pin) = route.filter(|p| p.continuous) {
         row["continuous"] = json!(true);
-        row["assigned"] = json!(present && assigned(t, pin.assignment).await?);
+        row["assigned"] =
+            json!(present && row["conflict"] != true && assigned(t, pin.assignment).await?);
         if let Some(carrier) = &pin.carrier {
             row["assignment"] = json!(pin.assignment);
             row["carrier"] = json!(carrier);

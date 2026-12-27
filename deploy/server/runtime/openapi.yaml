@@ -148,6 +148,7 @@ paths:
                       properties:
                         assignment: {type: string, format: uuid}
                         carrier: {type: string}
+                        conflict: {type: boolean, description: Carrier mismatch. Only rollback is permitted.}
                         ingress: {type: string}
                         revision: {type: integer, minimum: 0}
                         requested: {type: boolean}

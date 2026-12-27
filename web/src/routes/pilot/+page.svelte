@@ -10,6 +10,7 @@
     inbound?: boolean;
     continuous?: boolean;
     assigned?: boolean;
+    conflict?: boolean;
     assignment?: string;
     carrier?: string;
     ingress?: string;
@@ -191,7 +192,11 @@
       </p>
       <p>
         {#if line.inbound}
-          {#if line.continuous && line.assigned === false}
+          {#if line.conflict}
+            Проверьте оператора в настройках линии. {line.requested
+              ? "Отключите входящие до исправления."
+              : "Включение временно недоступно."}
+          {:else if line.continuous && line.assigned === false}
             Проверьте назначение линии и настройки ассистента.
           {:else if line.continuous && line.requested && ["failed", "blocked"].includes(line.status)}
             Отключите входящие и проверьте настройки перед повторным запуском.

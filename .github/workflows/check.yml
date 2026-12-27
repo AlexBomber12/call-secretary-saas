@@ -123,6 +123,8 @@ jobs:
           python3 -B checks/test_services.py
           python3 -B checks/test_telegram_release.py
           python3 -B checks/test_continuous.py
+          python3 -B checks/test_assigned_routes.py
+          python3 -B checks/pilot_runtime.py --assigned
           python3 -B checks/telegram_model.py
           python3 -B checks/service_boot.py
           python3 -B checks/pilot_runtime.py --inbound-telegram

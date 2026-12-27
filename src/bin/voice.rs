@@ -182,15 +182,15 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             .as_i64()
             .ok_or(anyhow::anyhow!("missing revision"))?;
         // Serialize admission only against withdrawal. Never hold this during media.
-        let table = if pin.carrier.is_some() {
-            "carrier_routes"
+        let source = if pin.carrier.is_some() {
+            "carrier_routes where carrier=$3 and pin=$2"
         } else {
-            "pilot_route"
+            "pilot_route where $3::text is null"
         };
-        sqlx::query(&format!("select 1 from {table} where enabled and revision=$1 and applied=revision
+        sqlx::query(&format!("select 1 from {source} and enabled and revision=$1 and applied=revision
           and inbound_assignment=$2 and status='registered' and observed>clock_timestamp()-interval '10 seconds'
           and heartbeat>clock_timestamp()-interval '8 seconds' for share"))
-          .bind(revision).bind(pin.assignment).fetch_one(&mut *t).await?;
+          .bind(revision).bind(pin.assignment).bind(&pin.carrier).fetch_one(&mut *t).await?;
     }
     let w = row.get("ws");
     // Never queue another workspace behind a changing member's privacy receipt.

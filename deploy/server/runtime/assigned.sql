@@ -57,7 +57,8 @@ begin
    execute format('create view %I.pilot_route with (security_barrier=true) as
      select * from public.carrier_routes where pin=%L with local check option',login,item.assignment);
    execute format('create view %I.incoming_ready with (security_barrier=true) as
-     select id from public.incoming_ready where id=%L',login,item.assignment);
+     select id from public.incoming_ready join public.carrier_routes on pin=id
+     where id=%L and carrier=%L',login,item.assignment,item.carrier);
    execute format('grant select on %I.incoming_ready to %I',login,login);
    execute format('grant select,update(observed,applied,status,confirmed_revision) on %I.pilot_route to %I',login,login);
    insert into audit(actor,action,target) values(actor,'incoming.assign',item.workspace);
