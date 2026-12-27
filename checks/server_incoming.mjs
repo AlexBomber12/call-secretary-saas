@@ -51,7 +51,18 @@ try {
       const card = page.locator("article.letter");
       await card.locator("h2").waitFor();
       await card.locator("details").last().locator("summary").click();
-      await card.locator("details p").first().waitFor();
+      // Caller identity can be a separate closed disclosure above the transcript.
+      const speech = card.locator("details").last().locator("p");
+      await speech.first().waitFor();
+      const rendered = (await speech.allTextContents()).map((line) =>
+        line.trim(),
+      );
+      assert(
+        rendered.length === detail.transcript.length &&
+          rendered.every(
+            (line, index) => line === detail.transcript[index].trim(),
+          ),
+      );
       await card.locator("button.light").first().click();
     }
     await login(cookie);
