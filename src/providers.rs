@@ -296,7 +296,7 @@ pub async fn realtime(
     p: &PgPool,
     probe: Option<voice_profile::Profile>,
 ) -> Result<Box<dyn MediaSocket>> {
-    if runtime::inbound().is_some() {
+    if !runtime::routes().is_empty() {
         ensure!(probe.is_none() && configured_profile()? == voice_profile::Profile::Live12);
         let socket = tokio::net::UnixStream::connect("/models/live.sock").await?;
         let mut req = "ws://localhost/v1/live/sessions".into_client_request()?;
@@ -587,7 +587,7 @@ pub async fn summarize(
     if serde_json::from_str::<V>(input)?["booking"] == true {
         booking_format(&mut request);
     }
-    let req = if runtime::inbound().is_some() {
+    let req = if !runtime::routes().is_empty() {
         Client::builder()
             .unix_socket("/models/report.sock")
             .no_proxy()

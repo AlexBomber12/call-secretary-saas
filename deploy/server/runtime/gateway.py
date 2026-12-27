@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path("/run/secrets")
+LOGIN = "cs_gateway"
 
 
 def matches(did, dest, to):
@@ -115,7 +116,7 @@ def query(sql):
             "-h",
             "/primary",
             "-U",
-            "cs_gateway",
+            LOGIN,
             "-d",
             "family",
             "-v",
@@ -287,11 +288,19 @@ def continuous(config, route):
 
 
 def supervise():
+    global LOGIN
+    import uuid
+
+    route = inbound()
+    if route and "carrier" in route:
+        if route.get("continuous") is not True:
+            raise ValueError("invalid carrier route")
+        LOGIN = "gate_" + uuid.UUID(route["assignment"]).hex
     pw = (ROOT / "cs_gateway").read_text()
     if not re.fullmatch("[a-f0-9]{64}", pw):
         raise ValueError("invalid credential")
     path = Path("/tmp/pgpass")
-    path.write_text("*:*:family:cs_gateway:" + pw + "\n")
+    path.write_text(f"*:*:family:{LOGIN}:{pw}\n")
     os.environ["PGPASSFILE"] = str(path)
     config = render(
         (ROOT / "registrar").read_text(),
@@ -299,7 +308,6 @@ def supervise():
         (ROOT / "username").read_text(),
         (ROOT / "password").read_text(),
     )
-    route = inbound()
     if route:
         config = config.replace(
             "contact_user=" + (ROOT / "username").read_text() + "\n",

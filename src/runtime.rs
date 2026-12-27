@@ -15,37 +15,71 @@ pub struct Inbound {
     pub hold_micro_eur: i64,
     #[serde(default)]
     pub continuous: bool,
+    pub carrier: Option<String>,
 }
 
-// Immutable per process. A change requires an explicit stop and restart.
+// A voice process has one gateway. Only the site API can control multiple routes.
 pub fn inbound() -> Option<&'static Inbound> {
-    static CONFIG: std::sync::OnceLock<Option<Inbound>> = std::sync::OnceLock::new();
-    if crate::sandbox() {
-        return None;
+    match routes() {
+        [] => None,
+        [only] => Some(only),
+        _ => panic!("a gateway must have exactly one route"),
     }
-    CONFIG
-        .get_or_init(|| {
-            let bytes = match std::fs::read("/run/secrets/inbound") {
-                Ok(bytes) => bytes,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-                Err(_) => panic!("unreadable route"),
-            };
-            let r = serde_json::from_slice::<Inbound>(&bytes)
-                .unwrap_or_else(|_| panic!("invalid route"));
-            assert!(
-                !r.assignment.is_nil()
-                    && (1..=48).contains(&r.ingress.len())
-                    && r.ingress.bytes().all(|c| c.is_ascii_lowercase()
-                        || c.is_ascii_digit()
-                        || matches!(c, b'-' | b'_'))
-                    && (9..=14).contains(&r.did.len())
-                    && r.did.starts_with("+390")
-                    && r.did[1..].bytes().all(|c| c.is_ascii_digit())
-                    && (1..=200000).contains(&r.hold_micro_eur)
+}
+
+pub fn routes() -> &'static [Inbound] {
+    static CONFIG: std::sync::OnceLock<Vec<Inbound>> = std::sync::OnceLock::new();
+    if crate::sandbox() {
+        return &[];
+    }
+    CONFIG.get_or_init(|| {
+        let bytes = match std::fs::read("/run/secrets/inbound") {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return vec![],
+            Err(_) => panic!("unreadable route"),
+        };
+        parse_routes(&bytes, site()).expect("invalid route configuration")
+    })
+}
+
+fn parse_routes(bytes: &[u8], site: bool) -> Result<Vec<Inbound>> {
+    let list = bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[');
+    let rows: Vec<Inbound> = if list {
+        ensure!(site);
+        serde_json::from_slice(bytes)?
+    } else {
+        vec![serde_json::from_slice(bytes)?]
+    };
+    ensure!(!rows.is_empty());
+    let mut ids = std::collections::HashSet::new();
+    let mut names = std::collections::HashSet::new();
+    let mut numbers = std::collections::HashSet::new();
+    for r in &rows {
+        ensure!(ids.insert(r.assignment) && names.insert(&r.ingress) && numbers.insert(&r.did));
+        ensure!(!list || r.carrier.is_some());
+        if let Some(carrier) = &r.carrier {
+            ensure!(
+                r.continuous
+                    && (1..=48).contains(&carrier.len())
+                    && carrier.as_bytes()[0].is_ascii_lowercase()
+                    && carrier
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
             );
-            Some(r)
-        })
-        .as_ref()
+        }
+        ensure!(
+            !r.assignment.is_nil()
+                && (1..=48).contains(&r.ingress.len())
+                && r.ingress.bytes().all(|c| c.is_ascii_lowercase()
+                    || c.is_ascii_digit()
+                    || matches!(c, b'-' | b'_'))
+                && (9..=14).contains(&r.did.len())
+                && r.did.starts_with("+390")
+                && r.did[1..].bytes().all(|c| c.is_ascii_digit())
+                && (1..=200000).contains(&r.hold_micro_eur)
+        );
+    }
+    Ok(rows)
 }
 
 pub async fn relay_ready(socket: &'static str, admit: bool) -> bool {
@@ -127,4 +161,36 @@ pub async fn connect(role: &str) -> Result<PgPool> {
         .await?;
     ensure!(sqlx::query_scalar::<_,bool>("select current_user=$1 and current_database()=$2 and inet_client_addr() is null and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) and not exists(select from pg_auth_members where member=r.oid) and not exists(select from pg_class where relowner=r.oid) from pg_roles r where rolname=current_user").bind(role).bind(db).fetch_one(&pool).await?);
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn manifest_never_implies_a_default_gateway() {
+        let one = json!({"assignment":uuid::Uuid::new_v4(),"carrier":"alba","ingress":"desk",
+            "did":"+390600001","hold_micro_eur":100000,"continuous":true});
+        let mut two = one.clone();
+        two["assignment"] = json!(uuid::Uuid::new_v4());
+        two["ingress"] = json!("north");
+        two["did"] = json!("+390600009");
+        let body = serde_json::to_vec(&json!([one, two])).unwrap();
+        assert_eq!(parse_routes(&body, true).unwrap().len(), 2);
+        assert!(parse_routes(&body, false).is_err());
+        assert!(parse_routes(b"[]", true).is_err());
+        assert!(parse_routes(&serde_json::to_vec(&two).unwrap(), false).is_ok());
+        for key in ["assignment", "ingress", "did"] {
+            let mut duplicate = two.clone();
+            duplicate[key] = one[key].clone();
+            assert!(
+                parse_routes(&serde_json::to_vec(&json!([one, duplicate])).unwrap(), true).is_err()
+            );
+        }
+        let mut legacy = one.clone();
+        legacy.as_object_mut().unwrap().remove("carrier");
+        assert!(parse_routes(&serde_json::to_vec(&legacy).unwrap(), true).is_ok());
+        assert!(parse_routes(&serde_json::to_vec(&json!([legacy, two])).unwrap(), true).is_err());
+    }
 }

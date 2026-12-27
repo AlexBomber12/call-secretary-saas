@@ -38,7 +38,7 @@ pub async fn plan(t: &mut Tx, uid: Uuid, v: &V, apply: bool) -> Result<V> {
         if sqlx::query("insert into invoices(id,provider,ref,amount,actor) values($1,$2,$3,$4,$5) on conflict do nothing")
  .bind(id).bind(provider).bind(key).bind(amount).bind(uid).execute(&mut **t).await?.rows_affected()!=1{bail!("409")}
     }
-    let settle = runtime::inbound().is_some()
+    let settle = !runtime::routes().is_empty()
         && prior > 0
         && sqlx::query_scalar::<_, bool>(
             "select exists(select from slots s join pilot_reports r on r.id=s.id where s.id=$1 and s.state='closed' and s.rate='inbound-reserve-v1')",

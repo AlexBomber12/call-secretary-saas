@@ -55,14 +55,16 @@ async fn main() -> Result<()> {
             loop {
                 let online = runtime::inbound().is_none()
                     || runtime::relay_ready("/models/live.sock", false).await;
-                if sqlx::query(
-                    "update pilot_route set heartbeat=case when $1 then clock_timestamp() end",
-                )
-                .bind(online)
-                .execute(&health)
-                .await
-                .is_err()
-                {
+                let pulse = if let Some(pin) = runtime::inbound().filter(|r| r.carrier.is_some()) {
+                    sqlx::query("update carrier_routes set heartbeat=case when $1 then clock_timestamp() end where pin=$2 and carrier=$3")
+                        .bind(online).bind(pin.assignment).bind(&pin.carrier)
+                } else {
+                    sqlx::query(
+                        "update pilot_route set heartbeat=case when $1 then clock_timestamp() end",
+                    )
+                    .bind(online)
+                };
+                if pulse.execute(&health).await.is_err() {
                     eprintln!("voice heartbeat unavailable");
                 }
                 tokio::time::sleep(sec(2)).await;
@@ -180,9 +182,14 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             .as_i64()
             .ok_or(anyhow::anyhow!("missing revision"))?;
         // Serialize admission only against withdrawal. Never hold this during media.
-        sqlx::query("select 1 from pilot_route where enabled and revision=$1 and applied=revision
+        let table = if pin.carrier.is_some() {
+            "carrier_routes"
+        } else {
+            "pilot_route"
+        };
+        sqlx::query(&format!("select 1 from {table} where enabled and revision=$1 and applied=revision
           and inbound_assignment=$2 and status='registered' and observed>clock_timestamp()-interval '10 seconds'
-          and heartbeat>clock_timestamp()-interval '8 seconds' for share")
+          and heartbeat>clock_timestamp()-interval '8 seconds' for share"))
           .bind(revision).bind(pin.assignment).fetch_one(&mut *t).await?;
     }
     let w = row.get("ws");

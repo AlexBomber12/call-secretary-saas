@@ -75,7 +75,7 @@ async fn main() -> Result<()> {
     if bot::bot().is_some() {
         tokio::spawn(bot::poll(p.clone()));
     }
-    if sandbox() || runtime::inbound().is_some() {
+    if sandbox() || !runtime::routes().is_empty() {
         tokio::spawn(worker::run(p.clone()));
     }
     if sandbox() {

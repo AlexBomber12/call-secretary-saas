@@ -14,15 +14,20 @@ pub async fn run(p: PgPool) {
     }
 }
 async fn step(p: &PgPool) -> Result<bool> {
-    let scope_jobs = if let Some(pin) = runtime::inbound() {
+    let scope_jobs = if !runtime::routes().is_empty() {
         let kinds = if crate::bot::bot().is_some() {
             "('summary','send')"
         } else {
             "('summary')"
         };
+        // UUIDs parsed from the immutable, local deployment manifest only.
+        let pins = runtime::routes()
+            .iter()
+            .map(|r| format!("'{}'::uuid", r.assignment))
+            .collect::<Vec<_>>()
+            .join(",");
         format!(
-            " and kind in {kinds} and exists(select from pilot_reports r where r.id=jobs.id and r.assignment='{}'::uuid)",
-            pin.assignment
+            " and kind in {kinds} and exists(select from pilot_reports r where r.id=jobs.id and r.assignment in ({pins}))"
         )
     } else {
         String::new()
@@ -139,10 +144,11 @@ async fn step(p: &PgPool) -> Result<bool> {
             .await?;
         let send=(sandbox() || crate::bot::bot().is_some()) && sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
         sqlx::query(
-            "update jobs set kind='send',attempts=0,state=$2,fence=null,due=now() where id=$1",
+            "update jobs set kind=case when $3 then 'send' else kind end,attempts=case when $3 then 0 else attempts end,state=$2,fence=null,due=now() where id=$1",
         )
         .bind(id)
         .bind(if send { "pending" } else { "done" })
+        .bind(send)
         .execute(&mut *t)
         .await?;
         if sandbox() && !unavailable {
