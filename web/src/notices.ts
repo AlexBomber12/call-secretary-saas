@@ -40,6 +40,10 @@ export const notices: Record<
         "Il pilota non effettua né riceve chiamate reali. Le scene sono esempi. Usa solo dati di prova nelle bozze. Prima di attivare la voce sarà necessario informare anche gli interlocutori sul trattamento di audio, trascrizioni e riepiloghi.",
       ],
       [
+        "Telegram",
+        "Se colleghi il bot, usiamo l’identificativo della chat privata per inviarti tramite Telegram un codice e le notifiche richieste. Di norma inviamo solo un avviso e un link. Il testo del riepilogo è facoltativo. Scollegare il bot nelle impostazioni interrompe gli invii futuri senza eliminare i messaggi già consegnati.",
+      ],
+      [
         "Fornitori e trasferimenti",
         "Cloudflare gestisce il traffico e la protezione del sito. Google interviene se lo scegli per l’accesso e il servizio di posta può usare Proton per i codici. I fornitori possono trattare dati fuori dallo SEE. Puoi richiedere informazioni sui paesi e sulle garanzie applicabili all’indirizzo sopra.",
       ],
@@ -136,6 +140,10 @@ export const notices: Record<
         "Пилот не принимает и не совершает реальные звонки. Сюжеты на сайте иллюстративны. В черновиках используйте только тестовые данные. До включения голосовой связи потребуется информировать собеседников об обработке аудио, расшифровок и сводок.",
       ],
       [
+        "Telegram",
+        "При подключении бота используем идентификатор личного чата для отправки кода и уведомлений через Telegram. Обычно передаём только уведомление со ссылкой. Текст отчёта добавляем по вашему выбору. Отключение в настройках прекращает будущие отправки. Уже доставленные сообщения остаются в чате.",
+      ],
+      [
         "Поставщики и передача данных",
         "Cloudflare обрабатывает трафик и защищает сайт. Google участвует при выборе входа через Google, а для доставки кодов почтовый сервис может использовать Proton. Поставщики могут обрабатывать данные за пределами Европейской экономической зоны. Запросить сведения о странах и применимых гарантиях можно по адресу выше.",
       ],
@@ -230,6 +238,10 @@ export const notices: Record<
       [
         "Calls",
         "The pilot does not make or receive real calls. Scenes on the site are illustrative. Use test data in drafts. Before voice calling is enabled, other participants will also need information about processing audio, transcripts and summaries.",
+      ],
+      [
+        "Telegram",
+        "When you connect the bot, we use your private chat ID to send a code and requested notifications through Telegram. By default we send an alert and a link. Including report text is optional. Disconnecting in settings stops future sends. Previously delivered messages remain in the chat.",
       ],
       [
         "Providers and transfers",

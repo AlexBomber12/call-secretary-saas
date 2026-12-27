@@ -38,12 +38,26 @@ pub async fn plan(t: &mut Tx, uid: Uuid, v: &V, apply: bool) -> Result<V> {
         if sqlx::query("insert into invoices(id,provider,ref,amount,actor) values($1,$2,$3,$4,$5) on conflict do nothing")
  .bind(id).bind(provider).bind(key).bind(amount).bind(uid).execute(&mut **t).await?.rows_affected()!=1{bail!("409")}
     }
-    if apply && runtime::inbound().is_some() {
+    let settle = runtime::inbound().is_some()
+        && prior > 0
+        && sqlx::query_scalar::<_, bool>(
+            "select exists(select from slots s join pilot_reports r on r.id=s.id where s.id=$1 and s.state='closed' and s.rate='inbound-reserve-v1')",
+        )
+        .bind(id)
+        .fetch_one(&mut **t)
+        .await?;
+    if apply && settle {
         // Only reconcile after both independent amounts exist. Preserve the upper
         // reservation until then. No cost is inferred from media duration.
-        sqlx::query("update slots set spent=$2,hold=0 where id=$1 and state='closed' and rate='inbound-reserve-v1'
+        let settled = sqlx::query("update slots set spent=$2,hold=0 where id=$1 and state='closed' and rate='inbound-reserve-v1'
             and exists(select from pilot_reports where id=$1) and (select count(distinct provider) from invoices where id=$1)=2")
           .bind(id).bind(prior+amount).execute(&mut **t).await?;
+        ensure!(settled.rows_affected() == 1, "409");
     }
-    Ok(json!({"proof":proof,"budget":estimate.max(prior+amount),"invoiced":prior+amount}))
+    let budget = if settle {
+        prior + amount
+    } else {
+        estimate.max(prior + amount)
+    };
+    Ok(json!({"proof":proof,"budget":budget,"invoiced":prior+amount}))
 }

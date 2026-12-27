@@ -70,7 +70,7 @@ async def serve(provider, ledger=None):
                 return web.json_response(receipt)
             ws = web.WebSocketResponse(max_msg_size=32768, compress=False)
             await ws.prepare(request)
-            async with asyncio.timeout(55):
+            async with asyncio.timeout(255 if ledger else 55):
                 first = await ws.receive_json(timeout=3)
                 s = first["session"]
                 require(
@@ -143,7 +143,8 @@ def decline(event, pending):
 
 
 class OpenAI:
-    def __init__(self, key):
+    def __init__(self, key, *, max_audio_seconds=50):
+        self.max_audio_seconds = max_audio_seconds
         require(re.fullmatch(r"sk-[A-Za-z0-9_-]{16,512}", key))
         self.headers = {"Authorization": "Bearer " + key}
 
@@ -196,7 +197,7 @@ class OpenAI:
                         and set(event) == {"type", "audio"}
                     )
                     total += len(base64.b64decode(event["audio"], validate=True))
-                    require(total <= 50 * 48000)
+                    require(total <= self.max_audio_seconds * 48000)
                     await remote.send_json(event)
 
             async with asyncio.TaskGroup() as group:
@@ -232,7 +233,13 @@ if __name__ == "__main__":
         os.umask(0o077)
         ledger = Ledger("/state/usage.sqlite", int(daily), int(monthly))
         asyncio.run(
-            serve(OpenAI(Path("/run/secrets/model-key").read_text().strip()), ledger)
+            serve(
+                OpenAI(
+                    Path("/run/secrets/model-key").read_text().strip(),
+                    max_audio_seconds=245,
+                ),
+                ledger,
+            )
         )
     else:
         require(len(sys.argv) == 1)

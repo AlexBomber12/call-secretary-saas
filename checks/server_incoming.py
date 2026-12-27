@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp):
+def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, telegram=False):
     # The operator and the subscriber must never share a workspace.
     uid = secrets.token_urlsafe(32)
     digest = (
@@ -113,6 +113,12 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp):
     ]
     args += [project + "-models"]
 
+    if telegram:
+        assert not paid
+        from notification_flow import Notifications
+        notify=Notifications(project,docker,sql,node,uid,admin,until)
+        args.append("ledger")
+
     def trace():
         result = docker("logs", name, check=False)
         return result.stdout.splitlines()
@@ -156,6 +162,8 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp):
                 == "t"
             )
         )
+        if telegram:
+            notify.link(False)
         ui("receive")
         until(lambda: status(1, "registered"))
         assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
@@ -264,6 +272,9 @@ except (ValueError,ConnectionResetError):
 
         phone("0")
         check(1)
+        if telegram:
+            notify.first()
+            notify.link(True)
         with ThreadPoolExecutor(1) as pool:
             ongoing = pool.submit(phone, "1")
             until(lambda: ongoing.done() or "claimed live 2" in trace(), 14)
@@ -292,8 +303,11 @@ except (ValueError,ConnectionResetError):
         check(2)
         assert sql("select count(*) from slots where state<>'closed'") == "0"
         assert sql("select count(*) from outbound_tasks") == "0"
-        assert sql("select count(*) from outbox") == "0"
-        assert sql("select count(*) from jobs where state<>'done'") == "0"
+        if telegram:
+            notify.second()
+        else:
+            assert sql("select count(*) from outbox") == "0"
+            assert sql("select count(*) from jobs where state<>'done'") == "0"
         assert (
             sql(
                 "select count(*) from audit where action in ('pilot.receive.1','pilot.rollback.2')"
@@ -316,11 +330,14 @@ except (ValueError,ConnectionResetError):
             )
         )
         ui("read")
+        if telegram:
+            notify.restart()
+
         assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
             "pilot001 line1 A 0"
         )
         print(
-            "PASS 2 private reports after restart, operator denied, no outbound or notifications",
+            "PASS 2 private reports after restart, operator denied, no outbound or notifications" if not telegram else "PASS 2 private reports after restart, operator denied, no outbound calls",
             flush=True,
         )
         checks = sql("""select summary ~* '(курьер|посыл|достав|пункт)' and summary ~* '(15|пятнадцат|три час)' from calls where caller is null;

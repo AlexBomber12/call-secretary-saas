@@ -83,7 +83,7 @@ class Local:
                         "reason": "close_requested",
                     }
                 )
-                return
+                return 10
             raw = base64.b64decode(e["audio"])
             if max(memoryview(raw).cast("h"), default=0) > 200:
                 audio += 1
@@ -110,4 +110,9 @@ class Local:
 
 
 if __name__ == "__main__":
-    asyncio.run(serve(Local()))
+    from service_limits import Ledger
+
+    ledger = (
+        Ledger("/report/fixture.sqlite", 2, 3) if sys.argv[1:] == ["ledger"] else None
+    )
+    asyncio.run(serve(Local(), ledger))

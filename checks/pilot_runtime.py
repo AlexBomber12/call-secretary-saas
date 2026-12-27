@@ -28,7 +28,10 @@ roles = {
 }
 
 
-INBOUND = sys.argv[1:] in (["--inbound"],["--approved-inbound-6"])
+TELEGRAM = sys.argv[1:]==["--inbound-telegram"]
+if TELEGRAM:
+    roles["api"].update({"telegram-A","telegram-B","telegram-id"})
+INBOUND = TELEGRAM or sys.argv[1:] in (["--inbound"],["--approved-inbound-6"])
 SITE = INBOUND or sys.argv[1:] == ["--site"]
 if INBOUND:
     roles["api"].add("inbound")
@@ -122,6 +125,8 @@ def validate(spec, keys):
                 ("volume", "receipt_socket", "/var/run/postgresql", False),
             ],
         }
+        if TELEGRAM and name=="api":
+            expected[name].append(("volume","telegram_ipc","/bot",True))
         if INBOUND and name in ("api","voice"):
             expected[name].append(("volume","report_ipc" if name=="api" else "live_ipc","/models",True))
         require(
@@ -159,6 +164,8 @@ def execute(tmp):
         import uuid
         pin=dict(did="+390600001",ingress="line1",assignment=str(uuid.uuid4()),hold_micro_eur=90000)
         inputs["inbound"]=json.dumps(pin)
+    if TELEGRAM:
+        inputs.update({"telegram-A":"123456:"+"x"*35,"telegram-id":"123456"})
     for k, v in inputs.items():
         (keys / k).write_text(v)
         (keys / k).chmod(0o444)
@@ -188,6 +195,7 @@ def execute(tmp):
             "-f",
             "checks/pilot_lab.yaml",
             *(["-f","deploy/server/runtime/inbound.yaml","-f","checks/inbound_peer.yaml"] if INBOUND else []),
+            *(["-f","deploy/server/runtime/telegram.yaml"] if TELEGRAM else []),
             "--profile",
             "checks",
             *args,
@@ -395,7 +403,7 @@ commit;
 
         if INBOUND:
             from server_incoming import exercise
-            exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp)
+            exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp,TELEGRAM)
             return
 
         negative = """
@@ -590,6 +598,8 @@ commit;
         raise
     finally:
         if INBOUND:
+            if TELEGRAM:
+                docker("rm","-f",PROJECT+"-bot",check=False)
             docker("rm","-f",PROJECT+"-relay",check=False)
             docker("image","rm",PROJECT+"-phone",PROJECT+"-models",check=False)
         c("down", "--volumes", "--rmi", "local", "--timeout", "15", wait=140)

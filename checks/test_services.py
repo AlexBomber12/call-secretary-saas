@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/server/runtime"))
-from service_limits import Ledger
 from bot_transport import validate
+from service_limits import Ledger
 
 
 class Services(unittest.TestCase):
@@ -32,14 +32,16 @@ class Services(unittest.TestCase):
             self.assertEqual(b.pending(), [lost, 4])
 
     def test_bot_contract(self):
-        body = dict(
-            chat_id=42, text="Notice", link_preview_options={"is_disabled": True}
-        )
+        body = {
+            "chat_id": 42,
+            "text": "Notice",
+            "link_preview_options": {"is_disabled": True},
+        }
         validate("sendMessage", body)
         validate("getMe", {})
         validate(
             "getUpdates",
-            dict(offset=1, timeout=5, limit=20, allowed_updates=["message"]),
+            {"offset": 1, "timeout": 5, "limit": 20, "allowed_updates": ["message"]},
         )
         for method, payload in [
             ("sendMessage", dict(body, chat_id=-1)),

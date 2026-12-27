@@ -113,6 +113,9 @@ pub async fn poll(p: PgPool) {
             .fetch_one(&p)
             .await?
             {
+                // After a week of inactivity Telegram may randomize update IDs.
+                // Re-reading an old /start is safe: its claim was consumed in SQL.
+                offset = 0;
                 return Ok::<_, anyhow::Error>(());
             }
             let key = credential(&p).await?;

@@ -8,17 +8,16 @@ import re
 
 def validate(method, data):
     if not isinstance(data, dict):
-        raise ValueError()
-    if method == "sendMessage":
-        if (
-            set(data) == {"chat_id", "text", "link_preview_options"}
-            and type(data["chat_id"]) is int
-            and data["chat_id"] > 0
-            and isinstance(data["text"], str)
-            and 0 < len(data["text"]) <= 4096
-            and data["link_preview_options"] == {"is_disabled": True}
-        ):
-            return
+        raise TypeError()
+    if method == "sendMessage" and (
+        set(data) == {"chat_id", "text", "link_preview_options"}
+        and type(data["chat_id"]) is int
+        and data["chat_id"] > 0
+        and isinstance(data["text"], str)
+        and 0 < len(data["text"]) <= 4096
+        and data["link_preview_options"] == {"is_disabled": True}
+    ):
+        return
     if method == "getMe" and not data:
         return
     if (
@@ -26,7 +25,12 @@ def validate(method, data):
         and type(data.get("offset")) is int
         and data["offset"] >= 0
         and data
-        == dict(offset=data["offset"], timeout=5, limit=20, allowed_updates=["message"])
+        == {
+            "offset": data["offset"],
+            "timeout": 5,
+            "limit": 20,
+            "allowed_updates": ["message"],
+        }
     ):
         return
     raise ValueError("invalid operation")
@@ -35,26 +39,28 @@ def validate(method, data):
 async def transport(method, key, data):
     import aiohttp
 
-    async with aiohttp.ClientSession(
-        trust_env=False, timeout=aiohttp.ClientTimeout(total=9)
-    ) as session:
-        async with session.post(
+    async with (
+        aiohttp.ClientSession(
+            trust_env=False, timeout=aiohttp.ClientTimeout(total=9)
+        ) as session,
+        session.post(
             "https://api.telegram.org/bot" + key + "/" + method,
             json=data,
             allow_redirects=False,
-        ) as response:
-            if response.status not in (200, 400, 401, 403, 404, 409, 429):
-                raise ValueError()
-            result = await response.json()
-            if (response.status == 200 and result["ok"] is True) or (
-                result["ok"] is False and result["error_code"] == response.status
-            ):
-                return result
+        ) as response,
+    ):
+        if response.status not in (200, 400, 401, 403, 404, 409, 429):
             raise ValueError()
+        result = await response.json()
+        if (response.status == 200 and result["ok"] is True) or (
+            result["ok"] is False and result["error_code"] == response.status
+        ):
+            return result
+        raise ValueError()
 
 
 async def serve(post):
-    from aiohttp import web
+    from aiohttp import ClientError, web
 
     async def accept(request):
         try:
@@ -86,7 +92,7 @@ async def serve(post):
                         raise ValueError()
                     result = {"ok": True, "result": {"message_id": msg["message_id"]}}
             return web.json_response(result)
-        except Exception:
+        except (ValueError, TypeError, KeyError, OSError, ClientError):
             raise web.HTTPBadGateway() from None
 
     app = web.Application(client_max_size=32768)
