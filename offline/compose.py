@@ -38,7 +38,7 @@ env.update(
 )
 
 
-def run(*args, read=False):
+def run(*args, read=False, data=None, timeout=None):
     return subprocess.run(
         [
             "docker",
@@ -57,8 +57,10 @@ def run(*args, read=False):
             *args,
         ],
         check=True,
+        input=data,
+        timeout=timeout,
         stdin=None
-        if args[0] == "run" and sys.argv[1] == "site"
+        if data is not None or (args[0] == "run" and sys.argv[1] == "site")
         else subprocess.DEVNULL,
         capture_output=read,
         env=env,
@@ -145,6 +147,9 @@ if not __debug__:
     raise SystemExit("requires assertions")
 assert sys.argv[1:] in [["test"], ["site"], ["shared"], ["identity"], ["inbound"]]
 spec = json.loads(run("config", "--format", "json", read=True))
+if inbound:
+    from inbound import validate_lab
+    validate_lab(spec, project)
 assert all(n["internal"] for n in spec["networks"].values())
 for name, s in spec["services"].items():
     assert (
@@ -201,4 +206,4 @@ print("PASS internal network without default route, egress canary unreachable")
         run("run", "--rm", "--no-deps", "acceptance")
         run("run", "--rm", "--no-deps", "acceptance", "python3", "-u", "/checks/outbound.py")
 finally:
-    run("down", "--volumes")
+    run("down", "--volumes", *(["--rmi", "local"] if inbound else []))

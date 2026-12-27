@@ -1,38 +1,107 @@
 """Offline T04/T16. Check routing before AGI can send any admission."""
+
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"gateway"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
 import registered as r
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "offline"))
+import inbound
 
 
 class Registered(unittest.TestCase):
+    def test_isolation_before_build(self):
+        project = "familytest"
+        services = {
+            k: {}
+            for k in "web browser asterisk peer acceptance postgres witness api voice".split()
+        }
+        services["acceptance"]["network_mode"] = "service:asterisk"
+        services["browser"]["networks"] = {"default": {}}
+        for key, target in (
+            ("browser", "pilotbrowser"),
+            ("asterisk", "registered-lab"),
+            ("peer", "dialogue-lab"),
+        ):
+            services[key]["build"] = {"target": target}
+        nets = {
+            k: {"internal": True, "name": project + "_" + k}
+            for k in ["default", "checkpoints"]
+        }
+        spec = {"services": services, "networks": nets, "volumes": {}}
+        inbound.validate_lab(spec, project)
+        for target, key, value in [
+            (services["browser"], "ports", [443]),
+            (services["asterisk"], "privileged", True),
+            (nets["default"], "internal", False),
+            (nets["default"], "name", "shared"),
+            (services["voice"], "volumes", [{"type": "bind"}]),
+        ]:
+            before = target.copy()
+            target[key] = value
+            with self.assertRaises(ValueError):
+                inbound.validate_lab(spec, project)
+            target.clear()
+            target.update(before)
+
+    def test_idle_requires_exact_counts(self):
+        self.assertTrue(inbound.idle("0 active channels\n0 active calls"))
+        for rows in (
+            "10 active channels\n0 active calls",
+            "0 active channels\n10 active calls",
+            "",
+        ):
+            self.assertFalse(inbound.idle(rows))
+
+    def test_unregister_needs_both_observers(self):
+        before = "pilot001 line1 A 120"
+        after = before + "\npilot001 line1 A 0"
+        status = " pilot/sip:127.0.0.1:5070 credential Unregistered"
+        self.assertTrue(inbound.withdrawn(before, after, status))
+        for a, b, c in (
+            (after, after, status),
+            (before, after.replace("A 0", "B 0"), status),
+            (before, after, status.replace("Unregistered", "Registered")),
+            (before, after, status.replace("5070", "5071")),
+        ):
+            self.assertFalse(inbound.withdrawn(a, b, c))
+
     def test_presentation_is_not_a_route(self):
-        did="+390600001"
-        contact="sip:"+did+"@127.0.0.1:5060;line=ab31"
-        to="sip:"+did+"@fixture.invalid"
-        self.assertTrue(r.matches(did,contact,to))
-        self.assertTrue(r.matches(did,contact,"<"+to+">"))
-        self.assertFalse(r.matches(did,contact,"<"+to))
-        for dest,other in [(contact.replace("001","002"),to),(contact,to.replace("001","002")),
-            (contact.split(";")[0],to),("",to),(contact,""),(contact+";line=ab31",to),
-            (contact,to+"\r\nTo: evil"),(contact.replace("001","0010"),to)]:
-            self.assertFalse(r.matches(did,dest,other))
+        did = "+390600001"
+        contact = "sip:" + did + "@127.0.0.1:5060;line=ab31"
+        to = "sip:" + did + "@fixture.invalid"
+        self.assertTrue(r.matches(did, contact, to))
+        self.assertTrue(r.matches(did, contact, "<" + to + ">"))
+        self.assertFalse(r.matches(did, contact, "<" + to))
+        for dest, other in [
+            (contact.replace("001", "002"), to),
+            (contact, to.replace("001", "002")),
+            (contact.split(";")[0], to),
+            ("", to),
+            (contact, ""),
+            (contact + ";line=ab31", to),
+            (contact, to + "\r\nTo: evil"),
+            (contact.replace("001", "0010"), to),
+        ]:
+            self.assertFalse(r.matches(did, dest, other))
 
     def test_stale_actions_cannot_reopen(self):
         with TemporaryDirectory() as d:
-            root=Path(d)
+            root = Path(d)
             self.assertFalse(r.opened(root))
-            r.transition(root,"arm")
+            r.transition(root, "arm")
             self.assertTrue(r.opened(root))
-            with self.assertRaises(RuntimeError):r.transition(root,"arm")
-            r.transition(root,"drain")
+            with self.assertRaises(RuntimeError):
+                r.transition(root, "arm")
+            r.transition(root, "drain")
             self.assertFalse(r.opened(root))
-            with self.assertRaises(RuntimeError):r.transition(root,"arm")
+            with self.assertRaises(RuntimeError):
+                r.transition(root, "arm")
             self.assertFalse(r.opened(root))
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     unittest.main()

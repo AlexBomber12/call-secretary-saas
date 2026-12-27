@@ -16,6 +16,8 @@ for port in (5070, 5071):
     sockets.append(sock)
 realm = "family.invalid"
 nonce = secrets.token_hex(16)
+if os.getenv("CS_LOOPBACK_CONTACT") == "1" and sockets[0].getsockname()[0]=="127.0.0.1":
+    Path("/tmp/inbound/registrar-ready").touch(exist_ok=False)
 
 
 def digest(s):

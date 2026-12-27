@@ -120,6 +120,10 @@ jobs:
           python3 -B checks/pilot_runtime.py --site
       - name: Verify explicit identity linking
         run: python3 offline/compose.py identity
+      - name: Verify registered inbound speech, private inbox and in-call withdrawal
+        run: |
+          python3 -B checks/test_registered.py
+          python3 -B offline/compose.py inbound
       - name: Run internal Compose checks
         run: python3 offline/compose.py test
       - name: Exercise shared outbound and optional forwarding

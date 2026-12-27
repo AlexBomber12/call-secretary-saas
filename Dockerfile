@@ -42,7 +42,7 @@ RUN chmod 755 /gateway/registered.py && \
     chown -R asterisk /run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk && \
     for module in features acl udptl pjproject stasis; do touch "/etc/asterisk/$module.conf"; done && \
     for module in res_rtp_asterisk res_pjsip_pubsub res_pjsip_session res_pjsip_sdp_rtp \
-        res_pjsip_caller_id chan_pjsip codec_ulaw res_speech res_agi func_channel func_timeout \
+        res_pjsip_caller_id chan_pjsip codec_ulaw res_timing_timerfd res_speech res_agi func_channel func_timeout \
         res_audiosocket app_audiosocket; do echo "load => $module.so" >> /etc/asterisk/modules.conf; done
 USER asterisk
 CMD ["python3","-B","/gateway/registered.py","launch"]
