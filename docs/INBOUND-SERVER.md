@@ -31,8 +31,9 @@ Withdrawal fences new admissions at database commit. The controller waits up to 
 for no channels and no calls, requests expiry zero and checks the local registration
 before stopping the PBX. The harness independently requires the matching registrar
 receipt. If withdrawal is uncertain, keep the line disabled and reconcile with the
-registrar. Do not start a second registration owner. A controller restart while armed
-requires rollback and a new explicit command. No database or inbox rollback.
+registrar. Do not start a second registration owner. The original controller profile requires a new
+explicit command after a restart. In the persistent profile only the previously
+confirmed, still enabled assignment can reconnect automatically. No database or inbox rollback.
 
 ## Repeat offline
 

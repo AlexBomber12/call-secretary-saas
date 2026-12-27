@@ -538,6 +538,15 @@ def deploy(p, rollback=False):
                         "/report/report.sock",
                     )
                     docker("exec", "cs-operator-bot-1", "test", "-S", "/bot/bot.sock")
+                    # The stock gateway does not mount this credential. Check
+                    # access as the new non-root AGI user before assigning a line.
+                    docker(
+                        "exec",
+                        "cs-operator-asterisk-1",
+                        "test",
+                        "-r",
+                        "/run/secrets/control",
+                    )
                 break
             except (OSError, RuntimeError, subprocess.CalledProcessError):
                 if attempt == 11:
