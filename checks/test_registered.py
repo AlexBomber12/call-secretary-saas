@@ -17,7 +17,17 @@ class Registered(unittest.TestCase):
         project = "familytest"
         services = {
             k: {}
-            for k in "web browser asterisk peer acceptance postgres witness api voice".split()
+            for k in [
+                "web",
+                "browser",
+                "asterisk",
+                "peer",
+                "acceptance",
+                "postgres",
+                "witness",
+                "api",
+                "voice",
+            ]
         }
         services["acceptance"]["network_mode"] = "service:asterisk"
         services["browser"]["networks"] = {"default": {}}

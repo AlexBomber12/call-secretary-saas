@@ -4,6 +4,51 @@ Goal: run release API, voice and website independently and qualify one pre-provi
 
 Tests before promotion: T01 fresh roles and migrations, T02 single-use local operator login without a workspace, T06 deny anonymous and non-operator writes, T17 closed networks and rejection of test overrides. Require a second observer of digest REGISTER and deregistration, route revision conflicts and recovery after process loss. The operator cannot supply hostnames, commands or credentials from the browser. Root and the offline provisioner are trusted. A lost observation must not display a healthy line.
 
+## Registered inbound rehearsal in WSL
+
+On an isolated WSL Docker Engine, from a clean checkout, run:
+
+```sh
+python3 -B checks/test_registered.py
+python3 -B offline/compose.py inbound
+```
+
+This is a one-shot synthetic T04/T06/T16 exercise. The build downloads dependencies.
+At runtime only the two internal project networks are available. No user-supplied
+registrar, phone number, model account, host port, or credential is needed.
+The operator release on SERVER keeps its own admission interlock. Never apply
+the lab overlay to a deployed project.
+
+The registered lab target uses the pilot's registration template with a loopback
+transport and a synthetic contact user matching the provisioned DID. Asterisk
+matches its registration-specific line parameter. The AGI checks both destination
+URIs, then sends authenticated metadata for the provisioned ingress to the Rust
+voice process. Admission binds an immutable assignment before Answer and
+AudioSocket. Only the test target loads the extra modules and dialplan.
+Two synthetic OIDC identities claim separate lines. Two DTMF confirmations
+exercise the first assignment without involving a model. These digits do not
+establish real mobile forwarding.
+
+The handset and paired provider synthesize speech and recognize a closed
+vocabulary from received audio. The provider implements the GPT Live 1.2 wire
+contract locally. A courier leaves an anonymous message and a second caller
+gives separate parts and labour prices in Italian. The handset must hear the
+clarification before sending the second amount. The fixture summary adapter
+returns a Russian report from recognized speech. PostgreSQL, the product API,
+report worker, voice process, OIDC flow and built SvelteKit inbox are exercised.
+This tests transport and ownership. Open-ended recognition and provider quality
+require separate evaluation.
+
+Withdrawal closes new admission during the second conversation. The existing
+session must finish. A competing call and a later call must receive refusals.
+Require zero remaining channels and calls, a matching new zero-expiry receipt
+and local unregistered state, then stop only the lab PBX within five minutes.
+Restart API and voice without replacing the data volumes. Chromium signs in
+again to check both reports, their transcripts and the other member's empty
+inbox. The exercise removes disposable resources. The previous route was off.
+No database snapshot is restored. This single-line exercise does not certify
+multi-line concurrency, a real operator's SIP headers, NAT or any L00–L04 gate.
+
 ## Run the WSL rehearsal
 
 Use a fresh archive as in [SERVER.md](SERVER.md), on a disposable Linux Docker Engine with Compose v2 or newer and Python 3.12+. Never run the rehearsal on a deployment host. Run these inside the archive.
