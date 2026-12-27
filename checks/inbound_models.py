@@ -113,6 +113,10 @@ if __name__ == "__main__":
     from service_limits import Ledger
 
     ledger = (
-        Ledger("/report/fixture.sqlite", 2, 3) if sys.argv[1:] == ["ledger"] else None
+        Ledger("/report/fixture.sqlite", 1, 1)
+        if sys.argv[1:] == ["once"]
+        else Ledger("/report/fixture.sqlite", 2, 3)
+        if sys.argv[1:] == ["ledger"]
+        else None
     )
     asyncio.run(serve(Local(), ledger))

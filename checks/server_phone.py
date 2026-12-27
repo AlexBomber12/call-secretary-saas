@@ -13,7 +13,7 @@ def voice(rtp, addr, start):
     words = [
         "Buongiorno, sono il corriere. Lascio il pacco al punto di ritiro oggi alle quindici. Non serve richiamare. Grazie.",
         "Buongiorno, chiamo dall'officina. La bicicletta è pronta. Potete ritirarla domani dopo le dieci. Grazie.",
-    ][int(phase)]
+    ][0 if phase == "first" else int(phase)]
     raw = subprocess.check_output(
         ["espeak-ng", "--stdout", "-v", "it", "-s", "153", words]
     )[44:]
@@ -63,14 +63,19 @@ def voice(rtp, addr, start):
 
 phase = sys.argv[1]
 contact = sys.stdin.readline().strip()
-if phase == "deny":
+if phase == "screen":
+    for number in ("anonymous", "+390600009"):
+        call(1, contact=contact, identity=number, reject=403)
+elif phase == "repeat":
+    call(1, port=5081, contact=contact, identity="+390600008", reject=403)
+elif phase == "deny":
     call(1, port=5081, contact=contact, reject=403)
 elif phase == "wrong":
     call(2, contact=contact, reject=403)
     call(1, contact=contact.split(";")[0], reject=401)
     call(1, contact=contact + "bad", reject=401)
 else:
-    assert phase in ("0", "1")
+    assert phase in ("0", "1", "first")
     call(
         1,
         contact=contact,

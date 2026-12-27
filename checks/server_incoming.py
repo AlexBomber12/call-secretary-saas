@@ -15,7 +15,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, telegram=False):
+def exercise(
+    c,
+    docker,
+    inside,
+    sql,
+    until,
+    proof,
+    project,
+    pin,
+    paid,
+    tmp,
+    telegram=False,
+    first=False,
+):
     # The operator and the subscriber must never share a workspace.
     uid = secrets.token_urlsafe(32)
     digest = (
@@ -27,6 +40,9 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     insert into accounts(issuer,sub,email,ws) values('test','member','caller@example.invalid',gen_random_uuid());
     insert into sessions(token,uid) select '{digest}',id from accounts where sub='member';
     insert into assistants(ws) select ws from accounts where sub='member';
+    commit;""")
+    if not first:
+        sql(f"""begin;
     insert into lines(did,ingress,secret_ref,state,ver) values('+390600001','line1','fixture','active',1);
     insert into assignments(id,line,ws,ver,direct) select '{pin["assignment"]}',l.id,a.ws,l.ver,true
       from accounts a cross join lines l where a.sub='member' and l.ingress='line1';
@@ -71,7 +87,13 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     def ui(action):
         result = node(
             (ROOT / "checks/server_incoming.mjs").read_text(),
-            json.dumps({"cookie": admin, "other": uid, "action": action}),
+            json.dumps(
+                {
+                    "cookie": uid if action == "single" else admin,
+                    "other": admin if action == "single" else uid,
+                    "action": action,
+                }
+            ),
         )
         for row in result.splitlines():
             width, raw = row.split()
@@ -116,8 +138,18 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
     if telegram:
         assert not paid
         from notification_flow import Notifications
-        notify=Notifications(project,docker,sql,node,uid,admin,until)
-        args.append("ledger")
+
+        notify = Notifications(
+            project,
+            docker,
+            sql,
+            node,
+            admin if first else uid,
+            admin,
+            until,
+            subject="operator-lab" if first else "member",
+        )
+        args.append("once" if first else "ledger")
 
     def trace():
         result = docker("logs", name, check=False)
@@ -163,7 +195,50 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
             )
         )
         if telegram:
-            notify.link(False)
+            notify.link(first)
+        if first:
+            notify.ui("test")
+            from first_stage import eligibility
+
+            # Recreate the pre-migration catalog for the read-only staging query
+            # in an isolated transaction. Other connections see no change.
+            for subject, bot, expected_state in (
+                ("operator-lab", "123456", "t"),
+                ("other", "123456", "f"),
+                ("operator-lab", "654321", "f"),
+            ):
+                assert (
+                    sql(
+                        "begin;alter table pilot_reports rename to later_reports;"
+                        + eligibility(subject, bot)
+                        + ";rollback;"
+                    )
+                    == expected_state
+                )
+            setup = (ROOT / "deploy/server/runtime/first.sql").read_text()
+            sql(f"""\\set subject operator-lab
+\\set did +390600001
+\\set caller +390600008
+\\set bot 123456
+\\set ingress {pin["ingress"]}
+\\set assignment {pin["assignment"]}
+{setup}""")
+            assert (
+                sql("select count(*) from assignments where ended is null and direct")
+                == "1"
+            )
+            assert status(0, "off")
+            # Exercise timeout inside a transaction. No other session can observe the arm.
+            assert (
+                sql("""begin;
+                update pilot_route set enabled=true,revision=1,issued=now()-interval '121 seconds',
+                    inbound_assignment=(select id from assignments);
+                update pilot_route set observed=clock_timestamp();
+                select not enabled and revision=2 from pilot_route;
+                rollback;""")
+                == "t"
+            )
+
         ui("receive")
         until(lambda: status(1, "registered"))
         assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
@@ -208,7 +283,7 @@ def exercise(c, docker, inside, sql, until, proof, project, pin, paid, tmp, tele
                     flush=True,
                 )
                 raise AssertionError("handset")
-            if phase in ("0", "1"):
+            if phase in ("0", "1", "first"):
                 assert (
                     "greeting received" in r.stdout and "speech delivered 1" in r.stdout
                 )
@@ -227,6 +302,7 @@ try:
 except (ValueError,ConnectionResetError):
  print('denied')
 """
+        stale = stale.replace('ingress="line1"', 'ingress="' + pin["ingress"] + '"')
         assert (
             inside(
                 "asterisk",
@@ -270,6 +346,54 @@ except (ValueError,ConnectionResetError):
                 "select count(*) from metering where provider='responses'"
             ) == str(i)
 
+        if first:
+            phone("screen")
+            assert not logs() and sql("select count(*) from calls") == "0"
+            with ThreadPoolExecutor(1) as pool:
+                ongoing = pool.submit(phone, "first")
+                until(
+                    lambda: (
+                        sql("select not enabled and revision=2 from pilot_route") == "t"
+                    ),
+                    14,
+                )
+                assert not ongoing.done()
+                phone("repeat")
+                ongoing.result()
+            check(1)
+            until(lambda: status(2, "off"))
+            assert inside("peer", "cat", "/tmp/registrar-confirmed").endswith(
+                "pilot001 line1 A 0"
+            )
+            until(
+                lambda: (
+                    sql("select count(*) from jobs where state='sent' and attempts=1")
+                    == "1"
+                )
+            )
+            ref = sql("select left(id::text,10) from calls")
+            expected = ["4002 code", "4002 test", "4002 courier " + ref]
+            assert notify.read("received").splitlines() == expected
+            assert (
+                sql(
+                    "select count(*) from calls where caller='+390600008' and summary like 'Курьер%'"
+                )
+                == "1"
+            )
+            assert sql("select count(*) from outbound_tasks") == "0"
+            assert sql("select count(*) from slots where state<>'closed'") == "0"
+            assert (
+                sql("select count(*) from first_window where used is not null") == "1"
+            )
+            c("restart", "voice", "api", "asterisk")
+            until(lambda: status(2, "off"))
+            ui("single")
+            assert notify.read("received").splitlines() == expected and len(logs()) == 4
+            print(
+                "PASS one owner call, screened callers, auto withdrawal, private inbox and Telegram once across restart",
+                flush=True,
+            )
+            return
         phone("0")
         check(1)
         if telegram:
@@ -337,7 +461,9 @@ except (ValueError,ConnectionResetError):
             "pilot001 line1 A 0"
         )
         print(
-            "PASS 2 private reports after restart, operator denied, no outbound or notifications" if not telegram else "PASS 2 private reports after restart, operator denied, no outbound calls",
+            "PASS 2 private reports after restart, operator denied, no outbound or notifications"
+            if not telegram
+            else "PASS 2 private reports after restart, operator denied, no outbound calls",
             flush=True,
         )
         checks = sql("""select summary ~* '(курьер|посыл|достав|пункт)' and summary ~* '(15|пятнадцат|три час)' from calls where caller is null;

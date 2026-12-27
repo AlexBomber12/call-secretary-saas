@@ -42,6 +42,11 @@ async def post(method, key, data):
         kind = "test"
     elif re.fullmatch(r"Новое сообщение · [0-9a-f-]{10} https://hellofor.me", text):
         kind = "generic"
+    elif courier := re.fullmatch(
+        r"Курьер оставит посылку в пункте выдачи в пятнадцать часов\. · ([0-9a-f]{8}-[0-9a-f]) https://hellofor\.me",
+        text,
+    ):
+        kind = "courier " + courier[1]
     elif text.startswith("Мастер сообщил, что велосипед") and text.endswith(
         " https://hellofor.me"
     ):

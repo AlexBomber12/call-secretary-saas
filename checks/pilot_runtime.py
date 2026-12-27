@@ -29,10 +29,11 @@ roles = {
 
 
 BOT_ONLY = sys.argv[1:]==["--telegram-only"]
-TELEGRAM = BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
+FIRST = sys.argv[1:]==["--first-call"]
+TELEGRAM = FIRST or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
     roles["api"].update({"telegram-A","telegram-B","telegram-id"})
-INBOUND = sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
+INBOUND = FIRST or sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
 SITE = TELEGRAM or INBOUND or sys.argv[1:] == ["--site"]
 if INBOUND:
     roles["api"].add("inbound")
@@ -164,6 +165,10 @@ def execute(tmp):
     if INBOUND:
         import uuid
         pin=dict(did="+390600001",ingress="line1",assignment=str(uuid.uuid4()),hold_micro_eur=90000)
+        if FIRST:
+            sys.path.insert(0,str(ROOT/"deploy/server"))
+            import first_stage
+            pin=first_stage.route("operator-lab","+390600001","+390600008","123456")
         inputs["inbound"]=json.dumps(pin)
     if TELEGRAM:
         inputs.update({"telegram-A":"123456:"+"x"*35,"telegram-id":"123456"})
@@ -435,7 +440,7 @@ commit;
             return
         if INBOUND:
             from server_incoming import exercise
-            exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp,TELEGRAM)
+            exercise(c,docker,inside,sql,until,proof,PROJECT,pin,sys.argv[1]=="--approved-inbound-6",tmp,TELEGRAM,FIRST)
             return
 
         negative = """

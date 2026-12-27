@@ -28,7 +28,8 @@ try {
       headers: { origin, "x-csrf": "1" },
       data: { action, revision },
     });
-  if (action === "read") {
+  if (action === "read" || action === "single") {
+    const expected = action === "single" ? 1 : 2;
     await login(other);
     await page.goto(origin);
     // This subscriber already has an assigned line. There must be no pending claim.
@@ -39,9 +40,9 @@ try {
     await page.locator("nav.primary").waitFor();
     const messages = page.locator("button.message");
     await messages.first().waitFor();
-    assert.equal(await messages.count(), 2);
+    assert.equal(await messages.count(), expected);
     const items = await (await page.request.get(api + "calls")).json();
-    assert.equal(items.length, 2);
+    assert.equal(items.length, expected);
     for (const item of items) {
       const detail = await (
         await page.request.get(api + "calls/" + item.id)

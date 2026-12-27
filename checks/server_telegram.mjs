@@ -103,6 +103,9 @@ try {
       assert.equal((await post("confirm", { code, full: true })).status(), 409);
       const state = await (await page.request.get(api + "status")).json();
       assert(state.linked && state.full === full && !("chat" in state));
+    } else if (action === "test") {
+      await click("test");
+      await box.getByText("Тест отправлен.", { exact: true }).waitFor();
     } else if (action === "disconnect") {
       await click("disconnect");
       await box.locator("[data-pair]").waitFor();
