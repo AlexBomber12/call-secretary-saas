@@ -4,6 +4,7 @@
     fn();
   };
 
+  import { telegramCopy } from "../telegram";
   import Discovery from "../Discovery.svelte";
   import {
     titles,
@@ -951,6 +952,62 @@
   }
   let info = $derived(publicCopy[locale]);
   let full = $state(false);
+  let tg = $derived(telegramCopy[locale]);
+  let botState = $state<{
+    available: boolean;
+    pending?: boolean;
+    same?: boolean;
+    current?: boolean;
+    linked?: boolean;
+    full?: boolean;
+    delivery?: string;
+  }>();
+  let botCode = $state(""),
+    botUrl = $state(""),
+    botError = $state(""),
+    botNotice = $state("");
+  async function reloadBot() {
+    botState = await api("telegram/status");
+    if (!botState?.pending) {
+      botCode = botUrl = "";
+      full = false;
+    }
+  }
+  async function configureBot(
+    action: "pair" | "confirm" | "disconnect" | "test",
+  ) {
+    botError = botNotice = "";
+    await run(async () => {
+      try {
+        if (action === "pair") {
+          full = false;
+          botUrl = (await api("telegram/link", "POST")).url;
+        } else if (action === "disconnect")
+          await api("telegram/link", "DELETE");
+        else if (action === "confirm")
+          await api("telegram/confirm", "POST", { code: botCode, full });
+        else {
+          const state = (await api("telegram/test", "POST")).state;
+          botNotice =
+            state === "sent"
+              ? tg.sent
+              : state === "unknown"
+                ? tg.unknown
+                : tg.blocked;
+        }
+        await reloadBot();
+      } catch (e) {
+        if (e === 401) throw e;
+        botError =
+          e === 429
+            ? tg.limited
+            : action === "confirm" && e === 409
+              ? tg.wrong
+              : tg.unavailable;
+        await reloadBot().catch(() => {});
+      }
+    });
+  }
   let checkedLine = $state("");
   let reasonByLine = $state<Record<string, string>>({});
   const languages = ["it", "ru", "en"];
@@ -1063,6 +1120,10 @@
       if (adminEntry && me?.workspace && !me.admin) location.replace("/");
     }
     if (me?.workspace) {
+      if (site && !adminEntry)
+        await reloadBot().catch(() => {
+          botState = { available: false };
+        });
       totals = await api("costs");
       if (!site) {
         connection = await api("oauth/request");
@@ -1979,7 +2040,67 @@
             >{t[27]}</button
           >
         </article>
-        {#if !site}
+        {#if site && botState}
+          <article data-bot>
+            <h2>Telegram</h2>
+            {#if !botState.available || (botState.linked && !botState.current)}
+              <p>{tg.unavailable}</p>
+            {:else if botState.linked}
+              <p>{botState.full ? tg.detailed : tg.generic}</p>
+              {#if botState.delivery === "unknown"}<p>{tg.unknown}</p>
+              {:else if botState.delivery === "blocked"}<p>{tg.blocked}</p>{/if}
+              <button
+                data-test
+                disabled={busy}
+                onclick={() => configureBot("test")}>{tg.test}</button
+              >
+            {:else if botState.pending}
+              {#if botState.same && botState.current}
+                {#if botUrl}<a
+                    href={botUrl}
+                    target="_blank"
+                    rel="noopener noreferrer">{tg.open}</a
+                  >{/if}
+                <p>{botUrl ? tg.help : tg.resume}</p>
+                <label
+                  >{tg.code}<input
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    pattern="[0-9]{6}"
+                    bind:value={botCode}
+                  /></label
+                >
+                <label
+                  ><input type="checkbox" bind:checked={full} />{tg.full}</label
+                >
+                <button
+                  data-confirm
+                  disabled={busy || !/^[0-9]{6}$/.test(botCode)}
+                  onclick={() => configureBot("confirm")}>{tg.confirm}</button
+                >
+              {:else}<p>{tg.other}</p>{/if}
+            {:else}
+              <p>{tg.info}</p>
+              <button
+                data-pair
+                disabled={busy}
+                onclick={() => configureBot("pair")}>{tg.pair}</button
+              >
+            {/if}
+            {#if botState.linked || botState.pending}
+              <button
+                class="light"
+                data-disconnect
+                disabled={busy}
+                onclick={() => configureBot("disconnect")}
+                >{botState.linked ? tg.disconnect : tg.cancel}</button
+              >
+            {/if}
+            {#if botError}<p role="alert">{botError}</p>{/if}
+            {#if botNotice}<p role="status">{botNotice}</p>{/if}
+          </article>
+        {:else if !site}
           <article>
             <h2>Telegram</h2>
             <p>{t[30]}</p>
@@ -3309,6 +3430,22 @@
   }
   .filters button {
     padding: 8px 14px;
+  }
+  [data-bot] a {
+    color: var(--forest);
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 600;
+    text-underline-offset: 4px;
+  }
+  [data-bot] button {
+    margin: 4px 4px 4px 0;
+  }
+  [data-bot] input[inputmode] {
+    letter-spacing: 0.18em;
+    max-width: 13ch;
+    font-variant-numeric: tabular-nums;
   }
   .preferences {
     display: grid;
