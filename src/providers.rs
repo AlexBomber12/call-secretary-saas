@@ -277,12 +277,31 @@ pub fn validate_models() -> Result<()> {
     ));
     Ok(())
 }
+pub trait MediaSocket:
+    futures_util::Stream<
+        Item = tokio_tungstenite::tungstenite::Result<tokio_tungstenite::tungstenite::Message>,
+    > + futures_util::Sink<
+        tokio_tungstenite::tungstenite::Message,
+        Error = tokio_tungstenite::tungstenite::Error,
+    > + Unpin
+    + Send
+{
+}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> MediaSocket
+    for tokio_tungstenite::WebSocketStream<T>
+{
+}
 pub async fn realtime(
     p: &PgPool,
     probe: Option<voice_profile::Profile>,
-) -> Result<
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-> {
+) -> Result<Box<dyn MediaSocket>> {
+    if runtime::inbound().is_some() {
+        ensure!(probe.is_none() && configured_profile()? == voice_profile::Profile::Live12);
+        let socket = tokio::net::UnixStream::connect("/models/live.sock").await?;
+        let (ws, _) =
+            tokio_tungstenite::client_async("ws://localhost/v1/live/sessions", socket).await?;
+        return Ok(Box::new(ws));
+    }
     let mut req = if let Some(model) = probe {
         ensure!(sandbox());
         format!("ws://peer:8000{}", model.path())
@@ -300,7 +319,7 @@ pub async fn realtime(
             .insert("authorization", format!("Bearer {key}").parse()?);
     }
     let (ws, _) = connect_async(req).await?;
-    Ok(ws)
+    Ok(Box::new(ws))
 }
 pub fn checked_report<'a>(lang: &str, text: &'a str) -> Option<&'a str> {
     use whatlang::Lang;
@@ -560,7 +579,15 @@ pub async fn summarize(p: &PgPool, input: &str, lang: &str) -> Result<(String, V
     if serde_json::from_str::<V>(input)?["booking"] == true {
         booking_format(&mut request);
     }
-    let req = if sandbox() {
+    let req = if runtime::inbound().is_some() {
+        Client::builder()
+            .unix_socket("/models/report.sock")
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(20))
+            .build()?
+            .post("http://localhost/v1/responses")
+    } else if sandbox() {
         http()?
             .post("http://peer:8000/responses")
             .header("x-lab-slot", vault::read(p, "responses").await?)

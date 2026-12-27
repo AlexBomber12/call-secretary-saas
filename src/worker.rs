@@ -14,14 +14,24 @@ pub async fn run(p: PgPool) {
     }
 }
 async fn step(p: &PgPool) -> Result<bool> {
-    sqlx::query("update jobs set state='unknown',fence=null where state='running' and due<now()")
-        .execute(p)
-        .await?;
-    let Some(j)=sqlx::query("update jobs set state='running',attempts=attempts+1,due=now()+interval '30 seconds',fence=gen_random_uuid() where id=(select id from jobs where state='pending' and due<=now()
+    let scope_jobs = if let Some(pin) = runtime::inbound() {
+        format!(
+            " and kind='summary' and exists(select from pilot_reports r where r.id=jobs.id and r.assignment='{}'::uuid)",
+            pin.assignment
+        )
+    } else {
+        String::new()
+    };
+    sqlx::query(&format!(
+        "update jobs set state='unknown',fence=null where state='running' and due<now(){scope_jobs}"
+    ))
+    .execute(p)
+    .await?;
+    let Some(j)=sqlx::query(&format!("update jobs set state='running',attempts=attempts+1,due=now()+interval '30 seconds',fence=gen_random_uuid() where id=(select id from jobs where state='pending' and due<=now(){scope_jobs}
         and not coalesce((select (settings->>'paused')::boolean from provider_profiles
           where target=case jobs.kind when 'summary' then 'responses' else 'telegram' end
           order by version desc limit 1),false)
-        order by due limit 1 for update skip locked) returning *").fetch_optional(p).await? else{return Ok(false)};
+        order by due limit 1 for update skip locked) returning *")).fetch_optional(p).await? else{return Ok(false)};
     let (id, w, f) = (
         j.get::<Uuid, _>("id"),
         j.get::<Uuid, _>("ws"),
@@ -122,7 +132,7 @@ async fn step(p: &PgPool) -> Result<bool> {
             .bind(text).bind(unavailable).bind(resolution)
             .execute(&mut *t)
             .await?;
-        let send=sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
+        let send=sandbox() && sqlx::query("insert into outbox select c.ws,c.id,c.binding from calls c join bindings b on c.ws=b.ws and c.binding=b.id where c.id=$1 and b.revoked is null and b.confirmed on conflict do nothing").bind(id).execute(&mut *t).await?.rows_affected()==1;
         sqlx::query(
             "update jobs set kind='send',attempts=0,state=$2,fence=null,due=now() where id=$1",
         )

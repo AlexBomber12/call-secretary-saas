@@ -29,8 +29,11 @@ fn rate(v: &V) -> Result<i64> {
         .ok_or(anyhow!("422"))
 }
 pub async fn reservation(t: &mut Tx) -> Result<(i64, String)> {
-    ensure!(sandbox());
+    ensure!(sandbox() || crate::runtime::inbound().is_some());
     ensure!(!sqlx::query_scalar::<_,bool>("select coalesce((select (settings->>'paused')::boolean from voice_profiles where target='realtime' order by version desc limit 1),false)").fetch_one(&mut **t).await?);
+    if let Some(pin) = crate::runtime::inbound() {
+        return Ok((pin.hold_micro_eur, "inbound-reserve-v1".to_string()));
+    }
     let current:Option<(i64,V)>=sqlx::query_as("select version,settings from voice_profiles where target='tariff' order by version desc limit 1").fetch_optional(&mut **t).await?;
     let (version, v) = current.unwrap_or_else(|| {
         (

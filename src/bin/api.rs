@@ -70,8 +70,10 @@ async fn main() -> Result<()> {
         }
     });
     vault::start(&p, false).await?;
-    if sandbox() {
+    if sandbox() || runtime::inbound().is_some() {
         tokio::spawn(worker::run(p.clone()));
+    }
+    if sandbox() {
         tokio::spawn(sip::worker(p.clone()));
         tokio::spawn(outbound::observe(p.clone()));
     }

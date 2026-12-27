@@ -1,10 +1,71 @@
-//! Private registration qualification. No provider workers or paid admission.
+//! Private registration qualification. Receiving calls requires a pinned assignment.
 use anyhow::{Result, ensure};
 use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
 };
 use std::time::Duration;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inbound {
+    pub assignment: uuid::Uuid,
+    pub ingress: String,
+    pub did: String,
+    pub hold_micro_eur: i64,
+}
+
+// Immutable per process. A change requires an explicit stop and restart.
+pub fn inbound() -> Option<&'static Inbound> {
+    static CONFIG: std::sync::OnceLock<Option<Inbound>> = std::sync::OnceLock::new();
+    if crate::sandbox() {
+        return None;
+    }
+    CONFIG
+        .get_or_init(|| {
+            let bytes = match std::fs::read("/run/secrets/inbound") {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(_) => panic!("unreadable route"),
+            };
+            let r = serde_json::from_slice::<Inbound>(&bytes)
+                .unwrap_or_else(|_| panic!("invalid route"));
+            assert!(
+                !r.assignment.is_nil()
+                    && (1..=48).contains(&r.ingress.len())
+                    && r.ingress.bytes().all(|c| c.is_ascii_lowercase()
+                        || c.is_ascii_digit()
+                        || matches!(c, b'-' | b'_'))
+                    && (9..=14).contains(&r.did.len())
+                    && r.did.starts_with("+390")
+                    && r.did[1..].bytes().all(|c| c.is_ascii_digit())
+                    && (1..=200000).contains(&r.hold_micro_eur)
+            );
+            Some(r)
+        })
+        .as_ref()
+}
+
+pub async fn relay_ready(socket: &'static str, admit: bool) -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .unix_socket(socket)
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(220))
+        .build()
+    else {
+        return false;
+    };
+    client
+        .get(if admit {
+            "http://localhost/admit"
+        } else {
+            "http://localhost/ready"
+        })
+        .send()
+        .await
+        .is_ok_and(|r| r.status().as_u16() == 204)
+}
 
 pub fn site() -> bool {
     !crate::sandbox() && std::env::var("MODE").as_deref() == Ok("site")

@@ -61,7 +61,13 @@ pub async fn route(
             Ok(cookie(reply(json!({})), ""))
         }
         ("GET", "admin/pilot") => {
-            let row:V=sqlx::query_scalar("select jsonb_build_object('revision',revision,'requested',enabled,'status',case when observed is null or observed<clock_timestamp()-interval '10 seconds' then 'unknown' when applied<>revision then 'pending' else status end,'voice',coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false)) from pilot_route").fetch_one(&mut *t).await?;
+            let mut row:V=sqlx::query_scalar("select jsonb_build_object('revision',revision,'requested',enabled,'status',case when observed is null or observed<clock_timestamp()-interval '10 seconds' then 'unknown' when applied<>revision then 'pending' else status end,'voice',coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false)) from pilot_route").fetch_one(&mut *t).await?;
+            row["inbound"] = json!(runtime::inbound().is_some());
+            if runtime::inbound().is_some()
+                && !runtime::relay_ready("/models/report.sock", true).await
+            {
+                row["voice"] = json!(false);
+            }
             Ok(reply(row))
         }
         ("POST", "admin/pilot") => {
@@ -69,10 +75,26 @@ pub async fn route(
             ensure!(v.as_object().is_some_and(|o| o.len() == 2), "422");
             let revision = v["revision"].as_i64().ok_or(anyhow::anyhow!("422"))?;
             let enable = match field(&v, "action")? {
-                "start" => true,
+                "start" if runtime::inbound().is_none() => true,
+                "receive" if runtime::site() && runtime::inbound().is_some() => true,
                 "rollback" => false,
                 _ => bail!("422"),
             };
+            if let Some(route) = runtime::inbound() {
+                if enable {
+                    ensure!(
+                        runtime::relay_ready("/models/report.sock", true).await,
+                        "409"
+                    );
+                    ensure!(sqlx::query_scalar::<_,bool>("select exists(select from assignments a join lines l on l.id=a.line and a.ver=l.ver join accounts u on u.ws=a.ws where a.id=$1 and not a.pooled and a.ended is null and not u.disabled and l.state='active' and l.did=$2 and l.ingress=$3)")
+                        .bind(route.assignment).bind(&route.did).bind(&route.ingress).fetch_one(&mut *t).await?, "409");
+                }
+                sqlx::query("update pilot_route set inbound_assignment=$1 where revision=$2")
+                    .bind(enable.then_some(route.assignment))
+                    .bind(revision)
+                    .execute(&mut *t)
+                    .await?;
+            }
             let next:i64=sqlx::query_scalar("update pilot_route set revision=revision+1,enabled=$2,issued=clock_timestamp()
                 where revision=$1 and enabled<>$2 and (not $2 or
                 (status='off' and applied=revision and observed>clock_timestamp()-interval '10 seconds'
@@ -80,10 +102,7 @@ pub async fn route(
                 returning revision").bind(revision).bind(enable).fetch_optional(&mut *t).await?.ok_or(anyhow::anyhow!("409"))?;
             sqlx::query("insert into audit(actor,action) values($1,$2)")
                 .bind(uid)
-                .bind(format!(
-                    "pilot.{}.{next}",
-                    if enable { "start" } else { "rollback" }
-                ))
+                .bind(format!("pilot.{}.{next}", field(&v, "action")?))
                 .execute(&mut *t)
                 .await?;
             t.commit().await?;

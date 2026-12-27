@@ -53,10 +53,15 @@ async fn main() -> Result<()> {
         let health = p.clone();
         tokio::spawn(async move {
             loop {
-                if sqlx::query("update pilot_route set heartbeat=clock_timestamp()")
-                    .execute(&health)
-                    .await
-                    .is_err()
+                let online = runtime::inbound().is_none()
+                    || runtime::relay_ready("/models/live.sock", false).await;
+                if sqlx::query(
+                    "update pilot_route set heartbeat=case when $1 then clock_timestamp() end",
+                )
+                .bind(online)
+                .execute(&health)
+                .await
+                .is_err()
                 {
                     eprintln!("voice heartbeat unavailable");
                 }
@@ -135,6 +140,11 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
     }
     let route = v["ingress"].as_str().unwrap_or("");
     ensure!(!route.is_empty() && map.lock().unwrap().len() < 32);
+    if !sandbox() {
+        ensure!(
+            runtime::inbound().is_some() && runtime::relay_ready("/models/live.sock", true).await
+        );
+    }
     let mut t = p.begin().await?;
     if v["outbound"] == true {
         // Wait for a competing confirmation or the final dispatch fence only
@@ -157,7 +167,24 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         row.get("did"),
         v["did"].as_str()
     ));
-    ensure!(sandbox() || (row.get::<&str, _>("state") == "pending" && v["outbound"] != true));
+    if !sandbox() {
+        ensure!(v["outbound"] != true && v["reserve"] != true);
+        let pin = runtime::inbound().ok_or(anyhow::anyhow!("registration only"))?;
+        ensure!(
+            route == pin.ingress
+                && row.get::<&str, _>("did") == pin.did
+                && row.get::<Uuid, _>("id") == pin.assignment
+                && row.get::<&str, _>("state") == "active"
+        );
+        let revision = v["revision"]
+            .as_i64()
+            .ok_or(anyhow::anyhow!("missing revision"))?;
+        // Serialize admission only against withdrawal. Never hold this during media.
+        sqlx::query("select 1 from pilot_route where enabled and revision=$1 and applied=revision
+          and inbound_assignment=$2 and status='registered' and observed>clock_timestamp()-interval '10 seconds'
+          and heartbeat>clock_timestamp()-interval '8 seconds' for share")
+          .bind(revision).bind(pin.assignment).fetch_one(&mut *t).await?;
+    }
     let w = row.get("ws");
     // Never queue another workspace behind a changing member's privacy receipt.
     ensure!(
@@ -254,6 +281,13 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
                 && n[1..].bytes().all(|b| b.is_ascii_digit())
         });
         c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(caller).fetch_one(&mut *t).await?;
+    }
+    if runtime::inbound().is_some() {
+        sqlx::query("insert into pilot_reports(id,assignment) values($1,$2)")
+            .bind(id)
+            .bind(assignment)
+            .execute(&mut *t)
+            .await?;
     }
     ensure!(
         SystemTime::now()
