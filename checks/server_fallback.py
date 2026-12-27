@@ -14,7 +14,10 @@ def restore(c, docker, inside, sql, until, project):
     assert before.endswith("pilot001 line1 A 0")
     roles = ("api", "voice", "asterisk", "web")
     c("stop", *roles)
-    docker("stop", project + "-relay")
+    # The handset harness removes its relay in finally, before returning.
+    assert not docker(
+        "ps", "-aq", "--filter", f"name=^/{project}-relay$"
+    ).stdout.strip()
     c("build", "asterisk", previous=True, wait=240)
     c(
         "up",
