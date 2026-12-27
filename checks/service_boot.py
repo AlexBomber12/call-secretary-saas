@@ -123,6 +123,16 @@ def run(tmp):
             kill "$pid"
             """
             docker("run", *opts, "--entrypoint", "sh", tag, "-c", command)
+            if role == "models":
+                docker(
+                    "run",
+                    *opts,
+                    "--entrypoint",
+                    "sh",
+                    tag,
+                    "-c",
+                    command.replace("printf '2 6'", "printf 'provider'"),
+                )
             print("PASS isolated service startup", role, flush=True)
         finally:
             docker("rm", "-f", tag, check=False)

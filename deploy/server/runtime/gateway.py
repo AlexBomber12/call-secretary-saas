@@ -35,7 +35,7 @@ def inbound():
     return route
 
 
-def withdraw(proc, rev):
+def drain(rev):
     # Admission is already fenced by the committed database revision.
     deadline = time.monotonic() + 260
     while not idle(cli("core show channels count")):
@@ -45,6 +45,11 @@ def withdraw(proc, rev):
             f"update pilot_route set observed=clock_timestamp() where revision={rev} and not enabled"
         )
         time.sleep(0.5)
+
+
+def withdraw(proc, rev):
+    drain(rev)
+    deadline = time.monotonic()
     cli("pjsip send unregister pilot")
     while time.monotonic() < deadline + 6:
         status = cli("pjsip show registrations")
@@ -157,6 +162,130 @@ def run():
         supervise()
 
 
+def launch(config, rev, receiving):
+    if receiving:
+        Path("/tmp/revision").write_text(str(rev))
+    Path("/tmp/pilot.conf").write_text(config)
+    return sp.Popen(["asterisk", "-f", "-q"], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+
+
+def continuous(config, route):
+    import uuid
+
+    pin = str(uuid.UUID(route["assignment"]))
+    config = config.replace("allow=ulaw\n", "allow=ulaw,alaw\n")
+    config = config.replace(
+        "direct_media=no",
+        "direct_media=no\nrtp_symmetric=yes\nforce_rport=yes\nrewrite_contact=yes",
+    )
+    config = config.replace(
+        "max_retries=0", "max_retries=3\nretry_interval=10\nforbidden_retry_interval=0"
+    )
+    # Keep one contact. PJSIP renews it. Never replay a pending start or a
+    # rejected credential. A confirmed revision survives a temporary outage.
+    proc = current = None
+    state = "off"
+    deadline = retry = failures = 0
+    eligible = f"""inbound_assignment='{pin}' and exists
+        (select from incoming_ready where id=inbound_assignment)"""
+    ready = "heartbeat>clock_timestamp()-interval '8 seconds'"
+    try:
+        while True:
+            row = query(f"""select revision,enabled,coalesce({ready},false),
+                    coalesce(confirmed_revision=revision and applied=revision,false),
+                    coalesce(({eligible}),false) from pilot_route""")
+            value, on, voice, confirmed, assigned = row.split("|")
+            rev = int(value)
+            if rev != current:
+                if proc:
+                    withdraw(proc, rev)
+                    proc = None
+                retry = failures = 0
+                state = "off" if on == "f" else "blocked"
+                if (
+                    on == assigned == voice == "t"
+                    and current is not None
+                    and rev == current + 1
+                    and query(f"""update pilot_route set applied={rev},status='starting',observed=clock_timestamp()
+                        where revision={rev} and enabled and applied={current} and status='off'
+                        and issued>clock_timestamp()-interval '20 seconds'
+                        and {ready} and {eligible} returning revision""")
+                    == value
+                ):
+                    proc = launch(config, rev, True)
+                    deadline = time.monotonic() + 60
+                    state = "starting"
+                current = rev
+            if on == "t":
+                if voice != "t" and assigned == confirmed == "t":
+                    state = "starting"
+                    if proc:
+                        query(
+                            f"update pilot_route set status='starting' where revision={rev}"
+                        )
+                        withdraw(proc, rev)
+                        proc = None
+                elif assigned != "t":
+                    if proc:
+                        withdraw(proc, rev)
+                        proc = None
+                    state = "blocked"
+                elif confirmed == "t" and not proc and time.monotonic() >= retry:
+                    state = "starting"
+                    if (
+                        voice == "t"
+                        and query(f"""update pilot_route set status='starting', observed=clock_timestamp()
+                         where revision={rev} and enabled and applied=revision and confirmed_revision=revision
+                         and {ready} and {eligible} returning revision""")
+                        == value
+                    ):
+                        proc = launch(config, rev, True)
+                        deadline = time.monotonic() + 60
+            if proc:
+                if proc.poll() is not None:
+                    raise RuntimeError("gateway exited")
+                try:
+                    status = registration(cli("pjsip show registrations"))
+                except sp.CalledProcessError:
+                    status = None
+                if status == "Registered":
+                    state = "registered"
+                    failures = 0
+                    deadline = time.monotonic() + 60
+                elif status == "Rejected" or time.monotonic() >= deadline:
+                    state = "failed"
+                    if status != "Rejected" and confirmed == "t":
+                        failures += 1
+                        retry = time.monotonic() + min(300, 10 * 2 ** min(failures, 5))
+                        state = "starting"
+                    else:
+                        query(
+                            f"update pilot_route set confirmed_revision=null where revision={rev}"
+                        )
+                    query(
+                        f"update pilot_route set status='{state}' where revision={rev}"
+                    )
+                    drain(rev)
+                    stop(proc)
+                    proc = None
+                else:
+                    state = "starting"
+            if not proc:
+                Path("/tmp/pilot.conf").unlink(missing_ok=True)
+            latch = {
+                "registered": "revision",
+                "off": "null",
+                "blocked": "null",
+                "failed": "null",
+            }.get(state, "confirmed_revision")
+            query(f"""update pilot_route set applied={rev}, status='{state}',
+                confirmed_revision={latch}, observed=clock_timestamp() where revision={rev}""")
+            time.sleep(1)
+    finally:
+        if proc and proc.poll() is None:
+            stop(proc)
+
+
 def supervise():
     pw = (ROOT / "cs_gateway").read_text()
     if not re.fullmatch("[a-f0-9]{64}", pw):
@@ -179,6 +308,8 @@ def supervise():
         Path("/tmp/receive.inc").write_text(
             Path("/opt/receive.inc").read_text().replace("@DID@", route["did"])
         )
+    if route and route.get("continuous") is True:
+        return continuous(config, route)
     proc = None
     current = None
     state = "off"
@@ -209,14 +340,7 @@ def supervise():
                           and heartbeat>clock_timestamp()-interval '8 seconds' returning revision""")
                         == str(rev)
                     ):
-                        if route:
-                            Path("/tmp/revision").write_text(str(rev))
-                        Path("/tmp/pilot.conf").write_text(config)
-                        proc = sp.Popen(
-                            ["asterisk", "-f", "-q"],
-                            stdout=sp.DEVNULL,
-                            stderr=sp.DEVNULL,
-                        )
+                        proc = launch(config, rev, bool(route))
                         deadline = time.monotonic() + 14
                         state = "starting"
                 current = rev

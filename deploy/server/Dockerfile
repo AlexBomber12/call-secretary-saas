@@ -76,7 +76,7 @@ USER root
 COPY deploy/server/runtime/receive.py deploy/server/runtime/receive.inc gateway/control.py /opt/
 RUN chmod 755 /opt/receive.py && printf '#include /tmp/receive.inc\n' > /etc/asterisk/extensions.conf && \
     for module in res_rtp_asterisk res_pjsip_pubsub res_pjsip_session res_pjsip_sdp_rtp \
-        res_pjsip_caller_id chan_pjsip codec_ulaw res_timing_timerfd res_speech res_agi func_channel func_timeout \
+        res_pjsip_caller_id chan_pjsip codec_ulaw codec_alaw res_timing_timerfd res_speech res_agi func_channel func_timeout \
         res_audiosocket app_audiosocket; do echo "load => $module.so" >> /etc/asterisk/modules.conf; done && \
     printf '[general]\nenable=no\n' >/etc/asterisk/cdr.conf && cp /etc/asterisk/cdr.conf /etc/asterisk/cel.conf
 USER asterisk

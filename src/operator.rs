@@ -63,6 +63,10 @@ pub async fn route(
         ("GET", "admin/pilot") => {
             let mut row:V=sqlx::query_scalar("select jsonb_build_object('revision',revision,'requested',enabled,'status',case when observed is null or observed<clock_timestamp()-interval '10 seconds' then 'unknown' when applied<>revision then 'pending' else status end,'voice',coalesce(heartbeat>clock_timestamp()-interval '8 seconds',false)) from pilot_route").fetch_one(&mut *t).await?;
             row["inbound"] = json!(runtime::inbound().is_some());
+            if let Some(pin) = runtime::inbound().filter(|pin| pin.continuous) {
+                row["continuous"] = json!(true);
+                row["assigned"] = json!(assigned(&mut t, pin.assignment).await?);
+            }
             if runtime::inbound().is_some()
                 && !runtime::relay_ready("/models/report.sock", true).await
             {
@@ -82,6 +86,9 @@ pub async fn route(
             };
             if let Some(route) = runtime::inbound() {
                 if enable {
+                    if route.continuous {
+                        ensure!(assigned(&mut t, route.assignment).await?, "409");
+                    }
                     ensure!(
                         runtime::relay_ready("/models/report.sock", true).await,
                         "409"
@@ -110,4 +117,13 @@ pub async fn route(
         }
         _ => bail!("404"),
     }
+}
+
+async fn assigned(t: &mut sqlx::Transaction<'_, sqlx::Postgres>, pin: Uuid) -> Result<bool> {
+    Ok(
+        sqlx::query_scalar("select exists(select from incoming_ready where id=$1)")
+            .bind(pin)
+            .fetch_one(&mut **t)
+            .await?,
+    )
 }

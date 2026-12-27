@@ -7,8 +7,15 @@ import uuid
 
 
 class Ledger:
+    @classmethod
+    def configured(cls, path, config):
+        if config.strip() == "provider":
+            return cls(path, None, None)
+        daily, monthly = config.split()
+        return cls(path, int(daily), int(monthly))
+
     def __init__(self, path, daily, monthly):
-        if not 1 <= daily <= monthly <= 100000:
+        if (daily, monthly) != (None, None) and not 1 <= daily <= monthly <= 100000:
             raise ValueError("invalid limits")
         self.daily = daily
         self.monthly = monthly
@@ -20,6 +27,8 @@ class Ledger:
         self.db.execute("create index if not exists period on attempts(role,issued)")
 
     def available(self, now=None):
+        if self.daily is None:
+            return True
         now = int(time.time()) if now is None else now
         day, month = self.db.execute(
             """select count(*) filter(where issued>=?), count(*)

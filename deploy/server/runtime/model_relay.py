@@ -229,9 +229,9 @@ if __name__ == "__main__":
         sys.path.insert(0, "/opt")
         from service_limits import Ledger
 
-        daily, monthly = Path("/run/secrets/model-limits").read_text().split()
+        config = Path("/run/secrets/model-limits").read_text()
         os.umask(0o077)
-        ledger = Ledger("/state/usage.sqlite", int(daily), int(monthly))
+        ledger = Ledger.configured("/state/usage.sqlite", config)
         asyncio.run(
             serve(
                 OpenAI(

@@ -13,6 +13,8 @@ pub struct Inbound {
     pub ingress: String,
     pub did: String,
     pub hold_micro_eur: i64,
+    #[serde(default)]
+    pub continuous: bool,
 }
 
 // Immutable per process. A change requires an explicit stop and restart.

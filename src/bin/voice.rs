@@ -242,12 +242,24 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
                  where id=$1 and waiting_answer and ws=$2 and rate=$3 and hold=$4 and state='active' and lease>clock_timestamp() returning fence")
                  .bind(id).bind(w).bind(&rate).bind(hold).fetch_one(&mut *t).await?);
         } else {
-            let ok: bool = sqlx::query_scalar("select can_admit($1,$2,$3)")
-                .bind(w)
-                .bind(hold)
-                .bind(reserve_only)
+            // The dedicated inbound installation delegates spend enforcement to
+            // the provider. Keep the same admission lock, slot count and receipts.
+            let ok: bool = if runtime::inbound().is_some_and(|pin| pin.continuous) {
+                ensure!(!reserve_only && hold > 0);
+                sqlx::query_scalar(
+                    "select (select count(*) from budgets where state in ('active','blocked'))
+                     < concurrent from admission_policy where singleton",
+                )
                 .fetch_one(&mut *t)
-                .await?;
+                .await?
+            } else {
+                sqlx::query_scalar("select can_admit($1,$2,$3)")
+                    .bind(w)
+                    .bind(hold)
+                    .bind(reserve_only)
+                    .fetch_one(&mut *t)
+                    .await?
+            };
             ensure!(ok);
             c.f = Some(
                 sqlx::query_scalar(
