@@ -84,7 +84,20 @@ assert verify(member2,code)==200
 assert verify(member2,code)==403
 assert member2.get(BASE+"auth/methods").json()["email"]
 assert member2.get(BASE+"admin/members").status_code==403
-time.sleep(61)  # real mailbox resend cooldown
+# PostgreSQL compares issued to wall time. WSL can step it backwards while
+# a monotonic sleep is in progress. Never retry a rejected code request.
+started = time.monotonic()
+eligible = time.time() + 61
+sink = "http://peer:8000/test-mail"
+delivered = len(requests.get(sink).json())
+early = requests.Session()
+assert post(early, "auth/email/start", email="u62@example.invalid").ok
+time.sleep(61)
+while time.time() < eligible:
+    assert time.monotonic() - started < 90, "mailbox clock did not advance"
+    time.sleep(.1)
+assert len(requests.get(sink).json()) == delivered, "cooldown bypass"
+assert time.monotonic() - started >= 61
 again = requests.Session()
 assert verify(again, mail(again,62)) == 200
 assert again.get(BASE+"assistant").json() == member2.get(BASE+"assistant").json()

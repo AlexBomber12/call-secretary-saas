@@ -1,6 +1,7 @@
 """Exercise the SERVER 028 overlay chain without starting any containers."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,12 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/server"))
 import publish
 import telegram_release as release
+
+
+def compose_env(overrides):
+    # The fixture renders config as the caller, including CI's per-user plugin.
+    # Do not forward the general environment or change the owner installer.
+    return publish.ENV | overrides | {"HOME": str(Path.home()), "PATH": os.environ["PATH"]}
 
 
 def render(root):
@@ -56,7 +63,7 @@ def render(root):
 
     def run(cmd, capture):
         assert capture and cmd[-3:] == ["config", "--format", "json"]
-        return subprocess.check_output(cmd, env=publish.ENV | p.ENV)
+        return subprocess.check_output(cmd, env=compose_env(p.ENV))
 
     p.run = run
     commands = release.compose(p)

@@ -17,6 +17,21 @@ import telegram_release as tg
 
 
 class Continuous(unittest.TestCase):
+    def test_unprivileged_compose_environment(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "HOME": "/tmp/synthetic-runner",
+                "PATH": "/usr/local/bin:/usr/bin",
+                "DOCKER_HOST": "never-forward",
+            },
+        ):
+            env = telegram_model.compose_env({"PILOT_KEYS": "/tmp/fixture"})
+        self.assertEqual(env["HOME"], "/tmp/synthetic-runner")
+        self.assertEqual(env["PATH"], "/usr/local/bin:/usr/bin")
+        self.assertNotIn("DOCKER_HOST", env)
+        self.assertEqual(publish.ENV["HOME"], "/root")
+
     def test_isolation(self):
         with (
             tempfile.TemporaryDirectory() as td,
@@ -34,7 +49,8 @@ class Continuous(unittest.TestCase):
             cmd = stage.compose(p)
             base = json.loads(
                 subprocess.check_output(
-                    cmd + ["config", "--format", "json"], env=publish.ENV | p.ENV
+                    cmd + ["config", "--format", "json"],
+                    env=telegram_model.compose_env(p.ENV),
                 )
             )
             stage.validate(base)
@@ -72,7 +88,8 @@ class Continuous(unittest.TestCase):
             cmd = stage.compose(p)
             base = json.loads(
                 subprocess.check_output(
-                    cmd + ["config", "--format", "json"], env=publish.ENV | p.ENV
+                    cmd + ["config", "--format", "json"],
+                    env=telegram_model.compose_env(p.ENV),
                 )
             )
             stage.validate(base)
