@@ -125,6 +125,7 @@ try {
     await login(0);
     const fleet = await get();
     assert.equal(fleet.routes.length, 2);
+    assert(fleet.catalog.report.includes("after-boot"));
     assert(
       !/fixture0|sensitive|password|sk-|username/.test(JSON.stringify(fleet)),
     );
@@ -152,10 +153,37 @@ try {
       409,
     );
     assert.equal((await get()).routes[0].revision, 0);
-    await page.goto(origin + "/pilot");
+    await page.goto(origin + "/admin");
+    const capture = async (label) => {
+      for (const width of [320, 390, 768, 1366, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => document.fonts.ready);
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        if ([390, 1366].includes(width))
+          console.log(
+            label + width,
+            (await page.screenshot({ fullPage: true })).toString("base64"),
+          );
+      }
+    };
+    await page.locator('[data-panel="numbers"]').click();
+    await page.locator('a.pilot-link[href="/pilot"]').waitFor();
+    assert.equal(
+      await page.getByText("Номер назначен", { exact: true }).count(),
+      2,
+    );
+    await capture("admin-");
+    await page.locator('a.pilot-link[href="/pilot"]').click();
+    await page.waitForURL(origin + "/pilot");
     const button = (name) => page.getByRole("button", { name, exact: true });
     await button("Настроить линию").click();
     const form = page.locator("[data-fleet]");
+    await form.getByLabel("SIP-аккаунт").waitFor();
+    await capture("form-");
     await form.getByLabel("SIP-аккаунт").selectOption("alba-next");
     await form.getByLabel("Голос · GPT Live 1.2").selectOption("voice-next");
     await form.getByLabel("Отчёт · Astra").selectOption("reports-next");
@@ -164,20 +192,7 @@ try {
     await button("Проверить изменения").focus();
     await page.keyboard.press("Enter");
     await button("Применить изменения").waitFor();
-    for (const width of [320, 390, 768, 1366, 1440, 1920]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.evaluate(() => document.fonts.ready);
-      assert(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
-      );
-      if ([390, 1366].includes(width))
-        console.log(
-          width,
-          (await page.screenshot({ fullPage: true })).toString("base64"),
-        );
-    }
+    await capture("");
     await button("Применить изменения").click();
     await page.getByText("Изменения сохранены", { exact: false }).waitFor();
     const state = (await get()).routes[0];
@@ -186,7 +201,17 @@ try {
     await post({ ...draft, proof }, true, 409);
   } else {
     await login(0);
-    if (action === "busy") {
+    if (action === "retire") {
+      await post(
+        body(8, "retire", { kind: "sip", handle: "bravo-next" }),
+        false,
+        422,
+      );
+      await change(body(8, "retire", { kind: "openai", handle: "voice-next" }));
+      assert(!(await get()).catalog.live.includes("voice-next"));
+      await post(body(9, "restore", { version: 1 }), false, 422);
+      await post(body(9, "configure", { profile }), false, 422);
+    } else if (action === "busy") {
       await post(body(2, "release"), false, 409);
       await post(body(2, "restore", { version: 0 }), false, 409);
     } else {
@@ -194,6 +219,11 @@ try {
       const member = data.members.find(
         (m) => m.email === "m2@example.invalid",
       ).id;
+      await post(
+        body(3, "retire", { kind: "openai", handle: "voice-next" }),
+        false,
+        409,
+      );
       await change(body(3, "restore", { version: 0 }));
       assert.equal((await get()).routes[0].profile.sip, "default");
       await change(body(4, "release"));

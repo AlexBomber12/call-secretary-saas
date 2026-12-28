@@ -483,16 +483,19 @@
       "Линии и провайдеры",
       "Управление номерами, ключами SIP и OpenAI, тарифами и историей настроек.",
       "Настроить линии",
+      "Номер назначен",
     ],
     it: [
       "Linee e fornitori",
       "Numeri, chiavi SIP e OpenAI, tariffe e cronologia delle impostazioni.",
       "Configura linee",
+      "Numero assegnato",
     ],
     en: [
       "Lines and providers",
       "Manage numbers, SIP and OpenAI credentials, rates and configuration history.",
       "Manage lines",
+      "Number assigned",
     ],
   };
   let panel = $state<(typeof panels)[number]>("access");
@@ -2747,8 +2750,11 @@
             {#each lines as item}<article>
                 <strong>{item.did}</strong> · {item.ingress}
                 <p>
-                  {labels.states[item.state as keyof typeof labels.states] ??
-                    item.state}
+                  {item.state === "active"
+                    ? managementCopy[locale][3]
+                    : (labels.states[
+                        item.state as keyof typeof labels.states
+                      ] ?? item.state)}
                 </p>
               </article>{/each}
           {:else if panel === "numbers"}
