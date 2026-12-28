@@ -96,7 +96,10 @@ jobs:
           npm ci --prefix qa --ignore-scripts --no-audit
           VITE_SERVER_SITE=1 npm run build
           npm run discovery
-          npm run lighthouse
+          # Use the runner's installed browser for the separate Lighthouse process.
+          # The Playwright archive does not include a system-installed sandbox helper.
+          test -x /usr/bin/google-chrome
+          BROWSER_PATH=/usr/bin/google-chrome npm run lighthouse
           python3 -B ../checks/test_discovery.py
           node ../checks/interest.mjs
           python3 -B ../checks/test_interest_release.py
@@ -125,6 +128,9 @@ jobs:
           python3 -B checks/test_continuous.py
           python3 -B checks/test_assigned_routes.py
           python3 -B checks/pilot_runtime.py --assigned
+          python3 -B checks/test_provider_inventory.py
+          python3 -B checks/managed_upgrade.py
+          python3 -B checks/pilot_runtime.py --managed
           python3 -B checks/telegram_model.py
           python3 -B checks/service_boot.py
           python3 -B checks/pilot_runtime.py --inbound-telegram
