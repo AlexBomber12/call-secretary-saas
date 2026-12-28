@@ -283,7 +283,18 @@ def provision(sql, rows):
     )
 
 
-def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=None):
+def exercise(
+    c,
+    docker,
+    inside,
+    sql,
+    until,
+    project,
+    rows,
+    managed=False,
+    keys=None,
+    telegram=False,
+):
     tokens = []
     for sub in ("operator-lab", "m0", "m1", "m2", "m3"):
         token = secrets.token_urlsafe(32)
@@ -543,7 +554,17 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
             )
             == "voice-next"
         )
+        if telegram:
+            sql(f"""insert into bindings(ws,chat,browser,expires,confirmed,full_text)
+                values ('{MEMBERS[0]}',4003,'expired-owner',now()+interval '1 hour',true,true)""")
         ui("restore")
+        if telegram:
+            assert (
+                sql(
+                    f"select revoked is not null from bindings where ws='{MEMBERS[0]}' and chat=4003"
+                )
+                == "t"
+            )
         assert sql(f"select state from lines where ingress='alba_desk'") == "pending"
         ui("resumed")
         until(lambda: status(0, 7, "registered"))
@@ -587,6 +608,29 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
     assert sql("select count(*) from outbox") == "0"
     assert sql("select count(*) from jobs where state='done' and kind='summary'") == "2"
     if managed:
+        if telegram:
+            from notification_flow import Notifications
+
+            def node(script, data):
+                return c(
+                    "run",
+                    "--no-deps",
+                    "--rm",
+                    "-T",
+                    "--entrypoint",
+                    "node",
+                    "browser",
+                    "--input-type=module",
+                    "-e",
+                    script,
+                    stdin=data,
+                ).stdout.strip()
+
+            notify = Notifications(
+                project, docker, sql, node, tokens[3], tokens[0], until, subject="m2"
+            )
+            notify.link(False)
+            assert sql("select ws from bindings where revoked is null") == MEMBERS[2]
         handset(0, "")
         until(
             lambda: (
@@ -598,6 +642,15 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
             42,
         )
         ui("reread")
+        if telegram:
+            notify.first()
+            assert sql("select ws from outbox") == MEMBERS[2]
+            assert sql("select ws from jobs where kind='send'") == MEMBERS[2]
+            assert sql("select count(*) from bindings where revoked is null") == "0"
+            print(
+                "PASS old binding revoked and only the new member received the private notification",
+                flush=True,
+            )
         assert (
             sql(f"select estimate=200000 from budgets where ws='{MEMBERS[2]}'") == "t"
         )
@@ -612,6 +665,6 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
         )
     assert sql("select not enabled and revision=0 from pilot_route") == "t"
     print(
-        "PASS 4 members + separate operator, private reports, no Telegram, scoped withdrawal",
+        "PASS 4 members + separate operator, private reports, scoped withdrawal",
         flush=True,
     )

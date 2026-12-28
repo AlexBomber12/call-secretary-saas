@@ -131,6 +131,7 @@ jobs:
           python3 -B checks/test_provider_inventory.py
           python3 -B checks/managed_upgrade.py
           python3 -B checks/pilot_runtime.py --managed
+          python3 -B checks/pilot_runtime.py --managed-telegram
           python3 -B checks/telegram_model.py
           python3 -B checks/service_boot.py
           python3 -B checks/pilot_runtime.py --inbound-telegram

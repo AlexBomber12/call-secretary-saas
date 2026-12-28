@@ -51,10 +51,11 @@ python3 -B checks/test_provider_inventory.py
 python3 -B checks/test_continuous.py
 python3 -B checks/managed_upgrade.py
 python3 -Bu checks/pilot_runtime.py --managed
+python3 -Bu checks/pilot_runtime.py --managed-telegram
 python3 -Bu checks/pilot_runtime.py --assigned
 python3 -Bu checks/pilot_runtime.py --continuous
 ```
 
 - Partial coverage of T04, T09, V04 and V07. Use two synthetic registrars, a separate administrator, four members and an unrelated draft. Reject foreign, stale, malformed, duplicate and busy requests. Observe the actual registrar's accepted credential generation and withdrawal. Reject access to other users' call IDs after reassignment. Preserve the old messages. The test reuses the registered contact to emulate forwarding, without claiming public carrier verification.
 - Provider selection and cost snapshots. Match the preview to the admitted reservation and the selected generation to actual Live and report adapter invocations. The OpenAI client constructs its credentials locally. Its external transports are replaced by isolated peers. Semantic voice quality and actual supplier invoices are outside this check.
-- L04 preparation and partial V16 coverage. Check permissions before startup, readiness and rollback on a disposable database. Run the separate continuous profile to exercise restart, active-call withdrawal, synthetic Telegram ambiguity and closed-profile rollback. The managed profile and Telegram release are independently exercised. This does not certify the physical SERVER, the end-to-end live route or all product acceptance gates.
+- L04 preparation and partial V16 coverage. Check permissions before startup, readiness and rollback on a disposable database. Run the separate continuous profile to exercise restart, active-call withdrawal, synthetic Telegram ambiguity and closed-profile rollback. The additional managed Telegram run seeds a confirmed previous binding before release, requires its revocation, then pairs the new user through the website. Only the new workspace can have an outgoing notification. The synthetic bot throttles the first delivery and verifies the bounded retry. This does not certify the physical SERVER, the end-to-end live route or all product acceptance gates.

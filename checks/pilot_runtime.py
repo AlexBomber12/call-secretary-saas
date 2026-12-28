@@ -29,10 +29,11 @@ roles = {
 
 
 BOT_ONLY = sys.argv[1:]==["--telegram-only"]
-MANAGED = sys.argv[1:] == ["--managed"]
+MANAGED_BOT = sys.argv[1:] == ["--managed-telegram"]
+MANAGED = MANAGED_BOT or sys.argv[1:] == ["--managed"]
 ASSIGNED = MANAGED or sys.argv[1:] == ["--assigned"]
 CONTINUOUS = ASSIGNED or sys.argv[1:] == ["--continuous"]
-TELEGRAM = (CONTINUOUS and not ASSIGNED) or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
+TELEGRAM = MANAGED_BOT or (CONTINUOUS and not ASSIGNED) or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
     roles["api"].update({"telegram-A","telegram-B","telegram-id"})
 INBOUND = CONTINUOUS or sys.argv[1:] in (["--inbound-telegram"],["--inbound"],["--approved-inbound-6"])
@@ -341,7 +342,7 @@ def execute(tmp):
             check_ipv6(service, inside(service, "cat", "/proc/net/ipv6_route"))
         if ASSIGNED:
             from assigned_lab import exercise
-            exercise(c,docker,inside,sql,until,PROJECT,rows,MANAGED,keys)
+            exercise(c,docker,inside,sql,until,PROJECT,rows,MANAGED,keys,MANAGED_BOT)
             return
         until(
             lambda: (

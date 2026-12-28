@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Notifications:
     def __init__(self, project, docker, sql, node, uid, admin, until, subject='member'):
-        assert subject in ('member','operator-lab')
+        assert subject in ('member','operator-lab','m2')
         self.name = project + "-bot"
         self.model = project + "-relay"
         self.docker, self.sql, self.node, self.uid, self.admin, self.until = (
