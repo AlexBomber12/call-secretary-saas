@@ -8,12 +8,29 @@ import struct
 import sys
 
 sys.path.insert(0, "/offline")
-from model_relay import LIVE, REPORT, decline, serve
+from model_relay import LIVE, REPORT, OpenAI, decline, serve
 
 
 class Local:
     def __init__(self):
         self.counter = 0
+
+    def select(self, role, name):
+        # Resolve the actual credentials through the production adapter. Never open its transports.
+        candidate = OpenAI("sk-synthetic-bootstrap-only").select(role, name)
+        assert candidate.headers["Authorization"] == "Bearer sk-synthetic-test-" + name
+        assert name == {"live": "voice-next", "report": "reports-next"}[role]
+
+        class Selected:
+            async def voice(_, ws, first):
+                print("used", role, name, flush=True)
+                return await self.voice(ws, first)
+
+            async def report(_, request):
+                print("used", role, name, flush=True)
+                return await self.report(request)
+
+        return Selected()
 
     async def report(self, request):
         text = (
@@ -21,6 +38,8 @@ class Local:
             if self.counter == 1
             else "Мастер сообщил, что велосипед можно забрать завтра после десяти часов."
         )
+        if self.counter == 3:
+            text = "Книгу можно вернуть в библиотеку до пятницы."
         return {
             "model": REPORT,
             "status": "completed",
@@ -97,6 +116,8 @@ class Local:
                     if self.counter == 1
                     else "Bicicletta pronta domani alle dieci."
                 )
+                if self.counter == 3:
+                    text = "Restituisca il libro in biblioteca entro venerdì."
                 await ws.send_json(
                     {
                         "type": "session.input_transcript.delta",
@@ -115,4 +136,6 @@ if __name__ == "__main__":
     ledger = (
         Ledger("/report/fixture.sqlite", 2, 3) if sys.argv[1:] == ["ledger"] else None
     )
+    if sys.argv[1:] == ["managed"]:
+        ledger = Ledger("/report/fixture.sqlite", 3, 3)
     asyncio.run(serve(Local(), ledger))

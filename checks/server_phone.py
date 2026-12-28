@@ -85,7 +85,11 @@ def voice(rtp, addr, start):
 pcma = sys.argv[2:] == ["pcma"]
 phase = sys.argv[1]
 contact = sys.stdin.readline().strip()
-if phase == "deny":
+if phase == "verify":
+    uri, digits = contact.split()
+    assert len(digits) == 6 and digits.isdecimal()
+    call(1, code=digits, contact=uri)
+elif phase == "deny":
     call(1, port=5081, contact=contact, reject=403)
 elif phase == "wrong":
     call(2, contact=contact, reject=403)

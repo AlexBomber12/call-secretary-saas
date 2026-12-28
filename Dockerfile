@@ -51,7 +51,7 @@ USER asterisk
 CMD ["python3","-B","/gateway/registered.py","launch"]
 
 FROM peer AS inboundmodels
-COPY checks/inbound_models.py checks/bot_peer.py deploy/server/runtime/model_relay.py deploy/server/runtime/service_limits.py deploy/server/runtime/bot_transport.py /offline/
+COPY deploy/server/runtime/inventory.py checks/inbound_models.py checks/bot_peer.py deploy/server/runtime/model_relay.py deploy/server/runtime/service_limits.py deploy/server/runtime/bot_transport.py /offline/
 ENTRYPOINT ["python3","-IuB","/offline/inbound_models.py"]
 
 FROM alpine:3.24 AS test

@@ -29,7 +29,8 @@ roles = {
 
 
 BOT_ONLY = sys.argv[1:]==["--telegram-only"]
-ASSIGNED = sys.argv[1:] == ["--assigned"]
+MANAGED = sys.argv[1:] == ["--managed"]
+ASSIGNED = MANAGED or sys.argv[1:] == ["--assigned"]
 CONTINUOUS = ASSIGNED or sys.argv[1:] == ["--continuous"]
 TELEGRAM = (CONTINUOUS and not ASSIGNED) or BOT_ONLY or sys.argv[1:]==["--inbound-telegram"]
 if TELEGRAM:
@@ -269,8 +270,8 @@ def execute(tmp):
     validate(base, keys)
     if ASSIGNED:
         from assigned_lab import configure, verify
-        expanded, rows = configure(base, keys, tmp)
-        verify(base, json.loads(c("config", "--format", "json").stdout), keys, rows, validate)
+        expanded, rows = configure(base, keys, tmp, MANAGED)
+        verify(base, json.loads(c("config", "--format", "json").stdout), keys, rows, validate, MANAGED)
     print("Isolated configuration verified. Building disposable release", flush=True)
     try:
         try:
@@ -340,7 +341,7 @@ def execute(tmp):
             check_ipv6(service, inside(service, "cat", "/proc/net/ipv6_route"))
         if ASSIGNED:
             from assigned_lab import exercise
-            exercise(c,docker,inside,sql,until,PROJECT,rows)
+            exercise(c,docker,inside,sql,until,PROJECT,rows,MANAGED,keys)
             return
         until(
             lambda: (

@@ -477,6 +477,24 @@
     "charges",
     "audit",
   ] as const;
+  let managed = $state(false);
+  const managementCopy = {
+    ru: [
+      "Линии и провайдеры",
+      "Управление номерами, ключами SIP и OpenAI, тарифами и историей настроек.",
+      "Настроить линии",
+    ],
+    it: [
+      "Linee e fornitori",
+      "Numeri, chiavi SIP e OpenAI, tariffe e cronologia delle impostazioni.",
+      "Configura linee",
+    ],
+    en: [
+      "Lines and providers",
+      "Manage numbers, SIP and OpenAI credentials, rates and configuration history.",
+      "Manage lines",
+    ],
+  };
   let panel = $state<(typeof panels)[number]>("access");
   function selectPanel(section: (typeof panels)[number]) {
     panel = section;
@@ -1158,11 +1176,16 @@
       if (!me.workspace) page = 14;
       members = await api("admin/members");
       invites = await api("admin/invitations");
+      if (site) managed = Array.isArray((await api("admin/pilot")).routes);
       integrations = await api("admin/integrations");
       configs = await api("admin/config");
       vault = await api("admin/vault");
       await loadMail();
-      editProfile(draft.target);
+      editProfile(
+        managed && !["google", "telegram"].includes(draft.target)
+          ? "google"
+          : draft.target,
+      );
       if (!invites.some((item) => item.id === issuedId)) issued = "";
       lines = await api("admin/lines");
       health = await api("admin/health");
@@ -1615,7 +1638,7 @@
             line.state}</small
         >
         <h2>{line.did}</h2>
-        {#if !site && line.state === "pending"}
+        {#if line.state === "pending"}
           <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
           <p>{t[line.direct ? 11 : 10]}</p>
           <p>{t[54]}</p>
@@ -2713,6 +2736,21 @@
                 {/if}
               </article>
             {:else}<p>{labels.empty}</p>{/if}
+          {:else if managed && (panel === "numbers" || panel === "asterisk")}
+            <article>
+              <h2>{managementCopy[locale][0]}</h2>
+              <p>{managementCopy[locale][1]}</p>
+              <a class="pilot-link" href="/pilot"
+                >{managementCopy[locale][2]} →</a
+              >
+            </article>
+            {#each lines as item}<article>
+                <strong>{item.did}</strong> · {item.ingress}
+                <p>
+                  {labels.states[item.state as keyof typeof labels.states] ??
+                    item.state}
+                </p>
+              </article>{/each}
           {:else if panel === "numbers"}
             <article>
               <h2>{t[35]}</h2>
@@ -2877,19 +2915,29 @@
               </article>
             {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
           {:else if panel === "integrations"}
-            <article>
-              <h2>{labels.provider}</h2>
-              <p>{labels.description}</p>
-              {#each integrations as item}
-                <div class="setting">
-                  <strong>{item.provider}</strong><span
-                    >{item.mode === "synthetic"
-                      ? labels.test
-                      : labels.unknown}</span
-                  >
-                </div>
-              {/each}
-            </article>
+            {#if managed}
+              <article>
+                <h2>{managementCopy[locale][0]}</h2>
+                <p>{managementCopy[locale][1]}</p>
+                <a class="pilot-link" href="/pilot"
+                  >{managementCopy[locale][2]} →</a
+                >
+              </article>
+            {:else}
+              <article>
+                <h2>{labels.provider}</h2>
+                <p>{labels.description}</p>
+                {#each integrations as item}
+                  <div class="setting">
+                    <strong>{item.provider}</strong><span
+                      >{item.mode === "synthetic"
+                        ? labels.test
+                        : labels.unknown}</span
+                    >
+                  </div>
+                {/each}
+              </article>
+            {/if}
             <article>
               <h2>{ui.title}</h2>
               <p>{site ? setupCopy[locale][3] : ui.hint}</p>
@@ -2900,11 +2948,12 @@
                     value={draft.target}
                     onchange={(e) => editProfile(e.currentTarget.value)}
                   >
-                    {#each Object.entries(services) as [id, title]}<option
+                    {#each Object.entries(services).filter(([id]) => !managed || ["google", "telegram"].includes(id)) as [id, title]}<option
                         value={id}>{title}</option
                       >{/each}
-                    <option value="tariff">{ui.rates}</option>
-                    {#each lines.filter( (l) => ["available", "suspended"].includes(l.state) ) as l}
+                    {#if !managed}<option value="tariff">{ui.rates}</option
+                      >{/if}
+                    {#each lines.filter((l) => !managed && ["available", "suspended"].includes(l.state)) as l}
                       <option value={"sip-" + l.id}>SIP · {l.did}</option>
                     {/each}
                   </select></label

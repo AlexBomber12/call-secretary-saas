@@ -1,5 +1,7 @@
 <script lang="ts">
   import "../../type.css";
+  import Fleet from "./Fleet.svelte";
+  let editing = $state(false);
   import Flower from "../../Flower.svelte";
   import { onMount } from "svelte";
   type State = {
@@ -10,6 +12,7 @@
     inbound?: boolean;
     continuous?: boolean;
     assigned?: boolean;
+    verification?: boolean;
     conflict?: boolean;
     assignment?: string;
     carrier?: string;
@@ -76,7 +79,7 @@
     }
   }
   async function refresh() {
-    if (pending || busy || confirm) return;
+    if (pending || busy || confirm || editing) return;
     pending = true;
     try {
       const data = await send("admin/pilot");
@@ -149,7 +152,7 @@
   <h1>Телефонная линия</h1>
   {#if line}
     {#if routes.length}
-      <fieldset disabled={busy || confirm}>
+      <fieldset disabled={busy || confirm || editing}>
         <legend>Оператор и линия</legend>
         {#each routes as item (item.assignment)}
           <label>
@@ -168,105 +171,131 @@
         {/each}
       </fieldset>
     {/if}
-    <section>
-      {#if line.assignment}<strong>{line.carrier} · {line.ingress}</strong>{/if}
-      <h2 aria-live="polite">
-        {line.continuous
-          ? line.status === "off"
-            ? "Входящие выключены"
-            : (labels[line.status] ?? labels.unknown)
-          : line.inbound
-            ? "Входящие звонки"
-            : "Ehiweb"}
-      </h2>
-      {#if !line.continuous}
-        <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
-      {/if}
-      <p>
-        Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />
-        {#if line.assignment}
-          Версия команды · {line.revision}
-        {:else if line.continuous}
-          Мой Telegram · {telegram}
-        {:else}Версия команды · {line.revision}{/if}
-      </p>
-      <p>
-        {#if line.inbound}
-          {#if line.conflict}
-            Проверьте оператора в настройках линии. {line.requested
-              ? "Отключите входящие до исправления."
-              : "Включение временно недоступно."}
-          {:else if line.continuous && line.assigned === false}
-            Проверьте назначение линии и настройки ассистента.
-          {:else if line.continuous && line.requested && ["failed", "blocked"].includes(line.status)}
-            Отключите входящие и проверьте настройки перед повторным запуском.
-          {:else if line.continuous && !line.requested && line.status === "off"}
-            Линия останется выключенной до вашего подтверждения. Отчёты
-            сохраняются в кабинете.
-          {:else if line.requested && line.status === "registered" && line.voice}
-            Ассистент принимает звонки. {#if line.continuous}После перезапуска
-              линия подключится автоматически.{:else}Результаты видит владелец
-              линии.{/if}
-          {:else if !line.requested && line.status === "pending"}
-            Новые звонки закрыты. Ждём завершения разговора и остановки АТС.
-          {:else}
-            Выделенная линия. Только входящие. Разговоры и отчёты расходуют
-            средства API.
-          {/if}
-        {:else}
-          Статус относится к локальной АТС. Снятие регистрации у оператора
-          проверяется отдельно. Входящие вызовы отклоняются. Исходящие вызовы и
-          платные модели отключены.
+    {#if editing && line.assignment}
+      <Fleet
+        assignment={line.assignment}
+        close={() => {
+          editing = false;
+          void refresh();
+        }}
+      />
+    {:else}
+      <section>
+        {#if line.assignment}<strong>{line.carrier} · {line.ingress}</strong
+          >{/if}
+        <h2 aria-live="polite">
+          {line.continuous
+            ? line.status === "off"
+              ? "Входящие выключены"
+              : (labels[line.status] ?? labels.unknown)
+            : line.inbound
+              ? "Входящие звонки"
+              : "Ehiweb"}
+        </h2>
+        {#if !line.continuous}
+          <p aria-live="polite">{labels[line.status] ?? labels.unknown}</p>
         {/if}
-      </p>
-      {#if confirm}
+        <p>
+          Голосовая служба · {line.voice ? "на связи" : "нет сигнала"}<br />
+          {#if line.assignment}
+            Версия команды · {line.revision}
+          {:else if line.continuous}
+            Мой Telegram · {telegram}
+          {:else}Версия команды · {line.revision}{/if}
+        </p>
         <p>
           {#if line.inbound}
-            {line.requested
-              ? "Закрыть приём и дождаться окончания текущего звонка?"
-              : "Разрешить ассистенту отвечать на этой линии с оплатой через API?"}
+            {#if line.conflict}
+              Проверьте оператора в настройках линии. {line.requested
+                ? "Отключите входящие до исправления."
+                : "Включение временно недоступно."}
+            {:else if line.verification}
+              Ожидаем две проверки владельца. До подтверждения доступен только
+              ввод цифр. Ассистент не слушает разговор.
+            {:else if line.continuous && line.assigned === false}
+              Проверьте назначение линии и настройки ассистента.
+            {:else if line.continuous && line.requested && ["failed", "blocked"].includes(line.status)}
+              Отключите входящие и проверьте настройки перед повторным запуском.
+            {:else if line.continuous && !line.requested && line.status === "off"}
+              Линия останется выключенной до вашего подтверждения. Отчёты
+              сохраняются в кабинете.
+            {:else if line.requested && line.status === "registered" && line.voice}
+              Ассистент принимает звонки. {#if line.continuous}После перезапуска
+                линия подключится автоматически.{:else}Результаты видит владелец
+                линии.{/if}
+            {:else if !line.requested && line.status === "pending"}
+              Новые звонки закрыты. Ждём завершения разговора и остановки АТС.
+            {:else}
+              Выделенная линия. Только входящие. Разговоры и отчёты расходуют
+              средства API.
+            {/if}
           {:else}
-            {line.requested
-              ? "Остановить выделенную АТС и снять регистрацию?"
-              : "Запустить регистрацию на выделенной линии?"}
+            Статус относится к локальной АТС. Снятие регистрации у оператора
+            проверяется отдельно. Входящие вызовы отклоняются. Исходящие вызовы
+            и платные модели отключены.
           {/if}
         </p>
-        <button
-          disabled={busy}
-          onclick={() =>
-            submit(
-              line?.requested
-                ? "rollback"
-                : line?.inbound
-                  ? "receive"
-                  : "start",
-            )}>Подтвердить</button
-        >
-        <button class="sub" onclick={() => (confirm = false)}>Отмена</button>
-      {:else}
-        <button
-          disabled={busy ||
-            pending ||
-            (!line.requested &&
-              (!line.voice ||
-                line.assigned === false ||
-                line.status !== "off"))}
-          onclick={() => (confirm = true)}
-          >{line.inbound
-            ? line.requested
-              ? "Отключить входящие"
-              : "Включить входящие"
-            : line.requested
-              ? "Откатить"
-              : "Запустить АТС"}</button
-        >
-        <button
-          class="sub"
-          disabled={busy || pending}
-          onclick={() => submit("logout")}>Выйти</button
-        >
-      {/if}
-    </section>
+        {#if confirm}
+          <p>
+            {#if line.inbound}
+              {line.requested
+                ? "Закрыть приём и дождаться окончания текущего звонка?"
+                : line.verification
+                  ? "Включить проверку номера? После двух подтверждений ассистент начнёт отвечать с оплатой через API."
+                  : "Разрешить ассистенту отвечать на этой линии с оплатой через API?"}
+            {:else}
+              {line.requested
+                ? "Остановить выделенную АТС и снять регистрацию?"
+                : "Запустить регистрацию на выделенной линии?"}
+            {/if}
+          </p>
+          <button
+            disabled={busy}
+            onclick={() =>
+              submit(
+                line?.requested
+                  ? "rollback"
+                  : line?.inbound
+                    ? "receive"
+                    : "start",
+              )}>Подтвердить</button
+          >
+          <button class="sub" onclick={() => (confirm = false)}>Отмена</button>
+        {:else}
+          <button
+            disabled={busy ||
+              pending ||
+              (!line.requested &&
+                (!line.voice ||
+                  line.assigned === false ||
+                  line.status !== "off"))}
+            onclick={() => (confirm = true)}
+            >{line.inbound
+              ? line.requested
+                ? "Отключить входящие"
+                : "Включить входящие"
+              : line.requested
+                ? "Откатить"
+                : "Запустить АТС"}</button
+          >
+          {#if line.assignment && !line.conflict}
+            <button
+              class="sub"
+              disabled={busy || confirm}
+              onclick={() => {
+                editing = true;
+                error = "";
+              }}>Настроить линию</button
+            >
+          {/if}
+          <button
+            class="sub"
+            disabled={busy || pending}
+            onclick={() => submit("logout")}>Выйти</button
+          >
+        {/if}
+      </section>
+    {/if}
   {:else if import.meta.env.VITE_SERVER_SITE === "1"}
     <a data-sveltekit-reload href="/admin">Войти в hellofor.me</a>
   {:else}

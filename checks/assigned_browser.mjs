@@ -18,17 +18,15 @@ try {
   page.setDefaultTimeout(12000);
   const login = async (index) => {
     await page.context().clearCookies();
-    await page
-      .context()
-      .addCookies([
-        {
-          url: origin,
-          name: "__Host-cs",
-          value: tokens[index],
-          secure: true,
-          httpOnly: true,
-        },
-      ]);
+    await page.context().addCookies([
+      {
+        url: origin,
+        name: "__Host-cs",
+        value: tokens[index],
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
   };
   const submit = async (assignment, revision, action = "receive") =>
     (
@@ -37,15 +35,22 @@ try {
         data: { action, assignment, revision },
       })
     ).status();
-  if (action === "read") {
+  if (action === "read" || action === "reread") {
     const messages = [];
     for (const i of [1, 2, 3, 4, 0]) {
       await login(i);
       const items = await (await page.request.get(url + "calls")).json();
-      assert.equal(items.length, i === 1 || i === 2 ? 1 : 0);
+      assert.equal(
+        items.length,
+        i === 1 || i === 2 || (action === "reread" && i === 3) ? 1 : 0,
+      );
       if (items.length) {
         const { id, summary } = items[0];
-        assert(summary.includes(i === 1 ? "Курьер" : "велосипед"));
+        assert(
+          summary.includes(
+            i === 1 ? "Курьер" : i === 2 ? "велосипед" : "библиотек",
+          ),
+        );
         messages.push(id);
       }
     }

@@ -19,7 +19,7 @@ from routes import expand, plan, review
 MEMBERS = [str(uuid4()) for _ in range(4)]
 
 
-def configure(base, keys, tmp):
+def configure(base, keys, tmp, managed=False):
     rows = [
         {
             "assignment": str(uuid4()),
@@ -32,7 +32,7 @@ def configure(base, keys, tmp):
         for i, (name, number) in enumerate([("alba", "1"), ("bravo", "9")])
     ]
     pins = plan(rows)
-    spec = expand(base, rows, keys)
+    spec = expand(base, rows, keys, managed)
     peer = spec["services"]["peer"]
     second = deepcopy(peer)
     second["environment"]["SIP_FIXTURE"] = secrets.token_hex(32)
@@ -46,6 +46,7 @@ def configure(base, keys, tmp):
         path.write_text(data)
         path.chmod(0o444)
 
+    write("verification", secrets.token_hex(32))
     write("inbound", json.dumps(pins))
     for i, pin in enumerate(pins):
         seed = (peer, second)[i]["environment"]["SIP_FIXTURE"]
@@ -60,13 +61,47 @@ def configure(base, keys, tmp):
             "password": hmac.digest(seed.encode(), b"line1A", "sha256").hex(),
         }.items():
             write(trunk + key, value)
+    if managed:
+        sys.path.insert(0, str(ROOT / "deploy/server/runtime"))
+        from inventory import prepare
+
+        prepare(
+            {
+                "sip": [
+                    {
+                        "id": pin["carrier"] + "-next",
+                        "ingress": pin["ingress"],
+                        "registrar": ("peer", "peer2")[i],
+                        "port": 5070,
+                        "username": "newlogin",
+                        "password": hmac.digest(
+                            p["environment"]["SIP_FIXTURE"].encode(),
+                            b"line1B",
+                            "sha256",
+                        ).hex(),
+                    }
+                    for i, (pin, p) in enumerate(zip(pins, (peer, second), strict=True))
+                ],
+                "openai": [
+                    {"id": name, "roles": [role], "key": "sk-synthetic-test-" + name}
+                    for name, role in [
+                        ("voice-next", "live"),
+                        ("reports-next", "report"),
+                    ]
+                ],
+            },
+            keys,
+            {pin["ingress"] for pin in pins},
+        )
+        for name in ("catalog", "alba_desk.sip", "bravo_desk.sip"):
+            (keys / name).chmod(0o444)
     path = tmp / "assigned.json"
     # Compose config already quotes shell dollars for a subsequent Compose read.
     path.write_text(json.dumps(spec))
     return path, rows
 
 
-def verify(base, actual, keys, rows, validate):
+def verify(base, actual, keys, rows, validate, managed=False):
     # Reverse only the changes individually checked here, then run all original gates.
     spec = deepcopy(actual)
     assert set(spec["networks"]) == {"edge", "carrier", "media", "carrier2", "media2"}
@@ -84,7 +119,16 @@ def verify(base, actual, keys, rows, validate):
             services[service]["healthcheck"] == base["services"][service]["healthcheck"]
         )
     pg = services["postgres"]["secrets"]
-    expected = set()
+    expected = {"verification"}
+    for consumer in ("api", "voice", "voice2"):
+        services[consumer]["secrets"].remove(
+            {"source": "verification", "target": "/run/secrets/verification"}
+        )
+    if managed:
+        services["api"]["secrets"].remove(
+            {"source": "catalog", "target": "/run/secrets/catalog"}
+        )
+        expected.add("catalog")
     for i, row in enumerate(rows):
         suffix = "2" if i else ""
         login = "gate_" + UUID(row["assignment"]).hex
@@ -106,6 +150,10 @@ def verify(base, actual, keys, rows, validate):
                 if mount["target"] == "/ownership":
                     assert mount["source"] == "ownership" + suffix
                     mount["source"] = "ownership"
+            if managed and name == "asterisk":
+                key = row["ingress"] + ".sip"
+                service["secrets"].remove({"source": key, "target": "/run/secrets/sip"})
+                expected.add(key)
             for secret in service.get("secrets", []):
                 target = secret["target"].split("/")[-1]
                 if target == "cs_voice":
@@ -194,6 +242,7 @@ def provision(sql, rows):
         == "1"
     )
     assert sql("select count(*) from assignments") == "2"
+    sql((ROOT / "deploy/server/runtime/fleet.sql").read_text())
     for row in rows:
         role = "gate_" + UUID(row["assignment"]).hex
         assert (
@@ -215,7 +264,7 @@ def provision(sql, rows):
     )
 
 
-def exercise(c, docker, inside, sql, until, project, rows):
+def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=None):
     tokens = []
     for sub in ("operator-lab", "m0", "m1", "m2", "m3"):
         token = secrets.token_urlsafe(32)
@@ -231,6 +280,17 @@ def exercise(c, docker, inside, sql, until, project, rows):
     ids = [row["assignment"] for row in rows]
 
     def ui(action):
+        fleet = action in (
+            "fleet",
+            "busy",
+            "restore",
+            "issue",
+            "confirm1",
+            "confirm2",
+            "resumed",
+            "stop",
+            "busy-old",
+        )
         result = c(
             "run",
             "--no-deps",
@@ -241,8 +301,17 @@ def exercise(c, docker, inside, sql, until, project, rows):
             "browser",
             "--input-type=module",
             "-e",
-            (ROOT / "checks/assigned_browser.mjs").read_text(),
-            stdin=json.dumps({"action": action, "tokens": tokens, "ids": ids}),
+            (
+                ROOT
+                / (
+                    "checks/fleet_browser.mjs"
+                    if fleet
+                    else "checks/assigned_browser.mjs"
+                )
+            ).read_text(),
+            stdin=json.dumps(
+                {"action": action, "tokens": tokens, "ids": ids, "managed": managed}
+            ),
             check=False,
         )
         if result.returncode:
@@ -253,10 +322,13 @@ def exercise(c, docker, inside, sql, until, project, rows):
                 flush=True,
             )
             raise AssertionError("browser")
+        if action == "issue":
+            assert re.fullmatch("[0-9]{6}", result.stdout)
+            return result.stdout
         for line in result.stdout.splitlines():
             width, raw = line.split()
             assert width in ("390", "1366")
-            (ROOT / ("routes-" + width + ".png")).write_bytes(
+            (ROOT / (("fleet-" if fleet else "routes-") + width + ".png")).write_bytes(
                 base64.b64decode(raw, validate=True)
             )
 
@@ -291,14 +363,27 @@ def exercise(c, docker, inside, sql, until, project, rows):
         project + "_live_ipc:/live",
         "-v",
         project + "_report_ipc:/report",
+        *(["-v", str(keys / "openai") + ":/run/secrets/openai:ro"] if managed else []),
         "-d",
         project + "-models",
+        *(["managed"] if managed else []),
     )
     until(lambda: all(status(i, 0, "off") for i in range(2)))
+    if managed:
+        ui("fleet")
+        until(lambda: status(0, 1, "off"))
     ui("start")
-    until(lambda: all(status(i, 1, "registered") for i in range(2)))
+    until(
+        lambda: (
+            status(0, 2 if managed else 1, "registered") and status(1, 1, "registered")
+        )
+    )
+    if managed:
+        ui("busy")
+        assert "newlogin line1 B " in inside("peer", "cat", "/tmp/registrar-confirmed")
     print("PASS two independent registrations through the operator UI", flush=True)
-    for i, suffix in enumerate(("", "2")):
+
+    def handset(i, suffix, digits=None):
         raw = inside("peer" + suffix, "cat", "/tmp/loopback-contact")
         did = rows[i]["did"]
         match = re.fullmatch(
@@ -320,12 +405,16 @@ def exercise(c, docker, inside, sql, until, project, rows):
             "python3",
             "-Bu",
             "/checks/server_phone.py",
-            str(i),
+            "verify" if digits else str(i),
             *(["pcma"] if i else []),
-            stdin=f"sip:{did}@127.0.0.1:5060;line=" + match[1],
+            stdin=f"sip:{did}@127.0.0.1:5060;line="
+            + match[1]
+            + (" " + digits if digits else ""),
             check=False,
         )
         if result.returncode:
+            if digits:
+                print("Verification state",sql("select direct,attempts,verified is not null from challenges c join assignments a on c.assignment=a.id"),flush=True)
             print(
                 "handset",
                 i,
@@ -333,7 +422,12 @@ def exercise(c, docker, inside, sql, until, project, rows):
                     -3:
                 ],
             )
-        assert result.returncode == 0 and "speech delivered 1" in result.stdout
+        assert result.returncode == 0
+        if not digits:
+            assert "speech delivered 1" in result.stdout
+
+    for i, suffix in enumerate(("", "2")):
+        handset(i, suffix)
         until(
             lambda i=i: (
                 sql(
@@ -365,20 +459,98 @@ def exercise(c, docker, inside, sql, until, project, rows):
                 == "t"
             )
             sql(f"update carrier_routes set carrier='bravo' where pin='{ids[1]}'")
-        until(lambda i=i: status(i, 2, "off"))
+        until(lambda i=i: status(i, 3 if managed and not i else 2, "off"))
         assert inside("peer" + suffix, "cat", "/tmp/registrar-confirmed").endswith(
-            "line1 A 0"
+            "line1 B 0" if managed and not i else "line1 A 0"
         )
         if not i:
             assert status(1, 1, "registered")
             # Drift in an offline service must not prevent withdrawal of a healthy one.
             sql(f"update carrier_routes set carrier='drift' where pin='{ids[0]}'")
+    if managed:
+        sql(f"update carrier_routes set carrier='alba' where pin='{ids[0]}'")
+        logs = docker("logs", project + "-relay").stdout
+        assert "used live voice-next" in logs and "used report reports-next" in logs
+        assert (
+            sql(
+                f"select rate='incoming-{ids[0]}-2' and estimate=143500 from budgets where ws='{MEMBERS[0]}'"
+            )
+            == "t"
+        )
+        sql(f"update slots set state='blocked' where ws='{MEMBERS[0]}'")
+        ui("busy-old")
+        sql(f"update slots set state='closed' where ws='{MEMBERS[0]}'")
+        assert (
+            sql(
+                f"select profile->>'live' from carrier_history where pin='{ids[0]}' and version=2"
+            )
+            == "voice-next"
+        )
+        ui("restore")
+        assert sql(f"select state from lines where ingress='alba_desk'") == "pending"
+        ui("resumed")
+        until(lambda: status(0, 7, "registered"))
+        assert (
+            "line1 A "
+            in inside("peer", "cat", "/tmp/registrar-confirmed").splitlines()[-1]
+        )
+        for stage in ("confirm1", "confirm2"):
+            print("Checking pending route",stage,flush=True)
+            handset(0, "", ui("issue"))
+            ui(stage)
+            assert sql("select count(*) from calls") == "2"
+            assert sql("select count(*) from pilot_reports") == "2"
+            assert sql("select count(*) from slots") == "2"
+        assert (
+            sql(
+                f"select profile is null and recipient<>pin and exists(select from incoming_ready where id=recipient) from carrier_routes where pin='{ids[0]}'"
+            )
+            == "t"
+        )
+        assert (
+            sql(
+                f"select profile->>'live' from pilot_reports where assignment='{ids[0]}'"
+            )
+            == "voice-next"
+        )
+        assert (
+            sql(
+                f"select ws from assignments where id=(select recipient from carrier_routes where pin='{ids[0]}')"
+            )
+            == MEMBERS[2]
+        )
+        print(
+            "PASS rotated PJSIP + both model roles, pinned pricing, rollback and quarantine",
+            flush=True,
+        )
     ui("read")
     assert sql("select count(*) from calls") == "2"
     assert sql("select count(*) from outbound_tasks where state<>'draft'") == "0"
     assert sql("select count(*) from jobs where kind='send'") == "0"
     assert sql("select count(*) from outbox") == "0"
     assert sql("select count(*) from jobs where state='done' and kind='summary'") == "2"
+    if managed:
+        handset(0, "")
+        until(
+            lambda: (
+                sql(
+                    f"select count(*) from calls where ws='{MEMBERS[2]}' and outcome='complete' and summary is not null"
+                )
+                == "1"
+            ),
+            42,
+        )
+        ui("reread")
+        assert (
+            sql(f"select estimate=200000 from budgets where ws='{MEMBERS[2]}'") == "t"
+        )
+        ui("stop")
+        until(lambda: status(0, 8, "off"))
+        assert sql("select count(*) from calls") == "3"
+        print(
+            "PASS direct and forwarded DTMF, third private report after reassignment, old IDs denied",
+            flush=True,
+        )
     assert sql("select not enabled and revision=0 from pilot_route") == "t"
     print(
         "PASS 4 members + separate operator, private reports, no Telegram, scoped withdrawal",
