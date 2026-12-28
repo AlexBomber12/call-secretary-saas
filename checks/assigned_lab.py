@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import subprocess as sp
@@ -384,6 +385,27 @@ def exercise(
             == "2"
         )
     )
+    ipc = ("-v", project + "_live_ipc:/live", "-v", project + "_report_ipc:/report")
+    owner = f"{os.geteuid()}:{os.getegid()}"
+    if managed and os.geteuid() != 0:
+        # The runner owns the 0400 snapshot, including rotations after boot.
+        # Initialize only the two disposable socket volumes before mounting keys.
+        docker(
+            "run",
+            "--rm",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--cap-add=CHOWN",
+            "--security-opt=no-new-privileges",
+            *ipc,
+            "--entrypoint",
+            "/bin/chown",
+            project + "-models",
+            owner,
+            "/live",
+            "/report",
+        )
     docker(
         "run",
         "--network",
@@ -395,12 +417,11 @@ def exercise(
         "--security-opt=no-new-privileges",
         "--pids-limit=32",
         "--memory=256m",
-        "-v",
-        project + "_live_ipc:/live",
-        "-v",
-        project + "_report_ipc:/report",
+        *ipc,
         *(
             [
+                "--user",
+                owner,
                 "-v",
                 str(keys / "openai") + ":/run/secrets/openai:ro",
                 "-v",

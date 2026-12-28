@@ -137,5 +137,13 @@ if __name__ == "__main__":
         Ledger("/report/fixture.sqlite", 2, 3) if sys.argv[1:] == ["ledger"] else None
     )
     if sys.argv[1:] == ["managed"]:
+        import os
+        from pathlib import Path
+
+        snapshot = Path("/run/provider/current")
+        assert snapshot.stat().st_uid == os.geteuid()
+        assert snapshot.stat().st_mode & 0o777 == 0o400
+        with snapshot.open("rb"):
+            pass
         ledger = Ledger("/report/fixture.sqlite", 3, 3)
     asyncio.run(serve(Local(), ledger))
