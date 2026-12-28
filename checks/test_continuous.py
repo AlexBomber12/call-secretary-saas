@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/server"))
 import continuous as stage
 import publish
+import service_boot
 import telegram_model
 import telegram_release as tg
 
@@ -33,9 +34,8 @@ class Continuous(unittest.TestCase):
         self.assertEqual(publish.ENV["HOME"], "/root")
 
     def test_standalone_bot(self):
-        files = ("compose", "site", "inbound", "services", "telegram", "standalone-bot")
         cmd = ["docker", "compose", "--env-file", "/dev/null", "--profile", "telegram"]
-        for name in files:
+        for name in service_boot.STANDALONE:
             cmd.extend(["-f", stage.HERE / "runtime" / (name + ".yaml")])
         with tempfile.TemporaryDirectory() as td:
             services = json.loads(

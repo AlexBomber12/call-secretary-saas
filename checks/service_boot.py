@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "deploy/server/runtime"
+STANDALONE = ("compose", "site", "inbound", "services", "telegram", "standalone-bot")
 
 
 def run(tmp):
@@ -32,7 +33,7 @@ def run(tmp):
         )
 
     files = []
-    for f in ("compose", "site", "inbound", "telegram", "services"):
+    for f in STANDALONE:
         files.extend(["-f", str(RUNTIME / (f + ".yaml"))])
     spec = json.loads(
         docker(
