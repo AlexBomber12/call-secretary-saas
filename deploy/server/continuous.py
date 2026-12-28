@@ -21,6 +21,7 @@ FOLDER = TREE.parent
 sys.path.insert(0, str(HERE))
 import telegram_release as tg
 import upgrade_login as login
+import managed
 
 need = tg.need
 TARGETS = {
@@ -67,6 +68,12 @@ def compose(p):
     for service in ("postgres", "witness"):
         roles[service] = {"restart": "unless-stopped"}
     files = {k: {"file": str(FOLDER / k)} for k in LOCAL}
+    if managed.enabled(FOLDER):
+        for name, reader in managed.READERS.items():
+            roles[name]["volumes"] = [
+                str(FOLDER / "readers" / reader) + ":/run/provider:ro"
+            ]
+        files.update({k: {"file": str(FOLDER / k)} for k in managed.FILES})
     out = FOLDER / "candidate.json"
     out.write_text(json.dumps({"services": roles, "secrets": files}))
     return cmd + [
@@ -78,6 +85,7 @@ def compose(p):
         HERE / "runtime/services.yaml",
         "-f",
         out,
+        *(["-f", HERE / "runtime/managed.yaml"] if managed.enabled(FOLDER) else []),
     ]
 
 
@@ -118,6 +126,11 @@ def validate(cfg):
         },
         "models": {"model-key", "model-limits"},
     }
+    if managed.enabled(FOLDER):
+        managed.validate(FOLDER, cfg)
+        secrets["asterisk"].remove("cs_gateway")
+        for role, extra in managed.ACCESS.items():
+            secrets[role].update(extra)
     for r, target in TARGETS.items():
         s = services[r]
         need(
@@ -146,11 +159,18 @@ def validate(cfg):
             )
             need(
                 {(v["source"], v["target"]) for v in s["volumes"]}
-                == {
-                    ("live_ipc", "/live"),
-                    ("report_ipc", "/report"),
-                    ("model_usage", "/state"),
-                },
+                == (
+                    {
+                        ("live_ipc", "/live"),
+                        ("report_ipc", "/report"),
+                        ("model_usage", "/state"),
+                    }
+                    | (
+                        {(str(FOLDER / "readers/openai"), "/run/provider")}
+                        if managed.enabled(FOLDER)
+                        else set()
+                    )
+                ),
                 "Unexpected model mounts",
             )
         else:
@@ -348,7 +368,7 @@ def admin_probe(p, expected):
         need(result.status == expected, "Admin command path check failed")
 
 
-def prepare(p):
+def prepare(p, named=False):
     warnings.simplefilter("error", getpass.GetPassWarning)
     need(sys.stdin.isatty(), "Run in an SSH terminal")
     compose(p)
@@ -379,6 +399,9 @@ def prepare(p):
         ).strip()
         need(did == getpass.getpass("Repeat DID (hidden): ").strip(), "Number mismatch")
         pin = route(user, did, bot)
+        if named:
+            pin["carrier"] = "ehiweb"
+    need(named == ("carrier" in pin), "Preparation profile changed")
     current = FOLDER / "model-key"
     prior = tg.ROOT / "keys/model-key"
     if current.exists():
@@ -406,6 +429,8 @@ def prepare(p):
             f.flush()
             os.fchmod(f.fileno(), mode)
             os.fsync(f.fileno())
+    if named and not managed.enabled(FOLDER):
+        managed.prepare(FOLDER)
     print("Line and key saved on SERVER. No model request. Registration off.")
 
 
@@ -426,6 +451,8 @@ def read_pin():
     owner, bot = metadata()
     expected = route(owner, pin["did"], bot)
     expected["assignment"] = str(uuid.UUID(pin["assignment"]))
+    if managed.enabled(FOLDER):
+        expected["carrier"] = "ehiweb"
     need(pin == expected, "Invalid stored route")
     return pin
 
@@ -456,6 +483,15 @@ def db(p, sql):
     )
     need(result.returncode == 0, "Incoming migration failed")
     return result.stdout.strip()
+
+
+def freeze(run, check_off):
+    run(["stop", "web", "api"])
+    try:
+        check_off()
+    except BaseException:
+        run(["start", "api", "web"])
+        raise
 
 
 def transaction(step):
@@ -499,10 +535,26 @@ def deploy(p, rollback=False):
     def policy(r):
         return inspect(r, "HostConfig.RestartPolicy.Name")
 
+    named = managed.enabled(FOLDER)
+    pin = read_pin() if named else None
+
     def check_off():
+        if (
+            named
+            and p.sql("select to_regclass('public.carrier_routes') is not null") == "t"
+        ):
+            need(
+                p.sql(managed.off(pin)) == "t",
+                "Disable the named route and wait for drain",
+            )
         need(
             p.sql(
-                "select to_regclass('public.carrier_routes') is null and count(*)=1 and bool_and(not enabled and status='off' and revision=applied) and not exists(select from slots where state<>'closed') and not exists(select from jobs where state in ('pending','running')) from pilot_route"
+                (
+                    "select "
+                    if named
+                    else "select to_regclass('public.carrier_routes') is null and "
+                )
+                + "count(*)=1 and bool_and(not enabled and status='off' and revision=applied) and not exists(select from slots where state<>'closed') and not exists(select from jobs where state in ('pending','running')) from pilot_route"
             )
             == "t",
             "Disable incoming in the admin panel and wait for drain",
@@ -511,7 +563,20 @@ def deploy(p, rollback=False):
     def verify(version):
         for attempt in range(12):
             try:
-                p.preflight()
+                if named and version == "new":
+                    need(p.sql(managed.off(pin, True)) == "t", "Gateway is not ready")
+                    need(
+                        p.sql(
+                            "select count(*)=1 from accounts where admin and not disabled and issuer='local:operator' and sub='"
+                            + metadata()[0]
+                            + "'"
+                        )
+                        == "t",
+                        "Owner changed",
+                    )
+                    check_off()
+                else:
+                    p.preflight()
                 admin_probe(p, 401 if version == "new" else 403)
                 login.verify(p)
                 interest_release.probe(p)
@@ -571,6 +636,16 @@ def deploy(p, rollback=False):
         elif name == "migrate":
             for sql in ("inbound.sql", "continuous.sql"):
                 db(p, (HERE / "runtime" / sql).read_text())
+            if named:
+                owner, bot = metadata()
+                need(
+                    p.sql(eligibility(owner, bot)) == "t", "Initial eligibility changed"
+                )
+                ids = p.sql(
+                    f"select id,ws from accounts where issuer='local:operator' and admin and not disabled and sub='{owner}'"
+                ).split("|")
+                need(len(ids) == 2, "Missing initial owner")
+                db(p, managed.migration(FOLDER, pin, *ids))
         elif name == "replace":
             for r in saved["restart"]:
                 docker("update", "--restart", "unless-stopped", saved["unchanged"][r])
@@ -591,6 +666,9 @@ def deploy(p, rollback=False):
         elif name == "verify":
             verify("new")
         elif name == "assign":
+            if named:
+                db(p, managed.unlock(pin))
+                return
             owner, bot = metadata()
             need(
                 p.sql(eligibility(owner, bot)) == "t",
@@ -624,13 +702,7 @@ def deploy(p, rollback=False):
                 )
             # Freeze web/API changes before stopping media. If a simultaneous
             # enable won, keep the active release operating and refuse rollback.
-            if rollback:
-                p.run(new + ["stop", "web", "api"])
-                try:
-                    check_off()
-                except BaseException:
-                    p.run(new + ["start", "api", "web"])
-                    raise
+            freeze(lambda command: p.run(new + command), check_off)
             p.run(new + ["stop", *roles])
             check_off()
             p.run(new + ["rm", "-s", "-f", "models"])
@@ -699,7 +771,7 @@ def main():
         "Wrong host or path",
     )
     need(
-        sys.argv[1:] in (["prepare"], ["install"], ["rollback"]),
+        sys.argv[1:] in (["prepare"], ["prepare-managed"], ["install"], ["rollback"]),
         "Choose prepare, install or rollback",
     )
     tg.FOLDER = tg.ROOT / "telegram-v1"
@@ -720,9 +792,9 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     p = login.previous()
-    if sys.argv[1] == "prepare":
+    if sys.argv[1] in ("prepare", "prepare-managed"):
         need(not (FOLDER / "recovery.json").exists(), "Release already attempted")
-        prepare(p)
+        prepare(p, sys.argv[1] == "prepare-managed")
     else:
         deploy(p, sys.argv[1] == "rollback")
 

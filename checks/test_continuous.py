@@ -50,6 +50,121 @@ class Continuous(unittest.TestCase):
                 ):
                     stage.validate(base)
 
+    def test_managed_candidate_scopes(self):
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(tg, "ROOT", Path(td)),
+            patch.object(tg, "FOLDER", Path(td)),
+            patch.object(publish, "DIR", Path(td) / "hello-v1"),
+            patch.object(stage, "FOLDER", Path(td)),
+        ):
+            root = Path(td)
+            telegram_model.render(root)
+            p = SimpleNamespace(
+                BASE=["docker", "compose", "--env-file", "/dev/null", "-p", "tgmodel"],
+                ENV={"PILOT_KEYS": str(root)},
+            )
+            pin = stage.route("operator-lab", "+390600001", "123456") | {
+                "carrier": "ehiweb"
+            }
+            (root / "inbound").write_text(json.dumps(pin))
+            stage.managed.prepare(root)
+            cmd = stage.compose(p)
+            base = json.loads(
+                subprocess.check_output(
+                    cmd + ["config", "--format", "json"], env=publish.ENV | p.ENV
+                )
+            )
+            stage.validate(base)
+            expected = {
+                "verification": {"voice", "api"},
+                "catalog": {"api"},
+                "openai": {"models"},
+                "ehiweb.sip": {"asterisk"},
+            }
+            for source, roles in expected.items():
+                self.assertEqual(
+                    {
+                        name
+                        for name, service in base["services"].items()
+                        if source in {v["source"] for v in service.get("secrets", [])}
+                    },
+                    roles,
+                )
+            self.assertNotIn(
+                "cs_gateway",
+                [v["source"] for v in base["services"]["asterisk"]["secrets"]],
+            )
+            with (
+                patch.dict(
+                    base["services"]["api"],
+                    {
+                        "secrets": base["services"]["api"]["secrets"]
+                        + [{"source": "openai", "target": "/run/secrets/openai"}]
+                    },
+                ),
+                self.assertRaises(RuntimeError),
+            ):
+                stage.validate(base)
+            with (
+                patch.dict(base["secrets"]["openai"], {"file": "/tmp/key"}),
+                self.assertRaises(RuntimeError),
+            ):
+                stage.validate(base)
+
+            for forbidden in (
+                root,
+                root / "ehiweb.sip",
+                root / "readers/openai/current",
+            ):
+                with (
+                    patch.dict(
+                        base["services"]["api"],
+                        {
+                            "volumes": base["services"]["api"]["volumes"]
+                            + [
+                                {
+                                    "type": "bind",
+                                    "source": str(forbidden),
+                                    "target": "/another",
+                                    "read_only": True,
+                                }
+                            ]
+                        },
+                    ),
+                    self.assertRaises(RuntimeError),
+                ):
+                    stage.validate(base)
+            with (
+                patch.dict(
+                    base["secrets"]["site-proof"], {"file": str(root / "ehiweb.sip")}
+                ),
+                self.assertRaises(RuntimeError),
+            ):
+                stage.validate(base)
+            active = root / "readers/openai/current"
+            active.chmod(0o444)
+            with self.assertRaises(RuntimeError):
+                stage.validate(base)
+
+    def test_lost_unlock_with_concurrent_activation(self):
+        events = []
+
+        def action(step):
+            if step == "assign":
+                raise TimeoutError("unlock acknowledgement lost")
+            if step == "restore":
+
+                def won():
+                    raise RuntimeError("enabled")
+
+                stage.freeze(lambda command: events.append(command), won)
+                events.append("stop voice")
+
+        with self.assertRaisesRegex(RuntimeError, "enabled"):
+            stage.transaction(action)
+        self.assertEqual(events, [["stop", "web", "api"], ["start", "api", "web"]])
+
     def test_restore(self):
         for failure in ("stop", "migrate", "replace", "verify", "assign"):
             events = []

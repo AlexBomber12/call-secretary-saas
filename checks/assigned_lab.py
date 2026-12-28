@@ -65,6 +65,10 @@ def configure(base, keys, tmp, managed=False):
         sys.path.insert(0, str(ROOT / "deploy/server/runtime"))
         from inventory import prepare
 
+        for name in ("catalog", "openai", "alba_desk.sip", "bravo_desk.sip"):
+            folder = keys / "readers" / name
+            folder.mkdir(parents=True)
+            folder.chmod(0o711)
         prepare(
             {
                 "sip": [
@@ -129,6 +133,19 @@ def verify(base, actual, keys, rows, validate, managed=False):
             {"source": "catalog", "target": "/run/secrets/catalog"}
         )
         expected.add("catalog")
+        for role, name in (
+            ("api", "catalog"),
+            ("asterisk", "alba_desk.sip"),
+            ("asterisk2", "bravo_desk.sip"),
+        ):
+            mounts = services[role]["volumes"]
+            reader = next(m for m in mounts if m["target"] == "/run/provider")
+            assert (
+                reader["source"] == str(keys / "readers" / name)
+                and reader["read_only"]
+                and reader["type"] == "bind"
+            )
+            mounts.remove(reader)
     for i, row in enumerate(rows):
         suffix = "2" if i else ""
         login = "gate_" + UUID(row["assignment"]).hex
@@ -222,11 +239,13 @@ def provision(sql, rows):
     # Verify a successful two-line batch without consuming the two identities.
     snapshot, _ = review(rows)
     script = (ROOT / "deploy/server/runtime/assigned.sql").read_text().rstrip()
-    assert script.endswith("commit;")
+    assert script.endswith("commit;\n\\endif")
     assert (
         sql(
             f"\\set operator_id {admin}\n\\set approved {approved}\n\\set assignments '{snapshot}'\n"
-            + script.removesuffix("commit;")
+            + "\\set managed_install 1\nbegin;\n"
+            + script
+            + "\n"
             + "select count(*) from assignments; rollback;"
         )
         == "2"
@@ -290,6 +309,7 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
             "resumed",
             "stop",
             "busy-old",
+            "retire",
         )
         result = c(
             "run",
@@ -327,6 +347,11 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
             return result.stdout
         for line in result.stdout.splitlines():
             width, raw = line.split()
+            if fleet and re.fullmatch(r"(form|admin)-(390|1366)", width):
+                (ROOT / (width + ".png")).write_bytes(
+                    base64.b64decode(raw, validate=True)
+                )
+                continue
             assert width in ("390", "1366")
             (ROOT / (("fleet-" if fleet else "routes-") + width + ".png")).write_bytes(
                 base64.b64decode(raw, validate=True)
@@ -363,13 +388,39 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
         project + "_live_ipc:/live",
         "-v",
         project + "_report_ipc:/report",
-        *(["-v", str(keys / "openai") + ":/run/secrets/openai:ro"] if managed else []),
+        *(
+            [
+                "-v",
+                str(keys / "openai") + ":/run/secrets/openai:ro",
+                "-v",
+                str(keys / "readers/openai") + ":/run/provider:ro",
+            ]
+            if managed
+            else []
+        ),
         "-d",
         project + "-models",
         *(["managed"] if managed else []),
     )
     until(lambda: all(status(i, 0, "off") for i in range(2)))
     if managed:
+        from inventory import prepare
+
+        # Publish one more generation after every container is already up.
+        prepare(
+            {
+                "sip": [],
+                "openai": [
+                    {
+                        "id": "after-boot",
+                        "key": "sk-synthetic-test-after-boot",
+                        "roles": ["report"],
+                    }
+                ],
+            },
+            keys,
+            {"alba_desk", "bravo_desk"},
+        )
         ui("fleet")
         until(lambda: status(0, 1, "off"))
     ui("start")
@@ -414,7 +465,13 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
         )
         if result.returncode:
             if digits:
-                print("Verification state",sql("select direct,attempts,verified is not null from challenges c join assignments a on c.assignment=a.id"),flush=True)
+                print(
+                    "Verification state",
+                    sql(
+                        "select direct,attempts,verified is not null from challenges c join assignments a on c.assignment=a.id"
+                    ),
+                    flush=True,
+                )
             print(
                 "handset",
                 i,
@@ -495,7 +552,7 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
             in inside("peer", "cat", "/tmp/registrar-confirmed").splitlines()[-1]
         )
         for stage in ("confirm1", "confirm2"):
-            print("Checking pending route",stage,flush=True)
+            print("Checking pending route", stage, flush=True)
             handset(0, "", ui("issue"))
             ui(stage)
             assert sql("select count(*) from calls") == "2"
@@ -546,6 +603,8 @@ def exercise(c, docker, inside, sql, until, project, rows, managed=False, keys=N
         )
         ui("stop")
         until(lambda: status(0, 8, "off"))
+        ui("retire")
+        assert sql("select count(*) from retired_accounts") == "1"
         assert sql("select count(*) from calls") == "3"
         print(
             "PASS direct and forwarded DTMF, third private report after reassignment, old IDs denied",

@@ -1,0 +1,18 @@
+# Only on the first named SERVER upgrade. Never grant the old gateway login to the new gateway.
+services:
+  api:
+    secrets: [verification, catalog]
+  voice:
+    secrets: [verification]
+  models:
+    secrets: [openai]
+  asterisk:
+    secrets: !override
+      - {source: named-gate, target: cs_gateway}
+      - registrar
+      - port
+      - username
+      - password
+      - inbound
+      - control
+      - {source: ehiweb.sip, target: sip}

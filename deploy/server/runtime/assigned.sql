@@ -1,6 +1,9 @@
 -- Requires inbound.sql + continuous.sql. No implicit recipient or gateway fallback.
 -- Input via psql variables operator_id (account UUID), assignments (canonical JSON), approved (review checksum).
+\if :{?managed_install}
+\else
 begin;
+\endif
 set local lock_timeout='4s';
 set local password_encryption='scram-sha-256';
 lock table pilot_route,lines,assignments in share row exclusive mode;
@@ -47,7 +50,11 @@ begin
    insert into carrier_routes(pin,carrier) values(item.assignment,item.carrier);
    -- Each gateway gets a new unprivileged login and a view of its row only.
    login := 'gate_'||replace(item.assignment::text,'-','');
-   password := pg_read_file('/run/secrets/'||login);
+   if to_regclass('pg_temp.installation_gate') is not null then
+      select secret into strict password from pg_temp.installation_gate g where g.login='gate_'||replace(item.assignment::text,'-','');
+   else
+      password := pg_read_file('/run/secrets/'||login);
+   end if;
    if password !~ '^[a-f0-9]{64}$' then raise exception 'invalid gateway key'; end if;
    execute format('create role %I login password %L',login,password);
    execute format('grant connect on database family to %I',login);
@@ -64,4 +71,7 @@ begin
    insert into audit(actor,action,target) values(actor,'incoming.assign',item.workspace);
  end loop;
 end $assign$;
+\if :{?managed_install}
+\else
 commit;
+\endif
