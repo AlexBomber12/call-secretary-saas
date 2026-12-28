@@ -1,8 +1,63 @@
 openapi: 3.1.0
-info: {title: hellofor.me private operator, version: 1.6.0}
+info: {title: hellofor.me private operator, version: 1.7.0}
 servers: [{url: /api/v1}]
 security: [{session: []}]
 components:
+  schemas:
+    Account:
+      type: string
+      pattern: '^[a-z][a-z0-9-]{0,47}$'
+      description: Server-staged generation, or default for the installation account
+    Price:
+      type: integer
+      minimum: 0
+      maximum: 200000
+      description: Estimated cost in micro-EUR
+    CarrierProfile:
+      type: object
+      additionalProperties: false
+      required: [sip, live, report, connect, minute, second, summary]
+      properties:
+        sip: {$ref: '#/components/schemas/Account'}
+        live: {$ref: '#/components/schemas/Account'}
+        report: {$ref: '#/components/schemas/Account'}
+        connect: {$ref: '#/components/schemas/Price'}
+        minute: {$ref: '#/components/schemas/Price'}
+        second: {$ref: '#/components/schemas/Price'}
+        summary: {$ref: '#/components/schemas/Price'}
+    FleetChange:
+      type: object
+      required: [assignment, revision, operation]
+      properties:
+        assignment: {type: string, format: uuid, description: Permanent route pin}
+        revision: {type: integer, minimum: 0}
+        operation: {enum: [configure, restore, release, assign, retire]}
+        kind: {enum: [sip, openai]}
+        handle: {$ref: '#/components/schemas/Account'}
+        profile: {$ref: '#/components/schemas/CarrierProfile'}
+        version: {type: integer, minimum: 0}
+        member: {type: string, format: uuid}
+        cleared: {const: true}
+        proof: {type: string}
+      additionalProperties: false
+      oneOf:
+        - properties: {operation: {const: retire}}
+          required: [kind, handle]
+        - properties: {operation: {const: configure}}
+          required: [profile]
+        - properties: {operation: {const: restore}}
+          required: [version]
+        - properties: {operation: {const: release}}
+        - properties: {operation: {const: assign}}
+          required: [member, cleared]
+    FleetReview:
+      type: object
+      required: [proof, profile, hold, revision]
+      properties:
+        revision: {type: integer}
+        proof: {type: string}
+        hold: {$ref: '#/components/schemas/Price'}
+        profile: {$ref: '#/components/schemas/CarrierProfile'}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: __Host-cs}
   parameters:
@@ -11,6 +66,84 @@ components:
   responses:
     denied: {description: Authentication, validation or dependency failure}
 paths:
+  /admin/fleet:
+    get:
+      summary: Read configured routes, public account handles, profile history and eligible members
+      responses:
+        '200':
+          description: Administrator only. Never returns SIP usernames or credentials.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catalog, routes, members]
+                properties:
+                  catalog:
+                    type: object
+                    properties:
+                      sip: {type: object, additionalProperties: {type: object, required: [ingress, registrar, port]}}
+                      live: {type: array, items: {$ref: '#/components/schemas/Account'}}
+                      report: {type: array, items: {$ref: '#/components/schemas/Account'}}
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      required: [assignment, revision, member, state, did, ingress, editable, profile, history]
+                      properties:
+                        assignment: {type: string, format: uuid}
+                        revision: {type: integer}
+                        member: {type: [string, 'null']}
+                        editable: {type: boolean}
+                        state: {type: string}
+                        did: {type: string}
+                        ingress: {type: string}
+                        profile: {$ref: '#/components/schemas/CarrierProfile'}
+                        history: {type: array, items: {type: object, required: [version, profile, at]}}
+                  members: {type: array, items: {type: object, required: [id, email, occupied]}}
+        default: {$ref: '#/components/responses/denied'}
+    post:
+      summary: Apply a reviewed change while the gateway is off
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {$ref: '#/components/parameters/origin'}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 16}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/FleetChange'}
+                - required: [proof]
+      responses:
+        '200':
+          description: New revision, still off. Read registration status separately.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FleetReview'}
+        '409': {description: Stale or replayed request, invalid state, or occupied line}
+        default: {$ref: '#/components/responses/denied'}
+  /admin/fleet/preview:
+    post:
+      summary: Check a change and calculate the reservation without applying
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {$ref: '#/components/parameters/origin'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/FleetChange'}
+                - not: {required: [proof]}
+      responses:
+        '200':
+          description: Operation bound to this administrator and line revision
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FleetReview'}
+        default: {$ref: '#/components/responses/denied'}
   /telegram/status:
     get:
       summary: Private state for this member. No chat identifiers or credentials.
@@ -153,6 +286,7 @@ paths:
                         revision: {type: integer, minimum: 0}
                         requested: {type: boolean}
                         assigned: {type: boolean}
+                        verification: {type: boolean}
                         voice: {type: boolean}
                         status: {enum: ['off', starting, registered, blocked, failed, unknown, pending]}
                   revision: {type: integer, minimum: 0}
@@ -161,7 +295,8 @@ paths:
                   status: {enum: ['off', starting, registered, blocked, failed, unknown, pending]}
                   voice: {type: boolean}
                   continuous: {type: boolean, description: Persistent mode restores only a confirmed registration of the same revision.}
-                  assigned: {type: boolean, description: Pinned assignment and assistant are active.}
+                  assigned: {type: boolean, description: Current recipient is eligible for the indicated admission mode.}
+                  verification: {type: boolean, description: Only DTMF verification is available for this recipient.}
         default: {$ref: '#/components/responses/denied'}
     post:
       parameters:

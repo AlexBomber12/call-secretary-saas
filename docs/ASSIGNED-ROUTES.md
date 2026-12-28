@@ -1,5 +1,7 @@
 # Assigned incoming routes · offline qualification
 
+For the opt-in managed profile, credential custody, pricing and reassignment see [provider administration](PROVIDER-ADMIN.md). The original route pin stays stable when a recipient changes. The workflow below describes the initial provisioner.
+
 V01, V04–V07, V16 and VQ04 are the wider gates. This increment exercises a subset, not their complete acceptance. Keep the existing single-line releases compatible. No operator credentials, production upgrade, outbound service, automatic number reuse or supplier requests.
 
 A pre-provisioned trunk has a stable, opaque ingress, carrier label, one Italian geographic DID and one exclusive assignment to a specific workspace. Neither ownership of an admin session nor a Telegram binding identifies the recipient. Each gateway has its own voice process, credential set, controller, ownership volume and media network. Use a single private site with an explicit allowlist of assignments. The assignment identifier and revision jointly identify an admin command. Never guess the first route for a write. Registration freshness and a working forwarding path remain different signals.
@@ -19,7 +21,7 @@ python3 -B checks/test_continuous.py
 python3 -B checks/pilot_runtime.py --continuous
 ```
 
-The operator API is [1.6](../deploy/server/runtime/openapi.yaml). GET on /api/v1/admin/pilot returns the old object on a legacy site and a routes array on a named installation. Each new entry identifies an assignment, carrier and opaque ingress. A POST requires that exact assignment, its last observed revision and receive or rollback. The UI freezes route selection while confirming. A stale selection never authorizes another line. Registration requests require fresh gateway and voice heartbeats, a matching DID and an enabled member. Missing rows show unavailable and do not prevent control of unrelated lines. When the configured carrier and database label diverge, the gateway withdraws, the voice process rejects admission and the panel reports a conflict. An operator can still disable that exact assignment and revision. A different carrier cannot be enabled through an old manifest.
+The operator API is [1.7](../deploy/server/runtime/openapi.yaml). GET on /api/v1/admin/pilot returns the old object on a legacy site and a routes array on a named installation. Each new entry identifies an assignment, carrier and opaque ingress. A POST requires that exact assignment, its last observed revision and receive or rollback. The UI freezes route selection while confirming. A stale selection never authorizes another line. Registration requests require fresh gateway and voice heartbeats, a matching DID and an enabled member. Missing rows show unavailable and do not prevent control of unrelated lines. When the configured carrier and database label diverge, the gateway withdraws, the voice process rejects admission and the panel reports a conflict. An operator can still disable that exact assignment and revision. A different carrier cannot be enabled through an old manifest.
 
 The trusted provisioner reviews the canonical JSON and checksum returned by review() in [routes.py](../deploy/server/routes.py). The reviewed bytes include workspace IDs. Only the sanitized plan goes to the API and each gateway/voice pair receives just its own entry. The SQL transaction checks the original digest again before applying the batch. A digest detects accidental changes and does not confer authority. Database administration remains privileged. No managed database credentials go to the browser. The legacy installer must not be used to roll back a named store.
 
@@ -29,7 +31,7 @@ The shared trusted voice application still uses cs_voice for its database connec
 
 ### Remaining release work
 
-- Add a guarded workflow for inventory, key activation and rate revisions. Today named routes are pre-provisioned. The hold is an internal estimate, not the carrier tariff.
+- Qualify each carrier account and the tariff against supplier receipts. Named web configuration manages pre-provisioned DIDs and staged key generations.
 - Integrate the named profile with the operator's reviewed deployment chain. Test migration from an occupied legacy installation, draining, quarantine and replacement without reusing the old authority. This rehearsal includes an unrelated draft and additive line provisioning, not a production migration.
-- Verify personal forwarding independently of SIP health, then qualify outbound and continuation on the same permission model. The isolated incoming profile never grants outbound access.
+- Verify real personal forwarding independently of SIP health, then qualify outbound and continuation on the same permission model. The isolated incoming profile never grants outbound access.
 - Repeat the full isolation, recovery and independent quality gates before expanding the pilot.
