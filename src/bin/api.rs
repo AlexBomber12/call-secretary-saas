@@ -863,7 +863,7 @@ async fn route(
                     .1
                     .into_owned();
                 out = val!(
-                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,started,outcome,summary,right(caller,2) as suffix from calls where ($1::uuid is null or (started,id)<(select started,id from calls where id=$1)) and strpos(lower(coalesce(summary,'')),lower($2))>0 order by started desc,id desc limit 30)r",
+                    "select coalesce(jsonb_agg(to_jsonb(r)),'[]') from (select id,started,outcome,summary,right(caller,2) as suffix from calls where ($1::uuid is null or arrival<(select arrival from calls where id=$1)) and strpos(lower(coalesce(summary,'')),lower($2))>0 order by arrival desc limit 30)r",
                     if cursor.is_empty() {
                         None
                     } else {

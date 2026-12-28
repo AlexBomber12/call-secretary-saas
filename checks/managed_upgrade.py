@@ -115,6 +115,13 @@ def run(root):
             time.sleep(0.5)
         else:
             raise RuntimeError("cluster not ready")
+        import telegram_release
+
+        # This temporary database initially has every migration. Emulate the
+        # previous API schema and run the actual Telegram installer SQL twice.
+        sql("alter table calls drop column arrival")
+        for _ in range(2):
+            sql(telegram_release.upgrade_sql())
         for file in ("inbound.sql", "continuous.sql"):
             sql((managed.HERE / "runtime" / file).read_text())
         operator, ws = str(uuid4()), str(uuid4())
@@ -160,6 +167,27 @@ def run(root):
         sql(f"set role {login}; update {login}.pilot_route set applied=2")
         assert sql(managed.off(pin)) == "t"
         print("PASS isolated initial migration, disabled before health, rollback fence")
+        # A committed call may have an earlier wall time than its predecessor.
+        # Roll the synthetic history back once the order and upgrade are verified.
+        seed = f"""insert into calls(ws,id,assignment,ver,settings,started,ended,summary)
+          select '{ws}',gen_random_uuid(),'{pin["assignment"]}',1,'{{}}',
+                 now()-n*interval '3 seconds',now(),n::text
+          from generate_series(1,3) as n order by n;"""
+        order = "select string_agg(summary,',' order by arrival desc) from calls;"
+        assert sql("begin;" + seed + order + "rollback;") == "3,2,1"
+        upgrade = (managed.HERE.parents[1] / "migrations/029_arrival.sql").read_text()
+        assert (
+            sql(
+                "begin;alter table calls drop column arrival;"
+                + seed
+                + upgrade
+                + upgrade
+                + order
+                + "rollback;"
+            )
+            == "1,2,3"
+        )
+        print("PASS clock reversal and historical order on repeated migration")
     finally:
         docker("rm", "-f", name, check=False)
         docker("image", "rm", name, check=False)

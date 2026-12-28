@@ -317,6 +317,14 @@ def prepare_models(p, commands):
         check_model(p, commands, v)
 
 
+def upgrade_sql():
+    # The current API needs both changes before the first login on backend 028.
+    base = (HERE / "runtime/telegram.sql").read_text().rstrip()
+    need(base.endswith("commit;"), "Unexpected Telegram migration")
+    order = (TREE / "migrations/029_arrival.sql").read_text()
+    return base.removesuffix("commit;") + order + "\ncommit;\n"
+
+
 def deploy(p, commands, http, rollback):
     receipt = FOLDER / "recovery.json"
     baseline = json.loads((ROOT / "backend-028/recovery.json").read_text())
@@ -402,7 +410,7 @@ def deploy(p, commands, http, rollback):
             guard()
         elif name == "migrate":
             p.run(commands["old"] + ["stop", "api"])
-            p.sql((HERE / "runtime/telegram.sql").read_text())
+            p.sql(upgrade_sql())
         elif name == "start":
             launch("new")
         elif name == "check":

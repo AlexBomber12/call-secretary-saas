@@ -13,6 +13,13 @@ from telegram_release import apply, identity, release_overlay
 
 
 class Release(unittest.TestCase):
+    def test_existing_database_gets_inbox_order(self):
+        migration = release.upgrade_sql()
+        self.assertIn("lock table pilot_route", migration)
+        self.assertIn("alter column arrival add generated always as identity", migration)
+        self.assertLess(migration.index("lock table pilot_route"), migration.index("lock table calls"))
+        self.assertTrue(migration.rstrip().endswith("commit;"))
+
     def test_api_only(self):
         for version in ["old", "new"]:
             overlay = release_overlay(version)

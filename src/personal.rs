@@ -93,7 +93,7 @@ async fn execute(tx: &mut Tx, w: Uuid, generation: Uuid, p: &V, history: bool) -
         let limit=a.get("limit").map_or(30,|v| v.as_i64().unwrap_or(0));
         ensure!((1..=30).contains(&limit));
         let query=if name=="list_messages"{
-            "select to_jsonb(r) from (select id,started,outcome,summary from calls where ($1::uuid is null or (started,id)<(select started,id from calls where id=$1)) order by started desc,id desc limit $2)r"
+            "select to_jsonb(r) from (select id,started,outcome,summary from calls where ($1::uuid is null or arrival<(select arrival from calls where id=$1)) order by arrival desc limit $2)r"
         }else{
             "select to_jsonb(r) from (select * from task_feedback where ($1::uuid is null or (created,id)<(select created,id from outbound_tasks where id=$1)) order by created desc,id desc limit $2)r"
         };
