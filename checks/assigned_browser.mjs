@@ -35,7 +35,30 @@ try {
         data: { action, assignment, revision },
       })
     ).status();
-  if (action === "read" || action === "reread") {
+  if (action === "clock") {
+    await login(3);
+    const list = async (cursor = "") => {
+      const result = await page.request.get(url + "calls", {
+        headers: { "X-Cursor": cursor },
+      });
+      assert.equal(result.status(), 200);
+      const rows = await result.json();
+      assert(rows.every((row) => !("arrival" in row)));
+      return rows;
+    };
+    const recent = await list();
+    assert.equal(recent.length, 30);
+    const older = await list(recent.at(-1).id);
+    assert.equal(older.length, 2);
+    const merged = [...recent, ...older];
+    assert.equal(new Set(merged.map((row) => row.id)).size, 32);
+    for (let n = 0; n < 31; n++)
+      assert.equal(merged[n].summary, "synthetic-" + (31 - n));
+    assert(Date.parse(recent[0].started) < Date.parse(recent[1].started));
+    await login(1);
+    assert.equal((await list()).length, 1);
+    assert.deepEqual(await list(recent.at(-1).id), []);
+  } else if (action === "read" || action === "reread") {
     const messages = [];
     for (const i of [1, 2, 3, 4, 0]) {
       await login(i);

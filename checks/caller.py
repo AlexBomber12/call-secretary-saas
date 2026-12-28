@@ -50,7 +50,7 @@ def verification_ack(msg, cid, tag):
 
 
 def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', teardown=None, probe=None,
-         *, contact=None, reject=None, pcma=False):
+         *, contact=None, reject=None, pcma=False, answered=None):
     if pcma and probe is None:
         raise ValueError("A-law requires a matching handset probe")
     if probe is not None and (code is not None or n is not None):
@@ -132,14 +132,19 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
         send("ACK", to, uri=uri)
         addr = (ip, int(re.search("m=audio (\\d+)", msg)[1]))
         start = time.monotonic()
+        if answered is not None:
+            answered[line] = start
         packet = 0
+        late_ms = 0
         ts = 20000
         media = bytearray()
         first = None
         rtp.setblocking(False)
 
         def frame(pt, body, t):
-            nonlocal packet, first
+            nonlocal packet, first, late_ms
+            if teardown is not None:
+                late_ms = max(late_ms, round(1000 * (time.monotonic() - start) - 20 * packet))
             rtp.sendto(
                 struct.pack("!BBHII", 128, pt, packet, t, 777 + line) + body, addr
             )
@@ -209,6 +214,7 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
         sent = time.monotonic()
         send("BYE", to, uri=uri)
         if teardown is not None:
+            remote_bye = False
             while True:
                 left = sent + 0.5 - time.monotonic()
                 assert left > 0, "SIP BYE acknowledgement deadline"
@@ -217,15 +223,22 @@ def call(line, code=None, n=None, gate=None, port=None, identity='anonymous', te
                     reply = sip.recv(8192).decode()
                 except TimeoutError:
                     raise AssertionError("SIP BYE not acknowledged") from None
+                if verification_ack(reply, cid, tag):
+                    remote_bye = True
                 if cid in reply and "2 BYE" in reply:
-                    assert reply.startswith("SIP/2.0 200"), reply[:14]
+                    # Fail even if the PBX hung up first. Keep only synthetic counters.
+                    assert reply.startswith("SIP/2.0 200"), (
+                        "handset BYE", line, n, reply[:11], remote_bye, len(media),
+                        round((sent - start) * 1000), "max pacing lag ms", late_ms,
+                    )
                     teardown[line] = (sent, time.monotonic() - sent)
                     break
         if code:
             return
         if n == None:
             return first
-        assert len(media) >= 800, ("missing return PCM", len(media))
+        assert len(media) >= 800, ("missing return PCM", len(media), "fixture", line, n,
+                                   "max pacing lag ms", late_ms)
         block = media[-800:]
         freq = sum(a < 128 <= b for a, b in zip(block, block[1:]))
         # Complete the period. Adjacent markers must never share a decision boundary.

@@ -663,6 +663,14 @@ def exercise(
             "PASS direct and forwarded DTMF, third private report after reassignment, old IDs denied",
             flush=True,
         )
+        # After the real call assertions, make a distinct pagination fixture.
+        sql(f"""insert into calls(ws,id,assignment,ver,settings,started,ended,summary)
+          select a.ws,gen_random_uuid(),a.id,a.ver,'{{}}', now()-n*interval '3 seconds',
+                 now(),'synthetic-'||n
+          from assignments a cross join generate_series(1,31) as n
+          where a.ws='{MEMBERS[2]}' and a.ended is null order by n""")
+        ui("clock")
+        print("PASS 31 reverse-clock fixtures and one call across two inbox pages")
     assert sql("select not enabled and revision=0 from pilot_route") == "t"
     print(
         "PASS 4 members + separate operator, private reports, scoped withdrawal",

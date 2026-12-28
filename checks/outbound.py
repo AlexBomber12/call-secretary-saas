@@ -37,6 +37,21 @@ def wait(check):
     raise AssertionError("outbound deadline")
 
 
+if os.getenv("OUTBOUND_LAB") == "compose":
+    # The preceding 33 triples and final singleton established this exact order.
+    # Require both MCP pages to match the private inbox even after a clock step.
+    first_page = tool(a, "list_messages", limit=30)
+    second_page = tool(a, "list_messages", cursor=first_page["next"], limit=30)
+    visible = first_page["items"] + second_page["items"]
+    assert len(visible) == 36 and not second_page.get("next")
+    assert [r["summary"] for r in visible[:34]] == [
+        f"marker-{n} / desk1" for n in range(99, -1, -3)
+    ]
+    assert len({r["id"] for r in visible}) == 36
+    assert all("arrival" not in r for r in visible)
+    assert tool(b, "list_messages", cursor=first_page["next"])["items"] == []
+    print("PASS MCP intake order across two pages and foreign cursor denial")
+
 # NANP fictional subscriber in the reserved 555-01xx range. The SIP leg
 # supplies the only geographic hint. Neither AI peer receives the digits.
 prefs = a.get(BASE+"assistant").json()

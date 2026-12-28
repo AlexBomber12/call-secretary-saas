@@ -181,21 +181,33 @@ if __name__ == "__main__":
             expected = []
             release_ms = []
             ack_ms = []
+            overlap_ms = []
             for j in range(34):
                 group = [(i, j * 3 + i - 1) for i in range(1, 4 if j < 33 else 2)]
                 gate = threading.Barrier(len(group))
                 teardown = {}
-                jobs = [pool.submit(call, i, None, n, gate, teardown=teardown) for i, n in group]
+                answered = {}
+                jobs = [pool.submit(call, i, None, n, gate, teardown=teardown, answered=answered) for i, n in group]
                 try:
                     times.extend(t.result() for t in jobs)
-                except WrongAudio:
-                    # Report only admission counts. Never retry or exclude a failed leg.
-                    print("FAIL audio, gateway failures", op.get(BASE+"admin/health",timeout=2).json()["failures"],flush=True)
+                except (AssertionError, TimeoutError):
+                    # Only low-cardinality counters. Never retry or exclude a failed leg.
+                    try:
+                        health = op.get(BASE + "admin/health", timeout=2).json()
+                        print("FAIL audio, batch", j + 1,
+                              {k: health[k] for k in ("active", "blocked", "failures")}, flush=True)
+                    except (requests.RequestException, KeyError, ValueError):
+                        print("FAIL audio, health unavailable", flush=True)
                     raise
                 # SIP BYE transmission alone does not establish that the previous
                 # three voice leases were released. A fourth leg is a separate test.
                 # Include BYE acknowledgement and the health query in the original limit.
                 assert len(teardown) == len(group)
+                if len(group) == 3:
+                    assert set(answered) == set(teardown) == {1, 2, 3}
+                    overlap = min(t for t, _ in teardown.values()) - max(answered.values())
+                    assert overlap > 0, ("no triple overlap", j + 1)
+                    overlap_ms.append(overlap * 1000)
                 sent = max(t for t, _ in teardown.values())
                 ack_ms.extend(1000 * delay for _, delay in teardown.values())
                 deadline = sent + 0.5
@@ -216,6 +228,8 @@ if __name__ == "__main__":
                 expected += group
                 if j % 5 == 0:
                     print("triples", j + 1, flush=True)
+            assert len(overlap_ms) == 33
+            print("PASS 33 concurrent triples, shortest SIP overlap ms", round(min(overlap_ms)))
             print("PASS 100 BYE acknowledgements, max ACK and batch teardown ms",
                   round(max(ack_ms)), round(max(release_ms)), flush=True)
             time.sleep(1)
@@ -241,7 +255,11 @@ if __name__ == "__main__":
                     assert rows[len(own)]["id"] == baseline[i]
                 for row, n in zip(rows, reversed(own)):
                     marker = f"marker-{n} / desk{i}"
-                    assert row["summary"] == marker and row["outcome"] == "complete"
+                    assert row["summary"] == marker and row["outcome"] == "complete", (
+                        "owner result", i, n, row["outcome"], "summary matches",
+                        row["summary"] == marker, "transcript matches",
+                        s.get(BASE + "calls/" + row["id"]).json().get("transcript") == [marker],
+                    )
                     path = BASE + "calls/" + row["id"]
                     assert s.get(path).json()["transcript"] == [marker]
                     for k in owners:
