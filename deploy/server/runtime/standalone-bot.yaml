@@ -1,0 +1,13 @@
+# Only for first installation. Existing Telegram releases already define this service.
+services:
+  bot:
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 256m
+    network_mode: bridge
+    profiles: [telegram]
+    build: {context: ../../.., dockerfile: deploy/server/Dockerfile, target: telegramrelay}
+    volumes: [telegram_ipc:/bot]

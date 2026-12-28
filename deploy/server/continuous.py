@@ -77,8 +77,6 @@ def compose(p):
     out = FOLDER / "candidate.json"
     out.write_text(json.dumps({"services": roles, "secrets": files}))
     return cmd + [
-        "--profile",
-        "telegram",
         "-f",
         HERE / "runtime/inbound.yaml",
         "-f",
@@ -94,6 +92,22 @@ def validate(cfg):
     need(
         set(services) == set(tg.UNCHANGED) | {"web", "api", "bot", "models"},
         "Unexpected project",
+    )
+    bot = services["bot"]
+    mounts = bot.get("volumes", [])
+    need(
+        bot.get("image") == "cs-operator-bot:tg1-new"
+        and bot.get("network_mode") == "bridge"
+        and bot.get("read_only") is True
+        and bot.get("cap_drop") == ["ALL"]
+        and bot.get("security_opt") == ["no-new-privileges:true"]
+        and not any(bot.get(k) for k in ("privileged", "cap_add", "ports", "secrets"))
+        and len(mounts) == 1
+        and mounts[0].get("type") == "volume"
+        and mounts[0].get("source") == "telegram_ipc"
+        and mounts[0].get("target") == "/bot"
+        and not mounts[0].get("read_only"),
+        "Telegram boundary",
     )
     nets = {
         "web": {"edge", "site_origin"},

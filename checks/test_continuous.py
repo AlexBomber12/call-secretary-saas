@@ -32,6 +32,24 @@ class Continuous(unittest.TestCase):
         self.assertNotIn("DOCKER_HOST", env)
         self.assertEqual(publish.ENV["HOME"], "/root")
 
+    def test_standalone_bot(self):
+        files = ("compose", "site", "inbound", "services", "telegram", "standalone-bot")
+        cmd = ["docker", "compose", "--env-file", "/dev/null", "--profile", "telegram"]
+        for name in files:
+            cmd.extend(["-f", stage.HERE / "runtime" / (name + ".yaml")])
+        with tempfile.TemporaryDirectory() as td:
+            services = json.loads(
+                subprocess.check_output(
+                    cmd + ["config", "--format", "json"],
+                    env=telegram_model.compose_env({"PILOT_KEYS": td}),
+                )
+            )["services"]
+        for name in ("bot", "models"):
+            self.assertEqual(services[name]["security_opt"], ["no-new-privileges:true"])
+        self.assertEqual(services["bot"]["build"]["target"], "telegramrelay")
+        self.assertEqual(services["bot"]["volumes"][0]["source"], "telegram_ipc")
+        self.assertFalse(services["bot"].get("secrets"))
+
     def test_isolation(self):
         with (
             tempfile.TemporaryDirectory() as td,
@@ -54,7 +72,18 @@ class Continuous(unittest.TestCase):
                 )
             )
             stage.validate(base)
+            current = json.loads(
+                subprocess.check_output(
+                    tg.compose(p)["new"] + ["config", "--format", "json"],
+                    env=telegram_model.compose_env(p.ENV),
+                )
+            )
+            self.assertEqual(base["services"]["bot"], current["services"]["bot"])
             for role, change in [
+                ("bot", {"security_opt": ["no-new-privileges:true"] * 2}),
+                ("bot", {"cap_drop": []}),
+                ("bot", {"volumes": []}),
+                ("bot", {"secrets": [{"source": "model-key"}]}),
                 ("api", {"ports": [{"target": 80}]}),
                 ("asterisk", {"network_mode": "host"}),
                 ("models", {"command": ["other"]}),

@@ -1,26 +1,18 @@
-# Explicit separate provider processes. Never loaded by the rehearsal.
-x-service: &service
-  read_only: true
-  restart: unless-stopped
-  cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
-  pids_limit: 32
-  mem_limit: 256m
-  network_mode: bridge
+# Model relay only. Never loaded by the rehearsal.
 services:
   models:
-    <<: *service
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 256m
+    network_mode: bridge
     build: {context: ../../.., dockerfile: deploy/server/Dockerfile, target: inboundrelay}
     command: [service]
     volumes: [live_ipc:/live, report_ipc:/report, model_usage:/state]
     secrets: [model-key, model-limits]
-  bot:
-    <<: *service
-    profiles: [telegram]
-    build: {context: ../../.., dockerfile: deploy/server/Dockerfile, target: telegramrelay}
-    volumes: [telegram_ipc:/bot]
 volumes:
-  telegram_ipc: {}
   model_usage: {}
 secrets:
   model-key: {file: "${PILOT_KEYS:?private directory required}/model-key"}

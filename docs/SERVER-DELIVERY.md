@@ -92,10 +92,12 @@ under the database owner. For Telegram also apply runtime/telegram.sql. The latt
 lets a failed, never provisioned Telegram slot initialize on the next boot.
 Ensure both the API and
 the voice release are current. From deploy/server/runtime the opt-in manifests
-are compose.yaml, site.yaml, inbound.yaml, services.yaml and telegram.yaml, with
-the telegram profile. Preserve existing identity, tunnel, gateway, site lock
+are compose.yaml, site.yaml, inbound.yaml, services.yaml, telegram.yaml and
+standalone-bot.yaml with the telegram profile for a new installation. An existing
+Telegram release already defines the bot. Its upgrade inherits that definition
+and omits standalone-bot.yaml. Preserve identity, tunnel, gateway, site lock
 and credential overlays. This list describes composition, not a command to
-replace an existing deployment. Omit telegram.yaml and the telegram profile
+replace an existing deployment. Omit telegram.yaml, standalone-bot.yaml and the telegram profile
 if notifications are not desired. The service processes have separate IPC mounts
 and no inbound ports. Only their code may contact fixed HTTPS/WSS provider origins.
 The bridge is not a network-level destination allowlist. Keep egress policies
