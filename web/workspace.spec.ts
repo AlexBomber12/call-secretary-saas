@@ -80,7 +80,28 @@ async function fixture(page: Page, admin: boolean, chat?: { active: boolean }) {
     "admin/audit": [{ created: time, action: "preview" }],
     "admin/sip": [],
     "admin/invitations": [],
-    "admin/charges": [],
+    "admin/charges": [
+      {
+        id: "a5f4e3bf-47af-4240-8d16-0b6557000001",
+        state: "closed",
+        started: time,
+        rate: "incoming-sample",
+        currency: "EUR",
+        live_usd: 50000,
+        astra_usd: null,
+        unpriced: 1,
+        active_ms: 60000,
+        reserved_eur: 200000,
+        estimate: 200000,
+        input: 0,
+        output: 0,
+        receipts: 1,
+        invoiced: 0,
+        openai: 0,
+        carrier: 0,
+        budget: 200000,
+      },
+    ],
     "admin/config": [],
     "admin/vault": [],
   };
@@ -89,6 +110,14 @@ async function fixture(page: Page, admin: boolean, chat?: { active: boolean }) {
       path = new URL(req.url()).pathname.slice(8);
     if (req.method() !== "GET") {
       writes.push([req.method(), path, req.postDataJSON()]);
+      if (path === "admin/charges/preview")
+        return r.fulfill({
+          json: {
+            invoiced: req.postDataJSON().amount,
+            budget: 200000,
+            proof: "sample-proof",
+          },
+        });
       if (path === "tasks/t0/confirm")
         Object.assign(tasks[0], {
           state: "completed",
@@ -346,6 +375,35 @@ for (const width of [360, 1280]) {
     expect(writes).toEqual([]);
   });
 }
+
+test("operator separates reservations, incomplete usage and euro invoice drafts", async ({
+  page,
+}) => {
+  const writes = await fixture(page, true);
+  await page.locator("header select").selectOption("ru");
+  await expect(page.locator("[data-admission]")).toContainText(
+    "Внутренний учёт",
+  );
+  await page.locator("[data-panel=charges]").click();
+  await expect(page.locator("[data-incomplete]")).toContainText("1");
+  await expect(page.locator("[data-estimate] strong")).not.toContainText("$");
+  await expect(page.locator("[data-estimate]")).toContainText("Astra · —");
+  await page.locator("[data-invoice=reference]").fill("sample-invoice");
+  const field = page.locator("[data-invoice=amount]");
+  await field.fill("0.0000001");
+  await expect(page.locator("[data-invoice=preview]")).toBeDisabled();
+  await field.fill("0,000405");
+  await page.locator("[data-invoice=preview]").click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual([
+    "POST",
+    "admin/charges/preview",
+    expect.objectContaining({ amount: 405, currency: "EUR" }),
+  ]);
+  await page.locator("[data-invoice=apply]").waitFor();
+  await field.fill("0.000406");
+  await expect(page.locator("[data-invoice=apply]")).toHaveCount(0);
+});
 
 test("line clearance belongs to one number and expires on refresh", async ({
   page,
