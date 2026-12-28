@@ -302,13 +302,13 @@ click("[data-panel=charges]")
 wait("document.querySelector('[data-charge]')!==null")
 assert js("document.querySelector('[data-bill-call]').value.length===36")
 assert not js("document.body.innerText.includes('marker-42')")
-js("""for(const [k,v] of [['reference','receipt-demo-001'],['amount','405']]){
+js("""for(const [k,v] of [['reference','receipt-demo-001'],['amount','0.000405']]){
  const el=document.querySelector('[data-invoice='+k+']'); el.value=v; el.dispatchEvent(new Event('input',{bubbles:true}))
 }""")
 select_value("[data-bill-provider]", "carrier")
 assert js("document.querySelector('[data-invoice=reference]').value===''")
 select_value("[data-bill-provider]", "openai")
-js("""for(const [k,v] of [['reference','receipt-demo-001'],['amount','405']]){
+js("""for(const [k,v] of [['reference','receipt-demo-001'],['amount','0.000405']]){
  const el=document.querySelector('[data-invoice='+k+']'); el.value=v; el.dispatchEvent(new Event('input',{bubbles:true}))
 }""")
 click("[data-invoice=preview]")

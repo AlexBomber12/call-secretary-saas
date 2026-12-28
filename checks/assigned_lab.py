@@ -359,7 +359,7 @@ def exercise(
             return result.stdout
         for line in result.stdout.splitlines():
             width, raw = line.split()
-            if fleet and re.fullmatch(r"(form|admin)-(390|1366)", width):
+            if re.fullmatch(r"(form|admin|fees|member)-(390|1366)", width):
                 (ROOT / (width + ".png")).write_bytes(
                     base64.b64decode(raw, validate=True)
                 )
@@ -563,6 +563,15 @@ def exercise(
         assert (
             sql(
                 f"select rate='incoming-{ids[0]}-2' and estimate=143500 from budgets where ws='{MEMBERS[0]}'"
+            )
+            == "t"
+        )
+        # Live 10 s, Astra 40 in / 30 out. One currency per supplier.
+        assert (
+            sql(
+                f"select live_usd=8334 and astra_usd=1520 and unpriced=0 "
+                f"and (select s.initial_hold from slots s where s.id=charges.id)=143500 "
+                f"from charges where ws='{MEMBERS[0]}'"
             )
             == "t"
         )

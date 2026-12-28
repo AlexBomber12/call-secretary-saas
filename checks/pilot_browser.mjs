@@ -108,6 +108,10 @@ try {
    await page.locator("[data-email=code]").fill("314159");
    await page.locator("[data-email=verify]").click();
    await page.locator("[data-admin=members]").waitFor();
+   await page.locator(".account").click();
+   await page.locator("[data-page='13']").click();
+   await page.locator("[data-bot]").waitFor();
+   await page.locator("[data-methods] [data-google-status]").waitFor();
    await page.goto(origin);
    await page.locator(".account").click();
    await page.locator("[data-page='13']").click();

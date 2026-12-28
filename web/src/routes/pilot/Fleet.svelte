@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { euroPattern, microEuro, cash } from "../../money";
   let { assignment, close }: { assignment: string; close: () => void } =
     $props();
   const charges = {
-    connect: "Соединение",
-    minute: "Минута SIP",
-    second: "Секунда голоса",
-    summary: "Один отчёт",
+    connect: "Базовый резерв, €",
+    minute: "За начатую минуту SIP, €",
+    second: "За секунду голоса, €",
+    summary: "За отчёт, €",
   };
   type Cost = keyof typeof charges;
   type Profile = Record<Cost, number> & {
@@ -51,13 +52,24 @@
   const owner = $derived(data?.members.find((m) => m.id === line?.member));
   const roles = ["sip", "live", "report"] as const;
   const keys = Object.keys(charges) as Cost[];
-  const label = (key: string) => (key === "default" ? "При установке" : key);
-  const money = (x: number) =>
-    (x / 1000000).toLocaleString("ru-RU", {
-      style: "currency",
-      currency: "EUR",
-      maximumFractionDigits: 6,
-    });
+  const sipName = $derived(
+    line?.ingress === "ehiweb"
+      ? "Ehiweb · основной"
+      : (line?.ingress ?? "SIP") + " · основной",
+  );
+  const label = (key: string, role = "sip") =>
+    key === "default"
+      ? role === "sip"
+        ? sipName
+        : "OpenAI · основной проект"
+      : key;
+  const money = (x: number) => cash(x, "ru-RU");
+  let amounts = $state<Record<Cost, string>>({
+    connect: "",
+    minute: "",
+    second: "",
+    summary: "",
+  });
   async function request(extra: string, payload?: object) {
     const response = await fetch("/api/v1/admin/fleet" + extra, {
       method: payload ? "POST" : "GET",
@@ -89,6 +101,7 @@
       data = snapshot;
       line = row;
       profile = { ...row.profile };
+      for (const k of keys) amounts[k] = String(row.profile[k] / 1_000_000);
     } catch {
       error = "Линия недоступна. Обновите данные или вернитесь к списку.";
     } finally {
@@ -102,6 +115,8 @@
     if (waiting || !line || !line.editable) return;
     waiting = true;
     error = "";
+    if (profile && operation === "configure")
+      for (const k of keys) profile[k] = microEuro(amounts[k]);
     const action = {
       assignment,
       revision: line.revision,
@@ -127,7 +142,7 @@
       const code = e instanceof Error ? e.message : "";
       error =
         code === "422"
-          ? "Проверьте доступы и цены. Оценка за звонок должна быть от 1 до 200 000 микроевро."
+          ? "Проверьте доступы и цены. Резерв на звонок должен быть больше нуля и не превышать 0,20 €."
           : code === "409"
             ? "Данные устарели, ключ ещё используется или настройки не изменились."
             : "Не удалось установить результат. Обновите данные перед новой попыткой.";
@@ -198,7 +213,7 @@
             <label
               >SIP-аккаунт
               <select bind:value={profile.sip}
-                ><option value="default">При установке</option>
+                ><option value="default">{sipName}</option>
                 {#each Object.entries(data.catalog.sip) as [id, item]}
                   {#if item.ingress === line.ingress}<option value={id}
                       >{id} · {item.registrar}:{item.port}</option
@@ -211,7 +226,7 @@
                 >Голос · GPT Live 1.2
                 <select bind:value={profile.live}>
                   {#each ["default", ...data.catalog.live] as name}<option
-                      value={name}>{label(name)}</option
+                      value={name}>{label(name, "ai")}</option
                     >{/each}
                 </select></label
               >
@@ -219,7 +234,7 @@
                 >Отчёт · Astra
                 <select bind:value={profile.report}>
                   {#each ["default", ...data.catalog.report] as name}<option
-                      value={name}>{label(name)}</option
+                      value={name}>{label(name, "ai")}</option
                     >{/each}
                 </select></label
               >
@@ -228,20 +243,37 @@
               Здесь доступны ключи, подготовленные на сервере. Смена ключа
               действует со следующего запуска линии.
             </p>
-            <h3>Тариф в микроевро</h3>
-            <p class="note">10 000 = 0,01 €. Используем для оценки расходов.</p>
+            <h3>OpenAI Standard</h3>
+            <p class="tariff">
+              GPT Live 1.2 · $0,05 за минуту аудио, посекундно.<br />
+              Astra 6.3 · $8 за вход и $40 за выход на 1 млн токенов. Чтение кэша
+              $0,40, запись на 30 минут $10.
+            </p>
+            {#if line.ingress === "ehiweb" && profile.sip === "default"}
+              <h3>Ehiweb · условия VivaVox Free</h3>
+              <p class="tariff">
+                Отдельная цена за входящую минуту не указана. После 30 дней
+                нужно пополнить счёт. Если исходящие за месяц меньше 2 €, за
+                номер списывают 1 €.
+              </p>
+            {/if}
+            <h3>Резерв на звонок</h3>
+            <p class="note">
+              До 0,20 € на 245 секунд и отчёт. Резерв не списывается. Расходы
+              OpenAI считаются отдельно по данным сессии.
+            </p>
             <div class="grid">
               {#each keys as key}
                 <label
                   >{charges[key]}<input
                     name={key}
-                    type="number"
-                    min="0"
-                    max="200000"
-                    step="1"
-                    inputmode="numeric"
+                    type="text"
+                    pattern={euroPattern}
+                    inputmode="decimal"
+                    maxlength="11"
+                    title="Сумма в евро, до 6 знаков после запятой"
                     required
-                    bind:value={profile[key]}
+                    bind:value={amounts[key]}
                   /></label
                 >
               {/each}
@@ -327,9 +359,9 @@
               <dt>{["SIP", "OpenAI · голос", "OpenAI · отчёт"][i]}</dt>
               <dd>
                 {#if line.profile[k] !== review.profile[k]}<s
-                    >{label(line.profile[k])}</s
+                    >{label(line.profile[k], k)}</s
                   > →
-                {/if}{label(review.profile[k])}
+                {/if}{label(review.profile[k], k)}
               </dd>
             {/each}
             {#each keys as k}
@@ -343,7 +375,7 @@
             {/each}
           </dl>
           <p class="total">
-            Оценка на звонок <strong>{money(review.hold)}</strong>
+            Резерв на звонок <strong>{money(review.hold)}</strong>
           </p>
           <p class="note">
             Расчёт на 245 секунд и один отчёт. Фактические суммы сверяются со
@@ -422,6 +454,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
     gap: 0.15rem 1rem;
+  }
+  .tariff {
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
   }
   fieldset {
     margin: 0;

@@ -119,7 +119,20 @@ try {
       assert.equal(r.status(), 200);
     }
   } else if (action === "fleet") {
+    const fees = origin + "/api/v1/admin/line-fees";
+    const submitFee = async (data, apply = false) =>
+      page.request.post(fees + (apply ? "" : "/preview"), {
+        headers: { origin, "x-csrf": "1", "idempotency-key": randomUUID() },
+        data,
+      });
     await login(1);
+    assert.equal((await page.request.get(fees)).status(), 403);
+    assert.equal(
+      (await (await page.request.get(origin + "/api/v1/line")).json())
+        .registration,
+      "off",
+    );
+    assert.equal((await submitFee({}, true)).status(), 403);
     assert.equal((await page.request.get(url)).status(), 403);
     await post(body(0, "release"), false, 403);
     await login(0);
@@ -170,12 +183,69 @@ try {
           );
       }
     };
+    await page.locator('[data-panel="charges"]').click();
+    const fee = page.locator("[data-line-fee]");
+    const lineId = await fee.locator("select").inputValue();
+    const row = {
+      line: lineId,
+      period: "2025-11",
+      amount: 1000000,
+      reference: "sample-line-01",
+      currency: "EUR",
+    };
+    assert.equal(
+      (await submitFee({ ...row, period: "2025-13" })).status(),
+      422,
+    );
+    assert.equal((await submitFee({ ...row, amount: -1 })).status(), 422);
+    const plan = await (await submitFee(row)).json();
+    assert.equal(
+      (
+        await submitFee({ ...row, amount: 0, proof: plan.proof }, true)
+      ).status(),
+      409,
+    );
+    await fee.locator("[name=period]").fill(row.period);
+    await fee.locator("[name=amount]").fill("1,00");
+    await fee.locator("[name=reference]").fill(row.reference);
+    await fee.locator("[data-review]").click();
+    await fee.locator("[data-record]").waitFor();
+    await capture("fees-");
+    page.once("dialog", (dialog) => dialog.accept());
+    await fee.locator("[data-record]").click();
+    await page.locator("[data-receipt='2025-11']").waitFor();
+    assert.equal(
+      (await submitFee({ ...row, reference: "other-reference" })).status(),
+      409,
+    );
+    assert.equal(
+      (await submitFee({ ...row, period: "2025-10" })).status(),
+      409,
+    );
+    const waived = {
+      ...row,
+      period: "2025-10",
+      amount: 0,
+      reference: "sample-line-02",
+    };
+    const waiver = await (await submitFee(waived)).json();
+    assert.equal(
+      (await submitFee({ ...waived, proof: waiver.proof }, true)).status(),
+      200,
+    );
+    const rows = await (await page.request.get(fees)).json();
+    assert.deepEqual(
+      rows.map((x) => x.amount),
+      [1000000, 0],
+    );
+    assert(!JSON.stringify(rows).includes(row.reference));
     await page.locator('[data-panel="numbers"]').click();
     await page.locator('a.pilot-link[href="/pilot"]').waitFor();
     assert.equal(
       await page.getByText("Номер назначен", { exact: true }).count(),
       2,
     );
+    assert.equal(await page.locator("[data-registration=off]").count(), 2);
     await capture("admin-");
     await page.locator('a.pilot-link[href="/pilot"]').click();
     await page.waitForURL(origin + "/pilot");
@@ -183,12 +253,20 @@ try {
     await button("Настроить линию").click();
     const form = page.locator("[data-fleet]");
     await form.getByLabel("SIP-аккаунт").waitFor();
+    await form.getByText("OpenAI Standard", { exact: true }).waitFor();
+    assert.equal(await form.locator("input[name=connect]").inputValue(), "0.2");
+    assert.equal(await form.getByText("При установке").count(), 0);
+    await form.locator("input[name=connect]").fill("0.0000001");
+    assert.equal(await form.locator("input[name=connect]:invalid").count(), 1);
+    await form.locator("input[name=connect]").fill("0,20");
     await capture("form-");
     await form.getByLabel("SIP-аккаунт").selectOption("alba-next");
     await form.getByLabel("Голос · GPT Live 1.2").selectOption("voice-next");
     await form.getByLabel("Отчёт · Astra").selectOption("reports-next");
     for (const k of ["connect", "minute", "second", "summary"])
-      await form.locator('input[name="' + k + '"]').fill(String(profile[k]));
+      await form
+        .locator('input[name="' + k + '"]')
+        .fill(String(profile[k] / 1000000).replace(".", ","));
     await button("Проверить изменения").focus();
     await page.keyboard.press("Enter");
     await button("Применить изменения").waitFor();

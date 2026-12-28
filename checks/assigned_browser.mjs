@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const { action, tokens, ids } = JSON.parse(readFileSync(0, "utf8"));
+const { action, tokens, ids, managed } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch({
   executablePath: "/usr/bin/chromium",
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
@@ -59,9 +60,83 @@ try {
     assert.equal((await list()).length, 1);
     assert.deepEqual(await list(recent.at(-1).id), []);
   } else if (action === "read" || action === "reread") {
+    if (managed && action === "reread") {
+      await login(0);
+      const postInvoice = async (path, data) =>
+        page.request.post(url + "admin/" + path, {
+          headers: { origin, "x-csrf": "1", "idempotency-key": randomUUID() },
+          data,
+        });
+      const calls = await (
+        await page.request.get(url + "admin/charges")
+      ).json();
+      const fees = await (
+        await page.request.get(url + "admin/line-fees")
+      ).json();
+      const data = {
+        id: calls[0].id,
+        provider: "carrier",
+        amount: 123,
+        currency: "EUR",
+        reference: "sample-line-01",
+      };
+      assert.equal((await postInvoice("charges/preview", data)).status(), 409);
+      data.reference = "sample-call-02";
+      const plan = await (await postInvoice("charges/preview", data)).json();
+      assert.equal(
+        (await postInvoice("charges", { ...data, proof: plan.proof })).status(),
+        200,
+      );
+      assert.equal(
+        (
+          await postInvoice("line-fees/preview", {
+            ...fees[0],
+            period: "2025-09",
+            reference: data.reference,
+          })
+        ).status(),
+        409,
+      );
+      assert.equal(
+        (
+          await postInvoice("charges/preview", { ...data, provider: "openai" })
+        ).status(),
+        200,
+      );
+    }
     const messages = [];
     for (const i of [1, 2, 3, 4, 0]) {
       await login(i);
+      if (managed && i === 1 && action === "read") {
+        const totals = await (await page.request.get(url + "costs")).json();
+        assert.equal(totals.live_usd, 8334);
+        assert.equal(totals.astra_usd, 1520);
+        assert.equal(totals.unpriced, 0);
+        assert.equal(totals.reserved_eur, 143500);
+        assert.equal(totals.invoiced, 0);
+        await page.goto(origin);
+        await page.locator(".account").click();
+        await page.locator("[data-page='13']").click();
+        await page.locator("[data-estimate]").waitFor();
+        assert.match(
+          await page.locator("[data-estimate]").innerText(),
+          /0,009854/,
+        );
+        for (const width of [320, 390, 768, 1366, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.evaluate(() => document.fonts.ready);
+          assert(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+          );
+          if ([390, 1366].includes(width))
+            console.log(
+              "member-" + width,
+              (await page.screenshot({ fullPage: true })).toString("base64"),
+            );
+        }
+      }
       const items = await (await page.request.get(url + "calls")).json();
       assert.equal(
         items.length,

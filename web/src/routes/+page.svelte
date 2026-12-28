@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cash, microEuro, euroPattern } from "../money";
   const preventDefault = (fn: () => void) => (e: SubmitEvent) => {
     e.preventDefault();
     fn();
@@ -292,12 +293,13 @@
     chargeId = $state(""),
     provider = $state("openai"),
     reference = $state(""),
-    amount = $state(0);
+    amountText = $state("");
+  const amount = $derived(microEuro(amountText));
   let charge = $derived(charges.find((c) => c.id === chargeId));
   const costLabels = {
     ru: [
       "Расходы",
-      "Оценка",
+      "Начальный резерв",
       "По счетам",
       "Для лимита",
       "Токены входа и выхода",
@@ -305,15 +307,15 @@
       "Поставщик",
       "Оператор связи",
       "Код строки счёта",
-      "Сумма в микроевро",
+      "Сумма по счёту, €",
       "Проверить",
       "Записать без возможности отмены",
-      "Получено отчётов",
+      "Квитанции",
       "За всё время",
     ],
     en: [
       "Costs",
-      "Estimate",
+      "Initial reserve",
       "Invoiced",
       "Budget usage",
       "Input and output tokens",
@@ -321,7 +323,7 @@
       "Provider",
       "Carrier",
       "Invoice line ID",
-      "Amount in microeuros",
+      "Invoice amount, €",
       "Preview",
       "Record permanently",
       "Receipts",
@@ -329,7 +331,7 @@
     ],
     it: [
       "Costi",
-      "Stima",
+      "Riserva iniziale",
       "Fatturato",
       "Uso del budget",
       "Token in entrata e uscita",
@@ -337,7 +339,7 @@
       "Fornitore",
       "Operatore",
       "ID riga fattura",
-      "Importo in microeuro",
+      "Importo in fattura, €",
       "Anteprima",
       "Registra definitivamente",
       "Ricevute",
@@ -345,6 +347,59 @@
     ],
   };
   let bill = $derived(costLabels[locale]);
+  const accountInfo = $derived(
+    {
+      ru: [
+        "Расчёт по использованию",
+        "Неполные данные по звонкам",
+        "Доступен, пока не подключён",
+        "Недоступен",
+        "Мои настройки",
+        "Нет привязки",
+        "Сумма по счетам и расчёт OpenAI показаны отдельно. Резерв используется только для лимита.",
+      ],
+      en: [
+        "Usage estimate",
+        "Calls with incomplete usage",
+        "Available, not linked",
+        "Unavailable",
+        "My settings",
+        "Not linked",
+        "Invoices and OpenAI estimates are shown separately. Reserves count towards the limit only.",
+      ],
+      it: [
+        "Stima dei consumi",
+        "Chiamate con dati incompleti",
+        "Disponibile, da collegare",
+        "Non disponibile",
+        "Le mie impostazioni",
+        "Non collegato",
+        "Fatture e stime OpenAI sono separate. La riserva vale solo per il limite.",
+      ],
+    }[locale],
+  );
+  const regLabel = $derived(
+    {
+      ru: {
+        off: "Регистрация выключена",
+        registered: "Регистрация подтверждена",
+        pending: "Применяем настройки",
+        unknown: "Нет подтверждения регистрации",
+      },
+      en: {
+        off: "Registration off",
+        registered: "Registered",
+        pending: "Applying settings",
+        unknown: "Registration unconfirmed",
+      },
+      it: {
+        off: "Registrazione disattivata",
+        registered: "Registrazione confermata",
+        pending: "Modifica in corso",
+        unknown: "Registrazione non confermata",
+      },
+    }[locale],
+  );
   let invoice = $derived({
     id: chargeId,
     provider,
@@ -353,9 +408,85 @@
     currency: "EUR",
   });
   let billPreview = $state<{ request: S["Invoice"]; plan: S["InvoicePlan"] }>();
+  let fees = $state<S["LineFee"][]>([]);
+  let feeLine = $state(""),
+    feePeriod = $state(""),
+    feeText = $state(""),
+    feeRef = $state("");
+  let feePlan = $state<{ request: S["FeeRequest"]; proof: string }>();
+  const fee = $derived({
+    line: feeLine,
+    period: feePeriod,
+    reference: feeRef,
+    amount: microEuro(feeText),
+    currency: "EUR" as const,
+  });
+  const feeLabels = $derived(
+    {
+      ru: [
+        "Плата за номер",
+        "Месяц по выписке",
+        "Записывайте один раз за месяц по выписке оператора. Ноль означает подтверждённый бесплатный месяц. Плата учитывается отдельно от звонков.",
+        "Всего по выпискам",
+        "Месяц или строка уже записаны. Проверьте также дату.",
+      ],
+      it: [
+        "Canone del numero",
+        "Mese di fatturazione",
+        "Una voce al mese per numero, separata dalle chiamate. Inserisci zero solo se la gratuità è confermata.",
+        "Totale registrato",
+        "Controlla il mese e le voci già registrate.",
+      ],
+      en: [
+        "Number rental",
+        "Statement month",
+        "Record one statement entry per number per month, separate from calls. Enter zero only for a confirmed waiver.",
+        "Recorded total",
+        "Check the date and existing entries for this month or reference.",
+      ],
+    }[locale],
+  );
+  function recordFee(apply: boolean) {
+    const request = { ...fee };
+    const proof = feePlan?.proof;
+    if (
+      apply &&
+      (!proof ||
+        JSON.stringify(request) !== JSON.stringify(feePlan?.request) ||
+        !confirm(
+          [
+            t[50],
+            lines.find((l) => l.id === feeLine)?.did,
+            feePeriod,
+            feeRef,
+            cash(fee.amount, locale),
+          ].join("\n"),
+        ))
+    )
+      return;
+    feePlan = undefined;
+    run(async () => {
+      try {
+        if (!apply) {
+          const plan = await api("admin/line-fees/preview", "POST", request);
+          feePlan = { request, proof: plan.proof };
+        } else {
+          await api("admin/line-fees", "POST", { ...request, proof });
+          feePeriod = feeText = feeRef = "";
+          await refresh();
+        }
+      } catch (e) {
+        if (e === 409) {
+          error = feeLabels[4];
+          return;
+        }
+        throw e;
+      }
+    });
+  }
   function clearInvoice() {
     reference = "";
-    amount = 0;
+    amountText = "";
     billPreview = undefined;
   }
   function reviewInvoice() {
@@ -372,7 +503,7 @@
       !billPreview ||
       JSON.stringify(invoice) !== JSON.stringify(billPreview.request) ||
       !confirm(
-        [t[50], chargeId, provider, reference, amount + " µEUR"].join("\n"),
+        [t[50], chargeId, provider, reference, cash(amount, locale)].join("\n"),
       )
     )
       return;
@@ -381,7 +512,7 @@
     run(async () => {
       await api("admin/charges", "POST", body);
       reference = "";
-      amount = 0;
+      amountText = "";
       await refresh();
     });
   }
@@ -1074,6 +1205,9 @@
         lines = [];
         charges = [];
         integrations = [];
+        fees = [];
+        feePlan = undefined;
+        feeLine = feePeriod = feeText = feeRef = "";
         accessKey = issued = link = code = "";
         query = "";
         searching = false;
@@ -1141,7 +1275,7 @@
       if (adminEntry && me?.workspace && !me.admin) location.replace("/");
     }
     if (me?.workspace) {
-      if (site && !adminEntry)
+      if (site)
         await reloadBot().catch(() => {
           botState = { available: false };
         });
@@ -1194,6 +1328,10 @@
       health = await api("admin/health");
       blockedSessions = await api("admin/blocked-sessions");
       charges = await api("admin/charges");
+      if (managed) {
+        fees = await api("admin/line-fees");
+        if (!lines.some((l) => l.id === feeLine)) feeLine = lines[0]?.id ?? "";
+      }
       if (!charges.some((c) => c.id === chargeId)) {
         clearInvoice();
         chargeId = charges[0]?.id ?? "";
@@ -1278,14 +1416,34 @@
     ><meta name="robots" content="noindex" />{/if}</svelte:head
 >
 {#snippet expenses(c: Omit<S["Totals"], "internal" | "line_optional">)}
+  {#if c.live_usd != null || c.astra_usd != null}
+    <p data-estimate>
+      <strong
+        >OpenAI · {accountInfo[0]}{#if !c.unpriced}
+          · {cash(
+            (c.live_usd ?? 0) + (c.astra_usd ?? 0),
+            locale,
+            "USD",
+          )}{/if}</strong
+      >
+      <br />Live · {c.live_usd == null ? "—" : cash(c.live_usd, locale, "USD")} ·
+      Astra · {c.astra_usd == null ? "—" : cash(c.astra_usd, locale, "USD")}
+    </p>
+  {/if}
+  {#if c.unpriced}<p data-incomplete>{accountInfo[1]} · {c.unpriced}</p>{/if}
   <p>
-    {bill[1]} · {c.estimate} µEUR<br />{bill[2]} · {c.invoiced} µEUR<br />OpenAI
-    · {c.openai} µEUR · {bill[7]} · {c.carrier} µEUR<br />{bill[3]} · {c.budget} µEUR
+    {bill[2]} · {c.invoiced ? cash(c.invoiced, locale) : "—"}<br />OpenAI · {c.openai
+      ? cash(c.openai, locale)
+      : "—"} · {bill[7]} · {c.carrier ? cash(c.carrier, locale) : "—"}
   </p>
   <small
-    >{bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}
+    >{bill[1]} · {cash(c.reserved_eur, locale)} · {bill[3]} · {cash(
+      c.budget,
+      locale,
+    )}<br />
+    {bill[12]} · {c.receipts} · {bill[4]} · {c.input} / {c.output}
     {#if c.active_ms != null}
-      · Live {c.active_ms} ms{/if}</small
+      · Live {c.active_ms / 1000} s{/if}</small
   >
 {/snippet}
 
@@ -1637,9 +1795,15 @@
         class={{ compact: line.state !== "pending" }}
       >
         <small data-line-state={line.state}
-          >{t[7]} · {labels.states[line.state as keyof typeof labels.states] ??
-            line.state}</small
+          >{#if site && line.state === "active"}{managementCopy[
+              locale
+            ][3]}{:else}{t[7]} · {labels.states[
+              line.state as keyof typeof labels.states
+            ] ?? line.state}{/if}</small
         >
+        {#if line.registration}<small data-registration={line.registration}
+            >{regLabel[line.registration]}</small
+          >{/if}
         <h2>{line.did}</h2>
         {#if line.state === "pending"}
           <h3>{t[52]} {line.direct ? 2 : 1}/2</h3>
@@ -1957,8 +2121,14 @@
           <article data-methods>
             <h2>{words[4]}</h2>
             <p>{methods.address}</p>
-            {#if methods.google}<p>Google · {words[7]}</p>
-            {:else if googleConfigured}
+            <p data-google-status>
+              Google · {methods.google
+                ? words[7]
+                : googleConfigured
+                  ? accountInfo[2]
+                  : accountInfo[3]}
+            </p>
+            {#if !methods.google && googleConfigured}
               <button
                 disabled={busy}
                 onclick={() =>
@@ -2675,6 +2845,83 @@
               {/if}
             </article>
           {:else if panel === "charges"}
+            <p>{accountInfo[6]}</p>
+            {#if managed && lines.length}
+              <article data-line-fee>
+                <h2>{feeLabels[0]}</h2>
+                <p>{feeLabels[2]}</p>
+                <label
+                  >{t[7]}<select bind:value={feeLine}>
+                    {#each lines as l}<option value={l.id}
+                        >{l.did} · {l.ingress}</option
+                      >{/each}
+                  </select></label
+                >
+                <label
+                  >{feeLabels[1]}<input
+                    type="month"
+                    name="period"
+                    placeholder="YYYY-MM"
+                    bind:value={feePeriod}
+                  /></label
+                >
+                <label
+                  >{bill[8]}<input
+                    name="reference"
+                    maxlength="128"
+                    autocomplete="off"
+                    bind:value={feeRef}
+                  /></label
+                >
+                <label
+                  >{bill[9]}<input
+                    name="amount"
+                    inputmode="decimal"
+                    pattern={euroPattern}
+                    maxlength="11"
+                    bind:value={feeText}
+                  /></label
+                >
+                <button
+                  data-review
+                  disabled={busy ||
+                    !feeLine ||
+                    !feePeriod ||
+                    !/^[a-zA-Z0-9._-]{8,128}$/.test(feeRef) ||
+                    fee.amount < 0 ||
+                    fee.amount > 1_000_000_000}
+                  onclick={() => recordFee(false)}>{bill[10]}</button
+                >
+                {#if feePlan && JSON.stringify(feePlan.request) === JSON.stringify(fee)}
+                  <p>
+                    {lines.find((l) => l.id === feeLine)?.did} · {feePeriod} · {cash(
+                      fee.amount,
+                      locale,
+                    )}
+                  </p>
+                  <button
+                    disabled={busy}
+                    data-record
+                    onclick={() => recordFee(true)}>{bill[11]}</button
+                  >
+                {/if}
+                {#if fees.some((f) => f.line === feeLine)}
+                  <p>
+                    {feeLabels[3]} · {cash(
+                      fees
+                        .filter((f) => f.line === feeLine)
+                        .reduce((s, f) => s + f.amount, 0),
+                      locale,
+                    )}
+                  </p>
+                  {#each fees.filter((f) => f.line === feeLine) as row}
+                    <p data-receipt={row.period}>
+                      {row.period} · {cash(row.amount, locale)}
+                    </p>
+                  {/each}
+                {/if}
+              </article>
+            {/if}
             {#if charge}
               <article data-charge={charge.invoiced}>
                 <label
@@ -2711,10 +2958,10 @@
                 <label
                   >{bill[9]}<input
                     data-invoice="amount"
-                    type="number"
-                    min="1"
-                    max="1000000000"
-                    bind:value={amount}
+                    inputmode="decimal"
+                    pattern={euroPattern}
+                    maxlength="11"
+                    bind:value={amountText}
                   /></label
                 >
                 <button
@@ -2723,13 +2970,14 @@
                     reference.length < 8 ||
                     !Number.isInteger(amount) ||
                     amount < 1 ||
+                    amount > 1_000_000_000 ||
                     !!(provider === "carrier" ? charge.carrier : charge.openai)}
                   onclick={reviewInvoice}>{bill[10]}</button
                 >
                 {#if billPreview && JSON.stringify(invoice) === JSON.stringify(billPreview.request)}
                   <p>
-                    {bill[2]} · {billPreview.plan.invoiced} µEUR · {bill[3]} · {billPreview
-                      .plan.budget} µEUR
+                    {bill[2]} · {cash(billPreview.plan.invoiced, locale)} · {bill[3]}
+                    · {cash(billPreview.plan.budget, locale)}
                   </p>
                   <button
                     data-invoice="apply"
@@ -2756,6 +3004,10 @@
                         item.state as keyof typeof labels.states
                       ] ?? item.state)}
                 </p>
+                {#if item.registration}<small
+                    data-registration={item.registration}
+                    >{regLabel[item.registration]}</small
+                  >{/if}
               </article>{/each}
           {:else if panel === "numbers"}
             <article>
@@ -2922,6 +3174,38 @@
             {:else}{#if !busy}<p>{labels.empty}</p>{/if}{/each}
           {:else if panel === "integrations"}
             {#if managed}
+              {#if site && methods}
+                <article data-personal>
+                  <h2>{accountInfo[4]}</h2>
+                  <p>
+                    Google · {methods.google
+                      ? words[7]
+                      : googleConfigured
+                        ? accountInfo[2]
+                        : accountInfo[3]}
+                  </p>
+                  <p>
+                    Telegram · {!botState?.available ||
+                    (botState.linked && !botState.current)
+                      ? accountInfo[3]
+                      : !botState.linked
+                        ? accountInfo[5]
+                        : botState.full
+                          ? tg.detailed
+                          : tg.generic}
+                  </p>
+                  {#if botState?.linked && botState.current && botState.delivery === "unknown"}<p
+                    >
+                      {tg.unknown}
+                    </p>{:else if botState?.linked && botState.current && botState.delivery === "blocked"}<p
+                    >
+                      {tg.blocked}
+                    </p>{/if}
+                  <button onclick={() => navigate(13)}
+                    >{accountInfo[4]} →</button
+                  >
+                </article>
+              {/if}
               <article>
                 <h2>{managementCopy[locale][0]}</h2>
                 <p>{managementCopy[locale][1]}</p>
@@ -3063,7 +3347,7 @@
                   </h3>
                   {#if preview.registration}<pre>{preview.registration}</pre>{/if}
                   {#if preview.hold}<p data-config="hold">
-                      {ui.quote} · {preview.hold} µEUR
+                      {ui.quote} · {cash(preview.hold, locale)}
                     </p>{/if}
                   <button data-config="apply" onclick={saveProfile}
                     >{ui.apply}</button
