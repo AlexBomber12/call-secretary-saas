@@ -49,7 +49,7 @@ def review(rows):
     return snapshot, hashlib.sha256(snapshot.encode()).hexdigest()
 
 
-def expand(base, rows, keys):
+def expand(base, rows, keys, managed=False):
     """Expand a validated, closed inbound Compose model. No network or file I/O."""
     from copy import deepcopy
 
@@ -69,6 +69,11 @@ def expand(base, rows, keys):
         secrets[key] = {"name": project + "_" + key, "file": str(keys / key)}
         return {"source": key, "target": "/run/secrets/" + target}
 
+    services["api"]["secrets"].append(mount("verification", "verification"))
+    if managed:
+        services["api"]["secrets"].append(mount("catalog", "catalog"))
+        if "models" in services:
+            services["models"]["secrets"].append(mount("openai", "openai"))
     for index, pin in enumerate(pins):
         suffix = "" if not index else str(index + 1)
         net = "media" + suffix
@@ -95,6 +100,9 @@ def expand(base, rows, keys):
                 if name != "cs_voice":
                     key = login if name == "cs_gateway" else pin["ingress"] + "." + name
                     item.update(mount(key, name))
+        engine["secrets"].append(mount("verification", "verification"))
+        if managed:
+            gate["secrets"].append(mount(pin["ingress"] + ".sip", "sip"))
         services["asterisk" + suffix] = gate
         services["voice" + suffix] = engine
     return spec

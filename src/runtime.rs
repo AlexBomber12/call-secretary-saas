@@ -83,6 +83,14 @@ fn parse_routes(bytes: &[u8], site: bool) -> Result<Vec<Inbound>> {
 }
 
 pub async fn relay_ready(socket: &'static str, admit: bool) -> bool {
+    relay_for(socket, admit, None).await
+}
+
+pub async fn relay_for(
+    socket: &'static str,
+    admit: bool,
+    profile: Option<&serde_json::Value>,
+) -> bool {
     let Ok(client) = reqwest::Client::builder()
         .unix_socket(socket)
         .no_proxy()
@@ -92,12 +100,22 @@ pub async fn relay_ready(socket: &'static str, admit: bool) -> bool {
     else {
         return false;
     };
-    client
-        .get(if admit {
-            "http://localhost/admit"
-        } else {
-            "http://localhost/ready"
-        })
+    let request = client.get(if admit {
+        "http://localhost/admit"
+    } else {
+        "http://localhost/ready"
+    });
+    let request = if let Some(p) = profile {
+        let (Some(voice), Some(report)) = (p["live"].as_str(), p["report"].as_str()) else {
+            return false;
+        };
+        request
+            .header("X-Live-Account", voice)
+            .header("X-Report-Account", report)
+    } else {
+        request
+    };
+    request
         .send()
         .await
         .is_ok_and(|r| r.status().as_u16() == 204)
@@ -130,7 +148,7 @@ pub fn guard() -> Result<()> {
 pub fn key(name: &str) -> Result<String> {
     ensure!(matches!(
         name,
-        "cs_api" | "cs_checkpoint" | "cs_voice" | "control" | "site-proof"
+        "cs_api" | "cs_checkpoint" | "cs_voice" | "control" | "site-proof" | "verification"
     ));
     let v = std::fs::read_to_string(format!("/run/secrets/{name}"))?;
     ensure!(

@@ -170,10 +170,7 @@ def launch(config, rev, receiving):
     return sp.Popen(["asterisk", "-f", "-q"], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
 
-def continuous(config, route):
-    import uuid
-
-    pin = str(uuid.UUID(route["assignment"]))
+def continuous_config(config):
     config = config.replace("allow=ulaw\n", "allow=ulaw,alaw\n")
     config = config.replace(
         "direct_media=no",
@@ -182,6 +179,39 @@ def continuous(config, route):
     config = config.replace(
         "max_retries=0", "max_retries=3\nretry_interval=10\nforbidden_retry_interval=0"
     )
+    return config
+
+
+def continuous(config, route):
+    import uuid
+
+    pin = str(uuid.UUID(route["assignment"]))
+
+    def start(revision):
+        try:
+            candidate = config
+            if "carrier" in route:
+                name = query(
+                    f"select handle from carrier_account where revision={revision}"
+                )
+                if name != "default":
+                    import sys
+
+                    sys.path.insert(0, "/opt")
+                    from inventory import select_sip
+
+                    entry = select_sip(ROOT / "sip", name, route["ingress"])
+                    user = entry["username"]
+                    candidate = render(
+                        entry["registrar"], entry["port"], user, entry["password"]
+                    ).replace(
+                        "contact_user=" + user + "\n",
+                        "contact_user=" + route["did"] + "\n",
+                    )
+        except (ValueError, TypeError, KeyError, OSError):
+            return None
+        return launch(continuous_config(candidate), revision, True)
+
     # Keep one contact. PJSIP renews it. Never replay a pending start or a
     # rejected credential. A confirmed revision survives a temporary outage.
     proc = current = None
@@ -213,9 +243,9 @@ def continuous(config, route):
                         and {ready} and {eligible} returning revision""")
                     == value
                 ):
-                    proc = launch(config, rev, True)
+                    proc = start(rev)
                     deadline = time.monotonic() + 60
-                    state = "starting"
+                    state = "starting" if proc else "failed"
                 current = rev
             if on == "t":
                 if voice != "t" and assigned == confirmed == "t":
@@ -240,7 +270,9 @@ def continuous(config, route):
                          and {ready} and {eligible} returning revision""")
                         == value
                     ):
-                        proc = launch(config, rev, True)
+                        proc = start(rev)
+                        if not proc:
+                            state = "failed"
                         deadline = time.monotonic() + 60
             if proc:
                 if proc.poll() is not None:

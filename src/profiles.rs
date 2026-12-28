@@ -32,6 +32,20 @@ pub async fn reservation(t: &mut Tx) -> Result<(i64, String)> {
     ensure!(sandbox() || crate::runtime::inbound().is_some());
     ensure!(!sqlx::query_scalar::<_,bool>("select coalesce((select (settings->>'paused')::boolean from voice_profiles where target='realtime' order by version desc limit 1),false)").fetch_one(&mut **t).await?);
     if let Some(pin) = crate::runtime::inbound() {
+        if pin.carrier.is_some() {
+            let (rev, profile): (i64, Option<V>) = sqlx::query_as(
+                "select revision,profile from carrier_routes where pin=$1 and enabled",
+            )
+            .bind(pin.assignment)
+            .fetch_one(&mut **t)
+            .await?;
+            if let Some(p) = profile {
+                return Ok((
+                    incoming_hold(&p)?,
+                    format!("incoming-{}-{rev}", pin.assignment),
+                ));
+            }
+        }
         return Ok((pin.hold_micro_eur, "inbound-reserve-v1".to_string()));
     }
     let current:Option<(i64,V)>=sqlx::query_as("select version,settings from voice_profiles where target='tariff' order by version desc limit 1").fetch_optional(&mut **t).await?;
@@ -146,4 +160,23 @@ pub async fn plan(t: &mut Tx, uid: Uuid, mut v: V, apply: bool) -> Result<V> {
             .await?;
     }
     Ok(json!({"proof":expected,"hold":hold,"registration":registration,"version":version+1}))
+}
+
+// Internal estimate only. A 245 s media envelope spans up to five started minutes.
+pub fn incoming_hold(p: &V) -> Result<i64> {
+    let mut total = 0;
+    for (field, units) in [
+        ("connect", 1),
+        ("minute", 5),
+        ("second", 245),
+        ("summary", 1),
+    ] {
+        let price = p[field]
+            .as_i64()
+            .filter(|n| (0..=200000).contains(n))
+            .ok_or(anyhow!("422"))?;
+        total += units * price;
+    }
+    ensure!((1..=200000).contains(&total), "422");
+    Ok(total)
 }

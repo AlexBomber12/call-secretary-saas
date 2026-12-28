@@ -107,15 +107,26 @@ pub async fn route(
                     scope = format!("pin='{}'::uuid", route.assignment);
                 }
                 if enable {
+                    let recipient = recipient(&mut t, route)
+                        .await?
+                        .ok_or(anyhow::anyhow!("409"))?;
                     if route.continuous {
-                        ensure!(assigned(&mut t, route.assignment).await?, "409");
+                        ensure!(assigned(&mut t, recipient, named).await?, "409");
                     }
+                    let profile: Option<V> = if named {
+                        sqlx::query_scalar("select profile from carrier_routes where pin=$1")
+                            .bind(route.assignment)
+                            .fetch_one(&mut *t)
+                            .await?
+                    } else {
+                        None
+                    };
                     ensure!(
-                        runtime::relay_ready("/models/report.sock", true).await,
+                        runtime::relay_for("/models/report.sock", true, profile.as_ref()).await,
                         "409"
                     );
-                    ensure!(sqlx::query_scalar::<_,bool>("select exists(select from assignments a join lines l on l.id=a.line and a.ver=l.ver join accounts u on u.ws=a.ws where a.id=$1 and not a.pooled and a.ended is null and not u.disabled and l.state='active' and l.did=$2 and l.ingress=$3)")
-                        .bind(route.assignment).bind(&route.did).bind(&route.ingress).fetch_one(&mut *t).await?, "409");
+                    ensure!(sqlx::query_scalar::<_,bool>("select exists(select from assignments a join lines l on l.id=a.line and a.ver=l.ver join accounts u on u.ws=a.ws where a.id=$1 and not a.pooled and a.ended is null and not u.disabled and (l.state='active' or ($4 and l.state='pending')) and l.did=$2 and l.ingress=$3)")
+                        .bind(recipient).bind(&route.did).bind(&route.ingress).bind(named).fetch_one(&mut *t).await?, "409");
                 }
                 sqlx::query(&format!(
                     "update {table} set inbound_assignment=$1 where revision=$2 and {scope}"
@@ -130,6 +141,10 @@ pub async fn route(
                 (status='off' and applied=revision and observed>clock_timestamp()-interval '10 seconds'
                  and heartbeat>clock_timestamp()-interval '8 seconds'))
                 returning revision")).bind(revision).bind(enable).fetch_optional(&mut *t).await?.ok_or(anyhow::anyhow!("409"))?;
+            if let Some(pin) = route.filter(|_| named && enable) {
+                sqlx::query("insert into carrier_history(pin,version,profile,recipient,operation,actor) select pin,revision,profile,recipient,'receive',$2 from carrier_routes where pin=$1")
+                .bind(pin.assignment).bind(uid).execute(&mut *t).await?;
+            }
             sqlx::query("insert into audit(actor,action) values($1,$2)")
                 .bind(uid)
                 .bind(format!(
@@ -149,13 +164,30 @@ pub async fn route(
     }
 }
 
-async fn assigned(t: &mut sqlx::Transaction<'_, sqlx::Postgres>, pin: Uuid) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("select exists(select from incoming_ready where id=$1)")
-            .bind(pin)
-            .fetch_one(&mut **t)
-            .await?,
-    )
+async fn recipient(
+    t: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    route: &runtime::Inbound,
+) -> Result<Option<Uuid>> {
+    if route.carrier.is_none() {
+        return Ok(Some(route.assignment));
+    }
+    Ok(sqlx::query_scalar("select a.id from carrier_routes c join assignments a on a.id=c.recipient join assignments orig on orig.id=c.pin and orig.line=a.line where c.pin=$1 and c.carrier=$2 and a.ended is null")
+    .bind(route.assignment).bind(&route.carrier).fetch_optional(&mut **t).await?)
+}
+
+async fn assigned(
+    t: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    pin: Uuid,
+    named: bool,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(if named {
+        "select exists(select from named_ready where id=$1)"
+    } else {
+        "select exists(select from incoming_ready where id=$1)"
+    })
+    .bind(pin)
+    .fetch_one(&mut **t)
+    .await?)
 }
 
 // Only validated local labels and typed UUIDs enter this fragment. Never use request strings.
@@ -196,9 +228,13 @@ async fn status(
     row["inbound"] = json!(route.is_some());
     if let Some(pin) = route.filter(|p| p.continuous) {
         row["continuous"] = json!(true);
-        row["assigned"] =
-            json!(present && row["conflict"] != true && assigned(t, pin.assignment).await?);
+        row["assigned"] = json!(match recipient(t, pin).await? {
+            Some(id) =>
+                present && row["conflict"] != true && assigned(t, id, pin.carrier.is_some()).await?,
+            None => false,
+        });
         if let Some(carrier) = &pin.carrier {
+            row["verification"]=json!(sqlx::query_scalar::<_,bool>("select exists(select from carrier_routes c join assignments a on a.id=c.recipient and a.ended is null join lines l on l.id=a.line and l.ver=a.ver where c.pin=$1 and l.state='pending')").bind(pin.assignment).fetch_one(&mut **t).await?);
             row["assignment"] = json!(pin.assignment);
             row["carrier"] = json!(carrier);
             row["ingress"] = json!(pin.ingress);

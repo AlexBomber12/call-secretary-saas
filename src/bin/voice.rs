@@ -175,22 +175,23 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         ensure!(
             route == pin.ingress
                 && row.get::<&str, _>("did") == pin.did
-                && row.get::<Uuid, _>("id") == pin.assignment
-                && row.get::<&str, _>("state") == "active"
+                && (pin.carrier.is_some() || row.get::<Uuid, _>("id") == pin.assignment)
+                && (row.get::<&str, _>("state") == "active"
+                    || (pin.carrier.is_some() && row.get::<&str, _>("state") == "pending"))
         );
         let revision = v["revision"]
             .as_i64()
             .ok_or(anyhow::anyhow!("missing revision"))?;
         // Serialize admission only against withdrawal. Never hold this during media.
         let source = if pin.carrier.is_some() {
-            "carrier_routes where carrier=$3 and pin=$2"
+            "carrier_routes where carrier=$3 and pin=$2 and recipient=$4 and exists(select from assignments orig join assignments active on active.line=orig.line where orig.id=$2 and active.id=$4)"
         } else {
-            "pilot_route where $3::text is null"
+            "pilot_route where $3::text is null and $4=$2"
         };
         sqlx::query(&format!("select 1 from {source} and enabled and revision=$1 and applied=revision
           and inbound_assignment=$2 and status='registered' and observed>clock_timestamp()-interval '10 seconds'
           and heartbeat>clock_timestamp()-interval '8 seconds' for share"))
-          .bind(revision).bind(pin.assignment).bind(&pin.carrier).fetch_one(&mut *t).await?;
+          .bind(revision).bind(pin.assignment).bind(&pin.carrier).bind(row.get::<Uuid,_>("id")).fetch_one(&mut *t).await?;
     }
     let w = row.get("ws");
     // Never queue another workspace behind a changing member's privacy receipt.
@@ -301,7 +302,13 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
         });
         c.settings=sqlx::query_scalar("insert into calls(ws,id,assignment,ver,settings,binding,caller) select ws,$1,$2,$3,settings||jsonb_build_object('version',v),(select id from bindings where confirmed and revoked is null),$4 from assistants where settings->>'enabled'='true' returning settings").bind(id).bind(assignment).bind(row.get::<i32,_>("ver")).bind(caller).fetch_one(&mut *t).await?;
     }
-    if runtime::inbound().is_some() {
+    if c.f.is_none() {
+        ensure!(row.get::<&str, _>("state") == "pending");
+    } else if let Some(pin) = runtime::inbound().filter(|pin| pin.carrier.is_some()) {
+        let inserted=sqlx::query("insert into pilot_reports(id,assignment,profile) select $1,pin,profile from carrier_routes where pin=$2 and recipient=$3 and enabled")
+         .bind(id).bind(pin.assignment).bind(assignment).execute(&mut *t).await?;
+        ensure!(inserted.rows_affected() == 1);
+    } else if runtime::inbound().is_some() {
         sqlx::query("insert into pilot_reports(id,assignment) values($1,$2)")
             .bind(id)
             .bind(assignment)
@@ -386,13 +393,13 @@ async fn verify(s: &mut TcpStream, p: &PgPool, c: &Call) -> Result<()> {
         let (k, b) = frame(s).await?;
         match k {
             0 => return Ok(()),
-            3 if b[0].is_ascii_digit() => digits.push(b[0] as char),
+            3 if b.len() == 1 && b[0].is_ascii_digit() => digits.push(b[0] as char),
             _ => continue,
         }
         if digits.len() == 6 {
             let mut t = p.begin().await?;
             scope(&mut t, c.w).await?;
-            let verified=sqlx::query_scalar::<_,Option<Uuid>>("update challenges set attempts=attempts-1,verified=case when digest=$1 then $2 end where assignment=$3 and attempts>0 and verified is null and expires>now() and exists(select from assignments where id=$3 and ended is null) returning verified").bind(digest(&format!("{}:{digits}",c.w))).bind(c.id).bind(c.assignment).fetch_optional(&mut *t).await?;
+            let verified=sqlx::query_scalar::<_,Option<Uuid>>("update challenges set attempts=attempts-1,verified=case when digest=$1 then $2 end where assignment=$3 and attempts>0 and verified is null and expires>now() and exists(select from assignments where id=$3 and ended is null) returning verified").bind(verification_digest(c.w,&digits)?).bind(c.id).bind(c.assignment).fetch_optional(&mut *t).await?;
             t.commit().await?;
             digits.clear();
             if verified.flatten().is_some() {

@@ -41,7 +41,7 @@ pub async fn plan(t: &mut Tx, uid: Uuid, v: &V, apply: bool) -> Result<V> {
     let settle = !runtime::routes().is_empty()
         && prior > 0
         && sqlx::query_scalar::<_, bool>(
-            "select exists(select from slots s join pilot_reports r on r.id=s.id where s.id=$1 and s.state='closed' and s.rate='inbound-reserve-v1')",
+            "select exists(select from slots s join pilot_reports r on r.id=s.id where s.id=$1 and s.state='closed' and (s.rate='inbound-reserve-v1' or s.rate like 'incoming-%'))",
         )
         .bind(id)
         .fetch_one(&mut **t)
@@ -49,7 +49,7 @@ pub async fn plan(t: &mut Tx, uid: Uuid, v: &V, apply: bool) -> Result<V> {
     if apply && settle {
         // Only reconcile after both independent amounts exist. Preserve the upper
         // reservation until then. No cost is inferred from media duration.
-        let settled = sqlx::query("update slots set spent=$2,hold=0 where id=$1 and state='closed' and rate='inbound-reserve-v1'
+        let settled = sqlx::query("update slots set spent=$2,hold=0 where id=$1 and state='closed' and (rate='inbound-reserve-v1' or rate like 'incoming-%')
             and exists(select from pilot_reports where id=$1) and (select count(distinct provider) from invoices where id=$1)=2")
           .bind(id).bind(prior+amount).execute(&mut **t).await?;
         ensure!(settled.rows_affected() == 1, "409");

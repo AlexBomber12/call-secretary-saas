@@ -24,6 +24,9 @@ async def serve(provider, ledger=None):
     # One writer for each socket. Admission is synchronous up to increment.
     counts = {"live": 0, "report": 0}
 
+    def select(role, name):
+        return provider if name == "default" else provider.select(role, name)
+
     async def accept(request):
         role = "live" if request.method == "GET" else "report"
         if ledger is None and counts[role] >= 2:
@@ -31,6 +34,7 @@ async def serve(provider, ledger=None):
         counts[role] += 1
         print("claimed", role, counts[role], flush=True)
         try:
+            account = select(role, request.headers.get("X-Account", "default"))
             if ledger:
                 claim = ledger.claim(role, request.headers["X-Call"])
             if role == "report":
@@ -51,7 +55,7 @@ async def serve(provider, ledger=None):
                     and len(json.dumps(data, ensure_ascii=False).encode()) <= 16384
                 )
                 async with asyncio.timeout(18):
-                    receipt = await provider.report(data)
+                    receipt = await account.report(data)
                 require(receipt["model"] == REPORT and receipt["status"] == "completed")
                 print(
                     "report receipt",
@@ -83,7 +87,7 @@ async def serve(provider, ledger=None):
                     and not s.get("tools")
                     and len(json.dumps(first).encode()) <= 16384
                 )
-                seconds = await provider.voice(ws, first)
+                seconds = await account.voice(ws, first)
                 if ledger:
                     ledger.finish(claim, {"seconds": float(seconds)})
             return ws
@@ -102,6 +106,11 @@ async def serve(provider, ledger=None):
             raise web.HTTPBadGateway() from None
 
     async def health(request):
+        try:
+            for role in ("live", "report"):
+                select(role, request.headers.get("X-" + role + "-Account", "default"))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return web.Response(status=503)
         return web.Response(
             status=204
             if request.path == "/ready"
@@ -147,6 +156,15 @@ class OpenAI:
         self.max_audio_seconds = max_audio_seconds
         require(re.fullmatch(r"sk-[A-Za-z0-9_-]{16,512}", key))
         self.headers = {"Authorization": "Bearer " + key}
+
+    def select(self, role, name):
+        from pathlib import Path
+        from inventory import select_ai
+
+        return OpenAI(
+            select_ai(Path("/run/secrets/openai"), name, role),
+            max_audio_seconds=self.max_audio_seconds,
+        )
 
     async def report(self, request):
         async with (

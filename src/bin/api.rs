@@ -17,6 +17,8 @@ mod bot;
 mod checkpoint;
 #[path = "../delegation.rs"]
 mod delegation;
+#[path = "../fleet.rs"]
+mod fleet;
 #[path = "../invoice.rs"]
 mod invoice;
 #[path = "../mail.rs"]
@@ -214,6 +216,9 @@ async fn route(
             ) || (bot::bot().is_some()
                 && verb == "POST"
                 && matches!(path, "telegram/link" | "telegram/confirm" | "telegram/test"))
+                || (fleet::named()
+                    && verb == "POST"
+                    && matches!(path, "line/challenges" | "line/confirm"))
                 || path.starts_with("admin/")
                 || path.starts_with("calls/")
                 || (path.starts_with("tasks/") && path.ends_with("/cancel")),
@@ -412,7 +417,10 @@ async fn route(
         if verb != "GET"
             && !matches!(
                 path,
-                "admin/config/preview" | "admin/sip/preview" | "admin/charges/preview"
+                "admin/fleet/preview"
+                    | "admin/config/preview"
+                    | "admin/sip/preview"
+                    | "admin/charges/preview"
             )
         {
             let key = header("idempotency-key");
@@ -426,6 +434,7 @@ async fn route(
                 bail!("409")
             }
             if path != "admin/config"
+                && path != "admin/fleet"
                 && path != "admin/vault"
                 && path != "admin/blocked-sessions"
                 && path != "admin/sip"
@@ -435,6 +444,16 @@ async fn route(
             }
         }
         match (verb, parts.as_slice()) {
+            ("GET", ["admin", "fleet"]) if fleet::named() => out = fleet::list(&mut tx).await?,
+            ("POST", ["admin", "fleet"] | ["admin", "fleet", "preview"]) if fleet::named() => {
+                let (result, released) =
+                    fleet::plan(&mut tx, uid, &v, path == "admin/fleet").await?;
+                if let Some(w) = released {
+                    privacy::restrict(&p, tx, "disconnect", w).await?;
+                    return Ok(reply(result));
+                }
+                out = result;
+            }
             ("GET", ["admin", "mail"]) => out = mail::status(&mut tx).await?,
             ("POST", ["admin", "mail", "check"]) | ("POST", ["admin", "mail"]) => {
                 out = mail::configure(&mut tx, uid, v, path == "admin/mail").await?
@@ -454,13 +473,24 @@ async fn route(
                     "select coalesce(jsonb_agg(to_jsonb(s) order by target,slot),'[]') from vault_slots s"
                 )
             }
-            ("POST", ["admin", "vault"]) => vault::request(&mut tx, uid, &v).await?,
+            ("POST", ["admin", "vault"]) => {
+                if fleet::named() {
+                    ensure!(
+                        matches!(field(&v, "target")?, "smtp" | "google" | "telegram"),
+                        "409"
+                    );
+                }
+                vault::request(&mut tx, uid, &v).await?;
+            }
             ("GET", ["admin", "config"]) => {
                 out = val!(
                     "select coalesce(jsonb_agg(settings || jsonb_build_object('version',version) order by target),'[]') from (select distinct on (target) target,settings,version from provider_profiles where target!='smtp' order by target,version desc)p"
                 )
             }
             ("POST", ["admin", "config", "preview"]) | ("POST", ["admin", "config"]) => {
+                if fleet::named() {
+                    ensure!(matches!(field(&v, "target")?, "google" | "telegram"), "409");
+                }
                 out = profiles::plan(&mut tx, uid, v, path == "admin/config").await?;
             }
             ("GET", ["admin", "invitations"]) => {
@@ -553,6 +583,7 @@ async fn route(
                 }
             }
             ("POST", ["admin", "lines"]) => {
+                ensure!(!fleet::named(), "409");
                 let shared = v
                     .get("shared")
                     .unwrap_or(&V::Bool(false))
@@ -573,6 +604,9 @@ async fn route(
                 )
             }
             ("POST", ["admin", "lines", id, "transition"]) => {
+                if fleet::named() {
+                    ensure!(!sqlx::query_scalar::<_,bool>("select exists(select from carrier_routes c join assignments a on a.id=c.pin where a.line=$1)").bind(uuid(id)?).fetch_one(&mut *tx).await?,"409");
+                }
                 let next = field(&v, "state")?;
                 if !matches!(next, "active" | "available" | "suspended" | "retired") {
                     bail!("422")
@@ -771,7 +805,7 @@ async fn route(
                     "insert into challenges(ws,assignment,ver,browser,digest,expires) select a.ws,a.id,a.ver,$2,$3,now()+interval '5 minutes' from assignments a join lines l on a.line=l.id where a.ws=$1 and a.ended is null and l.state='pending' on conflict(ws) do update set digest=$3,browser=$2,verified=null,attempts=3,expires=excluded.expires where challenges.expires<now()+interval '4 minutes'",
                     w,
                     &browser,
-                    digest(&format!("{w}:{code}"))
+                    verification_digest(w, &code)?
                 ) == 0
                 {
                     bail!("429")
@@ -779,7 +813,7 @@ async fn route(
                 out = json!({"code":code})
             }
             ("POST", ["line", "confirm"]) => {
-                let forwarded = v["forwarded"] == true;
+                let forwarded = v["forwarded"].as_bool().ok_or(anyhow::anyhow!("422"))?;
                 let line=sqlx::query_scalar::<_,Uuid>("update assignments a set direct=true from challenges c where a.id=c.assignment and a.ver=c.ver and a.direct=$1 and a.ended is null and c.browser=$2 and c.verified is not null and c.expires>now() returning a.line").bind(forwarded).bind(&browser).fetch_optional(&mut *tx).await?.ok_or(anyhow::anyhow!("409"))?;
                 exec!("delete from challenges");
                 if forwarded

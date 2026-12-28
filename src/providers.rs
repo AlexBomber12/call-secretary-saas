@@ -291,6 +291,14 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> MediaSocket
     for tokio_tungstenite::WebSocketStream<T>
 {
 }
+async fn account(p: &PgPool, call: uuid::Uuid, role: &str) -> Result<String> {
+    if !runtime::routes().iter().any(|r| r.carrier.is_some()) {
+        return Ok("default".into());
+    }
+    Ok(sqlx::query_scalar("select case when profile is null then 'default' else profile->>$2 end from pilot_reports where id=$1")
+ .bind(call).bind(role).fetch_one(p).await?)
+}
+
 pub async fn realtime(
     call: uuid::Uuid,
     p: &PgPool,
@@ -302,6 +310,8 @@ pub async fn realtime(
         let mut req = "ws://localhost/v1/live/sessions".into_client_request()?;
         req.headers_mut()
             .insert("x-call", call.to_string().parse()?);
+        req.headers_mut()
+            .insert("x-account", account(p, call, "live").await?.parse()?);
         let (ws, _) = tokio_tungstenite::client_async(req, socket).await?;
         return Ok(Box::new(ws));
     }
@@ -596,6 +606,7 @@ pub async fn summarize(
             .build()?
             .post("http://localhost/v1/responses")
             .header("x-call", call.to_string())
+            .header("x-account", account(p, call, "report").await?)
     } else if sandbox() {
         http()?
             .post("http://peer:8000/responses")

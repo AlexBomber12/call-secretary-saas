@@ -73,6 +73,16 @@ pub fn mac(s: &str) -> Hmac<Sha256> {
 pub fn digest(s: &str) -> String {
     URL_SAFE_NO_PAD.encode(mac(s).finalize().into_bytes())
 }
+pub fn verification_digest(w: Uuid, digits: &str) -> Result<String> {
+    let message = format!("{w}:{digits}");
+    if sandbox() {
+        return Ok(digest(&message));
+    }
+    ensure!(runtime::routes().iter().any(|r| r.carrier.is_some()));
+    let mut tag = Hmac::<Sha256>::new_from_slice(runtime::key("verification")?.as_bytes())?;
+    tag.update(message.as_bytes());
+    Ok(URL_SAFE_NO_PAD.encode(tag.finalize().into_bytes()))
+}
 pub fn valid_route(endpoint: &str, expected: &str, did: &str, observed: Option<&str>) -> bool {
     !expected.is_empty()
         && endpoint == expected
