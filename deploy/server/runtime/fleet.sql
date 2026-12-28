@@ -1,5 +1,8 @@
 -- Run after assigned.sql. The gateway pin is permanent, the receiving tenancy is not.
+\if :{?managed_install}
+\else
 begin;
+\endif
 set local lock_timeout='4s';
 lock table carrier_routes,lines,assignments in share row exclusive mode;
 do $$ begin
@@ -19,6 +22,10 @@ insert into carrier_history(pin,version,profile,recipient,operation)
  select pin,revision,profile,recipient,'bootstrap' from carrier_routes c
  where not exists(select from carrier_history h where h.pin=c.pin);
 grant select,insert on carrier_history to cs_api;
+create table if not exists retired_accounts(
+ kind text not null check(kind in ('sip','openai')), handle text not null check(handle<>'default'),
+ actor uuid not null, recorded timestamptz not null default now(), primary key(kind,handle));
+grant select,insert on retired_accounts to cs_api;
 grant update(recipient,profile) on carrier_routes to cs_api;
 alter table pilot_reports add column if not exists profile jsonb;
 grant select(profile,id) on pilot_reports to cs_voice;
@@ -46,4 +53,7 @@ begin
    execute format('grant select on %I.carrier_account to %I',login,login);
  end loop;
 end $views$;
+\if :{?managed_install}
+\else
 commit;
+\endif

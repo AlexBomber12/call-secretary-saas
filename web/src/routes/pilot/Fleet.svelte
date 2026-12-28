@@ -39,6 +39,7 @@
     line = $state<Route>(),
     profile = $state<Profile>(),
     operation = $state("configure"),
+    retirement = $state(""),
     member = $state(""),
     version = $state(-1),
     cleared = $state(false);
@@ -75,6 +76,7 @@
     waiting = true;
     error = "";
     review = undefined;
+    retirement = "";
     member = "";
     version = -1;
     operation = "configure";
@@ -106,11 +108,13 @@
       operation,
       ...(operation === "configure"
         ? { profile }
-        : operation === "assign"
-          ? { member, cleared }
-          : operation === "restore"
-            ? { version }
-            : {}),
+        : operation === "retire"
+          ? { kind: retirement.split("/")[0], handle: retirement.split("/")[1] }
+          : operation === "assign"
+            ? { member, cleared }
+            : operation === "restore"
+              ? { version }
+              : {}),
     };
     try {
       if (review) {
@@ -125,7 +129,7 @@
         code === "422"
           ? "Проверьте доступы и цены. Оценка за звонок должна быть от 1 до 200 000 микроевро."
           : code === "409"
-            ? "Нет изменений или данные устарели. Сверьте настройки линии."
+            ? "Данные устарели, ключ ещё используется или настройки не изменились."
             : "Не удалось установить результат. Обновите данные перед новой попыткой.";
       if (review) line.editable = false;
       review = undefined;
@@ -179,6 +183,7 @@
               }}
             >
               <option value="configure">Провайдеры и тарифы</option>
+              <option value="retire">Вывести ключ из использования</option>
               {#if line.history.length > 1}<option value="restore"
                   >Вернуть настройки</option
                 >{/if}
@@ -241,6 +246,26 @@
                 >
               {/each}
             </div>
+          {:else if operation === "retire"}
+            <label
+              >Неиспользуемый ключ<select bind:value={retirement} required>
+                <option value="">Выберите ключ</option>
+                {#each Object.entries(data.catalog.sip) as [name, sip]}
+                  {#if sip.ingress === line.ingress && name !== line.profile.sip}
+                    <option value={"sip/" + name}>SIP · {name}</option>
+                  {/if}
+                {/each}
+                {#each [...new Set( [...data.catalog.live, ...data.catalog.report] )] as name}
+                  {#if !data.routes.some((r) => r.profile.live === name || r.profile.report === name)}
+                    <option value={"openai/" + name}>OpenAI · {name}</option>
+                  {/if}
+                {/each}
+              </select></label
+            >
+            <p class="note">
+              Сначала замените ключ на всех линиях. Для полного отзыва удалите
+              его у провайдера.
+            </p>
           {:else if operation === "release"}
             <p>
               Номер перейдёт в карантин. Отключатся Telegram и доступ ИИ к этому
@@ -284,7 +309,12 @@
         </fieldset>
       {:else}
         <p>{line.did}</p>
-        {#if operation === "release"}<p>
+        {#if operation === "retire"}
+          <p>
+            Отключить <strong>{retirement}</strong> для всех линий? Вернуть его из
+            истории будет нельзя.
+          </p>
+        {:else if operation === "release"}<p>
             Отвязать номер и отключить Telegram и доступ ИИ?
           </p>
         {:else}

@@ -22,6 +22,11 @@ def handle(value):
     )
 
 
+def consumer(path):
+    reader = Path("/run/provider")
+    return reader / "current" if reader.is_dir() else path
+
+
 def read(path):
     if not path.exists():
         return {}
@@ -62,7 +67,7 @@ def validate_ai(entry):
 
 def select_sip(path, name, ingress):
     handle(name)
-    entry = read(path).get(name)
+    entry = read(consumer(path)).get(name)
     check(entry)
     validate_sip(entry, ingress)
     return entry
@@ -70,14 +75,14 @@ def select_sip(path, name, ingress):
 
 def select_ai(path, name, role):
     handle(name)
-    entry = read(path).get(name)
+    entry = read(consumer(path)).get(name)
     check(entry)
     validate_ai(entry)
     check(role in entry["roles"])
     return entry["key"]
 
 
-def publish(path, data):
+def publish(path, data, mode=None):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w") as out:
         try:
             json.dump(data, out, sort_keys=True)
@@ -85,11 +90,28 @@ def publish(path, data):
             if path.exists():
                 st = path.stat()
                 os.fchown(out.fileno(), st.st_uid, st.st_gid)
-                os.fchmod(out.fileno(), st.st_mode & 0o640)
+                os.fchmod(out.fileno(), st.st_mode & 0o644)
+            if mode is not None:
+                os.fchmod(out.fileno(), mode)
             os.fsync(out.fileno())
             os.replace(out.name, path)
         finally:
             Path(out.name).unlink(missing_ok=True)
+
+
+def distribute(root, name, values):
+    reader = root / "readers" / name
+    if not reader.exists():
+        return
+    check(
+        reader.is_dir() and not reader.is_symlink() and not reader.parent.is_symlink()
+    )
+    publish(reader / "current", values, 0o400 if name == "openai" else 0o444)
+    fd = os.open(reader, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def prepare(src, root, ingresses):
@@ -148,7 +170,9 @@ def prepare(src, root, ingresses):
                 check(changes[target].setdefault(name, entry) == entry)
         for target, values in changes.items():
             publish(root / target, values)
+            distribute(root, target, values)
         publish(root / "catalog", catalog)
+        distribute(root, "catalog", catalog)
         fd = os.open(root, os.O_DIRECTORY)
         try:
             os.fsync(fd)

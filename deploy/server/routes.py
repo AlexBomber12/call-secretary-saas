@@ -70,9 +70,23 @@ def expand(base, rows, keys, managed=False):
         return {"source": key, "target": "/run/secrets/" + target}
 
     services["api"]["secrets"].append(mount("verification", "verification"))
+
+    def reader(service, name):
+        service.setdefault("volumes", []).append(
+            {
+                "type": "bind",
+                "source": str(keys / "readers" / name),
+                "target": "/run/provider",
+                "read_only": True,
+                "bind": {"create_host_path": False},
+            }
+        )
+
     if managed:
+        reader(services["api"], "catalog")
         services["api"]["secrets"].append(mount("catalog", "catalog"))
         if "models" in services:
+            reader(services["models"], "openai")
             services["models"]["secrets"].append(mount("openai", "openai"))
     for index, pin in enumerate(pins):
         suffix = "" if not index else str(index + 1)
@@ -102,6 +116,7 @@ def expand(base, rows, keys, managed=False):
                     item.update(mount(key, name))
         engine["secrets"].append(mount("verification", "verification"))
         if managed:
+            reader(gate, pin["ingress"] + ".sip")
             gate["secrets"].append(mount(pin["ingress"] + ".sip", "sip"))
         services["asterisk" + suffix] = gate
         services["voice" + suffix] = engine

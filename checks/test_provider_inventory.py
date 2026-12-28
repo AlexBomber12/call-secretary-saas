@@ -49,6 +49,31 @@ class Inventory(unittest.TestCase):
         entry.update(ingress="alba")
         prepare({"sip": [entry], "openai": []}, self.root, {"alba"})
 
+    def test_publish_only_the_matching_generation_to_each_reader(self):
+        for name in ("catalog", "openai", "alba.sip"):
+            (self.root / "readers" / name).mkdir(parents=True)
+        prepare(self.src, self.root, {"alba"})
+        for name in ("catalog", "openai", "alba.sip"):
+            folder = self.root / "readers" / name
+            self.assertEqual(list(folder.iterdir()), [folder / "current"])
+            self.assertEqual(
+                json.loads((folder / "current").read_text()),
+                json.loads((self.root / name).read_text()),
+            )
+            self.assertEqual(
+                (folder / "current").stat().st_mode & 0o777,
+                0o400 if name == "openai" else 0o444,
+            )
+        self.src["sip"][0]["id"] = "next"
+        prepare(self.src, self.root, {"alba"})
+        self.assertIn(
+            "next",
+            json.loads((self.root / "readers" / "alba.sip" / "current").read_text()),
+        )
+        self.assertNotIn(
+            "sensitive", (self.root / "readers" / "catalog" / "current").read_text()
+        )
+
     def test_isolation_and_rotation(self):
         prepare(self.src, self.root, {"alba"})
         api = (self.root / "catalog").read_text()

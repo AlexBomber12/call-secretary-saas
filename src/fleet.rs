@@ -5,10 +5,16 @@ pub fn named() -> bool {
     runtime::site() && runtime::routes().iter().any(|r| r.carrier.is_some())
 }
 
-fn catalog() -> Result<V> {
-    let bytes = match std::fs::read("/run/secrets/catalog") {
+async fn catalog(t: &mut Tx) -> Result<V> {
+    let hot = std::path::Path::new("/run/provider").is_dir();
+    let path = if hot {
+        "/run/provider/current"
+    } else {
+        "/run/secrets/catalog"
+    };
+    let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(e) if !hot && e.kind() == std::io::ErrorKind::NotFound => {
             return Ok(json!({"sip":{},"live":[],"report":[]}));
         }
         Err(_) => bail!("503"),
@@ -25,6 +31,19 @@ fn catalog() -> Result<V> {
                 .as_array_mut()
                 .unwrap()
                 .push(json!(name.as_str().ok_or(anyhow!("503"))?));
+        }
+    }
+    let disabled: Vec<(String, String)> =
+        sqlx::query_as("select kind, handle from retired_accounts")
+            .fetch_all(&mut **t)
+            .await?;
+    for (kind, name) in disabled {
+        if kind == "sip" {
+            public["sip"].as_object_mut().unwrap().remove(&name);
+        } else {
+            for role in ["live", "report"] {
+                public[role].as_array_mut().unwrap().retain(|v| v != &name);
+            }
         }
     }
     Ok(public)
@@ -74,7 +93,7 @@ pub async fn list(t: &mut Tx) -> Result<V> {
         }
     }
     let members:V=sqlx::query_scalar("select coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'occupied',exists(select from assignments a where a.ws=u.ws and ended is null)) order by email,id),'[]') from accounts u where ws is not null and not disabled").fetch_one(&mut **t).await?;
-    Ok(json!({"routes":routes,"members":members,"catalog":catalog()?}))
+    Ok(json!({"routes":routes,"members":members,"catalog":catalog(t).await?}))
 }
 
 async fn disconnect(t: &mut Tx, w: Uuid, line: Uuid) -> Result<()> {
@@ -127,7 +146,7 @@ pub async fn plan(t: &mut Tx, actor: Uuid, v: &V, apply: bool) -> Result<(V, Opt
     let rev = v["revision"].as_i64().ok_or(anyhow!("422"))?;
     let op = field(v, "operation")?;
     let fields = match op {
-        "assign" => 5,
+        "assign" | "retire" => 5,
         "release" => 3,
         "restore" | "configure" => 4,
         _ => bail!("422"),
@@ -154,9 +173,33 @@ pub async fn plan(t: &mut Tx, actor: Uuid, v: &V, apply: bool) -> Result<(V, Opt
     let mut recipient: Option<Uuid> = row.get("recipient");
     let mut workspace: Option<Uuid> = row.get("ws");
     let current: Option<V> = row.get("profile");
-    let inventory = catalog()?;
+    // Retiring a shared credential must serialize with activation on another
+    // route. No phone or media transaction takes this configuration lock.
+    if apply && matches!(op, "retire" | "restore" | "configure") {
+        sqlx::query("select pg_advisory_xact_lock(6847)")
+            .execute(&mut **t)
+            .await?;
+    }
+    let inventory = catalog(t).await?;
     let mut profile = current.clone();
     match op {
+        "retire" => {
+            let name = field(v, "handle")?;
+            let kind = field(v, "kind")?;
+            let known = match kind {
+                "sip" => inventory["sip"][name]["ingress"] == r.ingress,
+                "openai" => ["live", "report"].iter().any(|k| {
+                    inventory[k]
+                        .as_array()
+                        .is_some_and(|a| a.contains(&v["handle"]))
+                }),
+                _ => false,
+            };
+            ensure!(name != "default" && known, "422");
+            let used:bool=sqlx::query_scalar("select exists(select from carrier_routes where case when $1='sip' then profile->>'sip'=$2 else $2 in (profile->>'live',profile->>'report') end)
+               or ($1='openai' and exists(select from pilot_reports p join jobs j on j.id=p.id where j.kind='summary' and j.state in ('pending','running') and p.profile->>'report'=$2))").bind(kind).bind(name).fetch_one(&mut **t).await?;
+            ensure!(!used, "409");
+        }
         "configure" => profile = Some(v["profile"].clone()),
         "restore" => {
             let version = v["version"].as_i64().ok_or(anyhow!("422"))?;
@@ -212,6 +255,14 @@ pub async fn plan(t: &mut Tx, actor: Uuid, v: &V, apply: bool) -> Result<(V, Opt
     let mut released = None;
     if apply {
         ensure!(v["proof"] == proof, "409");
+        if op == "retire" {
+            sqlx::query("insert into retired_accounts(kind,handle,actor) values($1,$2,$3)")
+                .bind(field(v, "kind")?)
+                .bind(field(v, "handle")?)
+                .bind(actor)
+                .execute(&mut **t)
+                .await?;
+        }
         if op == "release" {
             disconnect(t, workspace.unwrap(), line).await?;
             released = workspace;
