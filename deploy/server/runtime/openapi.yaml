@@ -12,7 +12,7 @@ components:
       type: integer
       minimum: 0
       maximum: 200000
-      description: Estimated cost in micro-EUR
+      description: Admission reserve component in millionths of EUR, independent of usage and invoices.
     CarrierProfile:
       type: object
       additionalProperties: false

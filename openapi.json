@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "hellofor.me",
-    "version": "1.19.0"
+    "version": "1.20.0"
   },
   "servers": [
     {
@@ -2422,6 +2422,134 @@
         }
       }
     },
+    "/admin/line-fees": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LineFee"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeePlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeApply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/admin/line-fees/preview": {
+      "post": {
+        "parameters": [
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeePlan"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/admin/charges": {
       "get": {
         "parameters": [],
@@ -2998,6 +3126,16 @@
           },
           "linked": {
             "type": "boolean"
+          },
+          "registration": {
+            "type": "string",
+            "enum": [
+              "off",
+              "registered",
+              "pending",
+              "unknown"
+            ],
+            "description": "Fresh gateway status independent of number assignment."
           }
         },
         "required": [
@@ -4206,6 +4344,28 @@
               "null"
             ]
           },
+          "live_usd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices."
+          },
+          "astra_usd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices."
+          },
+          "unpriced": {
+            "type": "integer",
+            "description": "Count of calls with incomplete or unsupported receipt pricing."
+          },
+          "reserved_eur": {
+            "type": "integer",
+            "description": "Initial reservation in millionths of EUR, independent of price-book estimates."
+          },
           "estimate": {
             "type": "integer"
           },
@@ -4232,6 +4392,10 @@
           "output",
           "receipts",
           "active_ms",
+          "live_usd",
+          "astra_usd",
+          "unpriced",
+          "reserved_eur",
           "estimate",
           "invoiced",
           "carrier",
@@ -4256,6 +4420,12 @@
           "rate": {
             "type": "string"
           },
+          "price_book": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "input": {
             "type": "integer"
           },
@@ -4270,6 +4440,28 @@
               "integer",
               "null"
             ]
+          },
+          "live_usd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices."
+          },
+          "astra_usd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices."
+          },
+          "unpriced": {
+            "type": "integer",
+            "description": "Count of calls with incomplete or unsupported receipt pricing."
+          },
+          "reserved_eur": {
+            "type": "integer",
+            "description": "Initial reservation in millionths of EUR, independent of price-book estimates."
           },
           "estimate": {
             "type": "integer"
@@ -4295,16 +4487,140 @@
           "state",
           "started",
           "rate",
+          "price_book",
           "input",
           "output",
           "receipts",
           "active_ms",
+          "live_usd",
+          "astra_usd",
+          "unpriced",
+          "reserved_eur",
           "estimate",
           "invoiced",
           "carrier",
           "openai",
           "budget",
           "currency"
+        ]
+      },
+      "LineFee": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "description": "Statement month, one record per managed line. No future months."
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Statement amount in millionths of EUR. Zero only for a confirmed waiver."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "EUR"
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "period",
+          "amount",
+          "currency"
+        ]
+      },
+      "FeeRequest": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "description": "Statement month, one record per managed line. No future months."
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Statement amount in millionths of EUR. Zero only for a confirmed waiver."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "EUR"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "period",
+          "amount",
+          "currency",
+          "reference"
+        ]
+      },
+      "FeeApply": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "description": "Statement month, one record per managed line. No future months."
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Statement amount in millionths of EUR. Zero only for a confirmed waiver."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "EUR"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "period",
+          "amount",
+          "currency",
+          "reference",
+          "proof"
+        ]
+      },
+      "FeePlan": {
+        "type": "object",
+        "properties": {
+          "proof": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proof"
         ]
       },
       "Invoice": {
@@ -4446,6 +4762,16 @@
           },
           "ingress": {
             "type": "string"
+          },
+          "registration": {
+            "type": "string",
+            "enum": [
+              "off",
+              "registered",
+              "pending",
+              "unknown"
+            ],
+            "description": "Fresh gateway status independent of number assignment."
           }
         },
         "required": [

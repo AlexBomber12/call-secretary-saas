@@ -69,6 +69,32 @@ fn quote(p: &V, ingress: &str, inventory: &V) -> Result<i64> {
     profiles::incoming_hold(p)
 }
 
+// Ownership and registration have separate lifetimes. Only report a
+// registration when the exact configured gateway recently acknowledged it.
+pub async fn registration(t: &mut Tx, line: &V) -> Result<&'static str> {
+    let Some(pin) = runtime::routes()
+        .iter()
+        .find(|p| p.carrier.is_some() && line["did"] == p.did)
+    else {
+        return Ok("unknown");
+    };
+    let state: Option<String> = sqlx::query_scalar(
+        "select case when observed is null or observed < clock_timestamp()-interval '10 seconds' then 'unknown'
+             when applied<>revision then 'pending'
+             when enabled and status='registered' then 'registered'
+             when not enabled and status='off' then 'off' else 'unknown' end
+         from carrier_routes c join assignments a on a.id=c.pin join lines l on l.id=a.line
+         where pin=$1 and carrier=$2 and l.did=$3 and l.ingress=$4")
+         .bind(pin.assignment).bind(&pin.carrier).bind(&pin.did).bind(&pin.ingress)
+         .fetch_optional(&mut **t).await?;
+    Ok(match state.as_deref() {
+        Some("registered") => "registered",
+        Some("off") => "off",
+        Some("pending") => "pending",
+        _ => "unknown",
+    })
+}
+
 fn initial(r: &runtime::Inbound) -> V {
     json!({"sip":"default","live":"default","report":"default","connect":r.hold_micro_eur,"minute":0,"second":0,"summary":0})
 }

@@ -625,9 +625,15 @@ pub async fn summarize(
         .await?;
     if !sandbox() {
         ensure!(v["model"] == request["model"] && v["status"] == "completed");
-        ensure!(valid_receipt(&v));
+        return billed_report(v);
     }
     Ok((report_text(&v)?.to_owned(), v))
+}
+// A paid completion can contain a refusal or unusable output. Preserve its
+// receipt. The worker treats empty generated text as an unavailable report.
+pub fn billed_report(v: V) -> Result<(String, V)> {
+    ensure!(valid_receipt(&v));
+    Ok((report_text(&v).unwrap_or_default().to_owned(), v))
 }
 pub fn valid_receipt(v: &V) -> bool {
     v["id"]

@@ -271,13 +271,14 @@ async fn admit(mut s: TcpStream, p: &PgPool, map: Pending) -> Result<()> {
             ensure!(ok);
             c.f = Some(
                 sqlx::query_scalar(
-                    "insert into slots(id,ws,hold,rate,waiting_answer,media_started) values($1,$2,$3,$4,$5,false) returning fence",
+                    "insert into slots(id,ws,hold,rate,waiting_answer,media_started,price_book,initial_hold) values($1,$2,$3,$4,$5,false,$6,$3) returning fence",
                 )
                 .bind(id)
                 .bind(w)
                 .bind(hold)
                 .bind(rate)
                 .bind(reserve_only)
+                .bind(runtime::inbound().filter(|pin| pin.carrier.is_some()).map(|_| "openai-standard-2026-12"))
                 .fetch_one(&mut *t)
                 .await?,
             );

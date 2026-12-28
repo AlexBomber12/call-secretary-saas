@@ -119,7 +119,19 @@ def run(root):
 
         # This temporary database initially has every migration. Emulate the
         # previous API schema and run the actual Telegram installer SQL twice.
-        sql("alter table calls drop column arrival")
+        migrations = managed.HERE.parents[1] / "migrations"
+        old_view = (
+            (migrations / "023_live.sql")
+            .read_text()
+            .split("create or replace view charges as")[1]
+        )
+        sql(f"""alter table calls drop column arrival;
+          drop view charges;
+          drop table line_fees;
+          alter table metering drop column cached, drop column written, drop column model;
+          alter table slots drop column report_skipped, drop column price_book, drop column initial_hold;
+          create view charges as {old_view}
+          grant select on charges to cs_api;""")
         for _ in range(2):
             sql(telegram_release.upgrade_sql())
         for file in ("inbound.sql", "continuous.sql"):
@@ -167,6 +179,49 @@ def run(root):
         sql(f"set role {login}; update {login}.pilot_route set applied=2")
         assert sql(managed.off(pin)) == "t"
         print("PASS isolated initial migration, disabled before health, rollback fence")
+        # Price oracle in micro-USD. A EUR hold and invoice are independent.
+        call = str(uuid4())
+        fixture = f"""begin;
+            insert into slots(id,ws,hold,rate,state,price_book,initial_hold)
+              values('{call}','{ws}',200000,'test','closed','openai-standard-2026-12',200000);
+            select live_usd is null and astra_usd is null and unpriced=1
+              from charges where id='{call}';
+            insert into live_receipts values('{call}','gpt-live-1.2',60000);
+            select live_usd=50000 and astra_usd is null and unpriced=1
+              from charges where id='{call}';
+            insert into metering(id,provider,event,input,output,model,cached,written)
+              values('{call}','responses','synthetic',1000,120,'gpt-6.3-astra',200,100);
+            insert into invoices(id,provider,ref,amount,actor)
+              values('{call}','openai','synthetic',42000,'{operator}');
+            select live_usd=50000 and astra_usd=11480 and unpriced=0
+               and estimate=200000 and invoiced=42000 and budget=200000
+              from charges where id='{call}';
+            insert into usage_events values('{call}','test',200000);
+            update slots set hold=0,spent=42000 where id='{call}';
+            select reserved_eur=200000 and budget=42000 from charges where id='{call}';
+            delete from usage_events where id='{call}';
+            select reserved_eur=200000 and budget=42000 from charges where id='{call}';
+            update metering set cached=950 where id='{call}';
+            select astra_usd is null and unpriced=1 from charges where id='{call}';
+            update metering set cached=null where id='{call}';
+            select astra_usd is null and unpriced=1 from charges where id='{call}';
+            update metering set input=1024,cached=0,written=null where id='{call}';
+            select astra_usd is null and unpriced=1 from charges where id='{call}';
+            update metering set input=40,cached=null,written=null where id='{call}';
+            select astra_usd=5120 and unpriced=0 from charges where id='{call}';
+            update metering set model='unknown',cached=0 where id='{call}';
+            select astra_usd is null and unpriced=1 from charges where id='{call}';
+            update slots set report_skipped=true where id='{call}';
+            select astra_usd is null and unpriced=1 from charges where id='{call}';
+            delete from metering where id='{call}';
+            select astra_usd=0 and unpriced=0 from charges where id='{call}';
+            update slots set price_book=null where id='{call}';
+            select live_usd is null and astra_usd is null and unpriced=1
+              from charges where id='{call}';rollback;"""
+        assert sql(fixture).splitlines() == ["t"] * 13
+        print(
+            "PASS provider currencies, cache writes, pricing gaps and invoice separation"
+        )
         # A committed call may have an earlier wall time than its predecessor.
         # Roll the synthetic history back once the order and upgrade are verified.
         seed = f"""insert into calls(ws,id,assignment,ver,settings,started,ended,summary)

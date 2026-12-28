@@ -2590,6 +2590,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/line-fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LineFee"][];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF": string;
+                    "Idempotency-Key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FeeApply"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FeePlan"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/line-fees/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["FeeRequest"];
+                };
+            };
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FeePlan"];
+                    };
+                };
+                /** @description Error */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/charges": {
         parameters: {
             query?: never;
@@ -3035,6 +3164,11 @@ export interface components {
             direct: boolean;
             verified: boolean;
             linked: boolean;
+            /**
+             * @description Fresh gateway status independent of number assignment.
+             * @enum {string}
+             */
+            registration?: "off" | "registered" | "pending" | "unknown";
         };
         Member: {
             /** Format: uuid */
@@ -3358,6 +3492,14 @@ export interface components {
             output: number;
             receipts: number;
             active_ms: number | null;
+            /** @description Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices. */
+            live_usd: number | null;
+            /** @description Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices. */
+            astra_usd: number | null;
+            /** @description Count of calls with incomplete or unsupported receipt pricing. */
+            unpriced: number;
+            /** @description Initial reservation in millionths of EUR, independent of price-book estimates. */
+            reserved_eur: number;
             estimate: number;
             invoiced: number;
             carrier: number;
@@ -3371,16 +3513,61 @@ export interface components {
             state: string;
             started: string;
             rate: string;
+            price_book: string | null;
             input: number;
             output: number;
             receipts: number;
             active_ms: number | null;
+            /** @description Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices. */
+            live_usd: number | null;
+            /** @description Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices. */
+            astra_usd: number | null;
+            /** @description Count of calls with incomplete or unsupported receipt pricing. */
+            unpriced: number;
+            /** @description Initial reservation in millionths of EUR, independent of price-book estimates. */
+            reserved_eur: number;
             estimate: number;
             invoiced: number;
             carrier: number;
             openai: number;
             budget: number;
             currency: string;
+        };
+        LineFee: {
+            /** Format: uuid */
+            line: string;
+            /** @description Statement month, one record per managed line. No future months. */
+            period: string;
+            /** @description Statement amount in millionths of EUR. Zero only for a confirmed waiver. */
+            amount: number;
+            /** @enum {string} */
+            currency: "EUR";
+        };
+        FeeRequest: {
+            /** Format: uuid */
+            line: string;
+            /** @description Statement month, one record per managed line. No future months. */
+            period: string;
+            /** @description Statement amount in millionths of EUR. Zero only for a confirmed waiver. */
+            amount: number;
+            /** @enum {string} */
+            currency: "EUR";
+            reference: string;
+        };
+        FeeApply: {
+            /** Format: uuid */
+            line: string;
+            /** @description Statement month, one record per managed line. No future months. */
+            period: string;
+            /** @description Statement amount in millionths of EUR. Zero only for a confirmed waiver. */
+            amount: number;
+            /** @enum {string} */
+            currency: "EUR";
+            reference: string;
+            proof: string;
+        };
+        FeePlan: {
+            proof: string;
         };
         Invoice: {
             /** Format: uuid */
@@ -3423,6 +3610,11 @@ export interface components {
             ver: number;
             registered: string | null;
             ingress: string;
+            /**
+             * @description Fresh gateway status independent of number assignment.
+             * @enum {string}
+             */
+            registration?: "off" | "registered" | "pending" | "unknown";
         };
         Audit: {
             /** Format: uuid */

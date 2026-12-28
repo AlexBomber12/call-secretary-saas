@@ -649,6 +649,7 @@ def deploy(p, rollback=False):
             p.run(old + ["stop", "api", "voice", "asterisk"])
         elif name == "migrate":
             db(p, (HERE.parents[1] / "migrations/029_arrival.sql").read_text())
+            db(p, (TREE / "migrations/030_supplier_usage.sql").read_text())
             for sql in ("inbound.sql", "continuous.sql"):
                 db(p, (HERE / "runtime" / sql).read_text())
             if named:

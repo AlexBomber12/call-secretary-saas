@@ -162,6 +162,10 @@ fn release_voice_and_receipt_are_not_probe_defaults() {
     assert!(!secretary::providers::valid_receipt(&r));
     r["id"] = json!("x");
     assert!(secretary::providers::valid_receipt(&r));
+    let (text, receipt) = billed_report(r.clone()).unwrap();
+    assert!(text.is_empty());
+    assert_eq!(receipt, r);
+    assert!(billed_report(json!({})).is_err());
     r["usage"]["input_tokens"] = json!(1000000001);
     assert!(!secretary::providers::valid_receipt(&r));
 }

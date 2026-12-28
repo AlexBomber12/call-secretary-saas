@@ -421,6 +421,7 @@ async fn route(
                     | "admin/config/preview"
                     | "admin/sip/preview"
                     | "admin/charges/preview"
+                    | "admin/line-fees/preview"
             )
         {
             let key = header("idempotency-key");
@@ -601,7 +602,12 @@ async fn route(
             ("GET", ["admin", "lines"]) => {
                 out = val!(
                     "select coalesce(jsonb_agg(jsonb_build_object('id',id,'did',did,'ingress',ingress,'state',state,'registered',registered,'ver',ver) order by did),'[]') from lines"
-                )
+                );
+                if fleet::named() {
+                    for item in out.as_array_mut().unwrap() {
+                        item["registration"] = json!(fleet::registration(&mut tx, item).await?);
+                    }
+                }
             }
             ("POST", ["admin", "lines", id, "transition"]) => {
                 if fleet::named() {
@@ -658,6 +664,16 @@ async fn route(
                 out = val!(
                     "select jsonb_build_object('active',count(*) filter(where state='active'),'blocked',count(*) filter(where state='blocked'),'failures',(select count(*) from events),'uncertain',(select count(*) from jobs where state in ('blocked','unknown'))) from slots"
                 )
+            }
+            ("GET", ["admin", "line-fees"]) if fleet::named() => {
+                out = val!(
+                    "select coalesce(jsonb_agg(jsonb_build_object('line',line,'amount',amount,'period',to_char(period,'YYYY-MM'),'currency','EUR') order by period desc,line),'[]') from line_fees"
+                )
+            }
+            ("POST", ["admin", "line-fees"] | ["admin", "line-fees", "preview"])
+                if fleet::named() =>
+            {
+                out = invoice::line_fee(&mut tx, uid, &v, path == "admin/line-fees").await?
             }
             ("GET", ["admin", "charges"]) => {
                 out = val!(
@@ -740,7 +756,7 @@ async fn route(
             }
             ("GET", ["costs"]) => {
                 out = val!(
-                    "select jsonb_build_object('line_optional',exists(select from optional_coverage where ws=$1),'internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'active_ms',sum(active_ms),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
+                    "select jsonb_build_object('line_optional',exists(select from optional_coverage where ws=$1),'internal',exists(select from internal_subscriptions where ws=$1 and ended is null),'input',coalesce(sum(input),0),'output',coalesce(sum(output),0),'receipts',coalesce(sum(receipts),0),'active_ms',sum(active_ms),'live_usd',sum(live_usd),'astra_usd',sum(astra_usd),'unpriced',coalesce(sum(unpriced),0),'reserved_eur',coalesce(sum(reserved_eur),0),'estimate',coalesce(sum(estimate),0),'invoiced',coalesce(sum(invoiced),0),'carrier',coalesce(sum(carrier),0),'openai',coalesce(sum(openai),0),'budget',coalesce(sum(budget),0),'currency','EUR') from charges where ws=$1",
                     w
                 )
             }
@@ -781,7 +797,10 @@ async fn route(
                     "select jsonb_build_object('did',l.did,'state',l.state,'direct',a.direct,'verified',c.verified is not null and c.browser=$2 and c.expires>now(),'linked',exists(select from bindings where confirmed and revoked is null)) from assignments a join lines l on l.id=a.line left join challenges c on c.assignment=a.id where a.ws=$1 and a.ended is null and not a.pooled",
                     w,
                     &browser
-                )
+                );
+                if fleet::named() && out.is_object() {
+                    out["registration"] = json!(fleet::registration(&mut tx, &out).await?);
+                }
             }
             ("POST", ["line", "request"]) => {
                 sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))")

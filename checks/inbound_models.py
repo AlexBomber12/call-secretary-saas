@@ -44,7 +44,11 @@ class Local:
             "model": REPORT,
             "status": "completed",
             "id": secrets.token_hex(8),
-            "usage": {"input_tokens": 40, "output_tokens": 30},
+            "usage": {
+                "input_tokens": 40,
+                "output_tokens": 30,
+                "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            },
             "output": [
                 {"type": "message", "content": [{"type": "output_text", "text": text}]}
             ],

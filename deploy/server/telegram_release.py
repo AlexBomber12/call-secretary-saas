@@ -318,11 +318,12 @@ def prepare_models(p, commands):
 
 
 def upgrade_sql():
-    # The current API needs both changes before the first login on backend 028.
+    # Apply all API prerequisites before the first login on backend 028.
     base = (HERE / "runtime/telegram.sql").read_text().rstrip()
     need(base.endswith("commit;"), "Unexpected Telegram migration")
     order = (TREE / "migrations/029_arrival.sql").read_text()
-    return base.removesuffix("commit;") + order + "\ncommit;\n"
+    usage = (TREE / "migrations/030_supplier_usage.sql").read_text()
+    return base.removesuffix("commit;") + order + "\n" + usage + "\ncommit;\n"
 
 
 def deploy(p, commands, http, rollback):

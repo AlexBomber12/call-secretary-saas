@@ -137,6 +137,10 @@ async fn step(p: &PgPool) -> Result<bool> {
             return Ok(true);
         }
         costs::meter(&mut t, id, "responses", &receipt).await?;
+        if body.is_null() {
+            sqlx::query("update slots set report_skipped=true where id=$1 and ws=$2 and price_book is not null")
+                .bind(id).bind(w).execute(&mut *t).await?;
+        }
         sqlx::query("update calls set summary=$2,resolution=$4,summary_unavailable=$3,outcome=case when $3 and outcome='complete' then 'partial' else outcome end where id=$1")
             .bind(id)
             .bind(text).bind(unavailable).bind(resolution)

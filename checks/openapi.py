@@ -7,7 +7,7 @@ Call id:u started outcome summary:n
 Detail id:u started outcome summary:n transcript:a caller:n
 BlockedSession id:u started proof session_tag:n
 Closure id:u proof closure
-Line did state direct:b verified:b linked:b
+Line did state direct:b verified:b linked:b registration:?
 Member id:u email did:n disabled:b version:i
 Access disabled:b version:i
 Invitation id:u email expires internal:b
@@ -55,15 +55,19 @@ ApproveTask version:i destination booking:b?
 Cancel version:i
 Health active:i blocked:i failures:i uncertain:i
 Usage held:i spent:i currency
-Totals internal:b line_optional:b input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
-Charge id:u state started rate input:i output:i receipts:i active_ms:j estimate:i invoiced:i carrier:i openai:i budget:i currency
+Totals internal:b line_optional:b input:i output:i receipts:i active_ms:j live_usd:j astra_usd:j unpriced:i reserved_eur:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+Charge id:u state started rate price_book:n input:i output:i receipts:i active_ms:j live_usd:j astra_usd:j unpriced:i reserved_eur:i estimate:i invoiced:i carrier:i openai:i budget:i currency
+LineFee line:u period amount:i currency
+FeeRequest line:u period amount:i currency reference
+FeeApply line:u period amount:i currency reference proof
+FeePlan proof
 Invoice id:u provider reference amount:i currency
 InvoiceApply id:u provider reference amount:i currency proof
 InvoicePlan budget:i invoiced:i proof
 Error code request_id:u
 Status ok:b?
 Claim claimed:b
-Number id:u did state ver:i registered:n ingress
+Number id:u did state ver:i registered:n ingress registration:?
 Audit id:u action created""".splitlines():
     n, *fields = row.split()
     p = {}
@@ -88,6 +92,17 @@ Audit id:u action created""".splitlines():
     schemas[n] = dict(type="object", properties=p, required=required)
 
 
+for kind in ("LineFee","FeeRequest","FeeApply"):
+    schemas[kind]["properties"]["period"].update(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$",description="Statement month, one record per managed line. No future months.")
+    schemas[kind]["properties"]["amount"].update(minimum=0,maximum=1000000000,description="Statement amount in millionths of EUR. Zero only for a confirmed waiver.")
+    schemas[kind]["properties"]["currency"].update(enum=["EUR"])
+for kind in ("Line","Number"):
+    schemas[kind]["properties"]["registration"].update(enum=["off","registered","pending","unknown"],description="Fresh gateway status independent of number assignment.")
+for kind in ("Charge","Totals"):
+    for price in ("live_usd","astra_usd"):
+        schemas[kind]["properties"][price].update(description="Estimated cost in millionths of USD from priced receipts only. Null when unavailable. Never add to EUR invoices.")
+    schemas[kind]["properties"]["unpriced"].update(description="Count of calls with incomplete or unsupported receipt pricing.")
+    schemas[kind]["properties"]["reserved_eur"].update(description="Initial reservation in millionths of EUR, independent of price-book estimates.")
 schemas["Closure"]["properties"]["closure"]["enum"]=["confirmed"]
 schemas["Assistant"]["properties"]["language"].update(enum=["it","ru","en"],description="Fallback opening language for an unrecognized or hidden number. The speaker can change language during the call.")
 schemas["Assistant"]["properties"]["summary"].update(enum=["it","ru","en","de","fr","es"],description="Independent language of future summaries.")
@@ -174,6 +189,9 @@ get admin/health Health
 get admin/blocked-sessions BlockedSession[]
 post admin/blocked-sessions Status Closure
 get costs Totals
+get admin/line-fees LineFee[]
+post admin/line-fees/preview FeePlan FeeRequest
+post admin/line-fees FeePlan FeeApply
 get admin/charges Charge[]
 post admin/charges/preview InvoicePlan Invoice
 post admin/charges InvoicePlan InvoiceApply
@@ -196,7 +214,7 @@ get admin/audit Audit[]""".splitlines():
         param("id", "path")
     if m != "get":
         param("X-CSRF")
-    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview","admin/charges/preview") and m != "get":
+    if path.startswith("admin") and path not in ("admin/config/preview","admin/sip/preview","admin/charges/preview","admin/line-fees/preview") and m != "get":
         param("Idempotency-Key")
     if path in ["calls", "export"]:
         param("X-Search", required=False)
@@ -249,7 +267,7 @@ with open("openapi.json", "w", encoding="utf8", newline="\n") as f:
     json.dump(
         dict(
             openapi="3.1.0",
-            info=dict(title="hellofor.me", version="1.19.0"),
+            info=dict(title="hellofor.me", version="1.20.0"),
             servers=[dict(url="/api/v1")],
             paths=paths,
             components=dict(
